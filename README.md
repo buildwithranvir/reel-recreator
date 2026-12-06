@@ -71,7 +71,22 @@ uv run reelforge doctor
   video is processed, and the output folder opens when it is done. Results go to `out/` next to the script.
 - **Double-click `ReelForge UI.cmd`** to open the web interface in your browser (close the black window to stop it).
 
-### Web UI
+### Web app (hosted)
+
+**https://reelforge-mu-bice.vercel.app** is the same interface, hosted on Vercel. It is only a front end: the
+analysis still runs on your computer.
+1. Start the engine on your PC: double-click `ReelForge UI.cmd` (or `uv run reelforge ui --no-browser`). Keep that
+   window open.
+2. Open the web app in Chrome, Edge or Firefox. When the browser asks whether the site may access devices on your
+   local network, allow it: that is the engine on your own computer. The header turns to "engine connected".
+3. Use it as below. Videos and results never leave your machine.
+
+The engine only accepts that exact site and its own local UI. Other websites, and Vercel preview URLs, are refused
+(see `src/reelforge/api/security.py`; extra origins can be allowed with `REELFORGE_ALLOWED_ORIGINS`). Safari cannot
+reach local apps from a secure site, so use the local UI there. Pushing to `main` on GitHub redeploys the web app;
+build it locally with `cd ui && npm run build:hosted`.
+
+### Web UI (local)
 
 ```bash
 uv run reelforge ui            # opens http://127.0.0.1:8765

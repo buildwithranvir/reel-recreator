@@ -59,3 +59,11 @@ def test_hosted_origin_preflight_with_private_network(app, monkeypatch):
 
 def test_vercel_preview_domains_not_trusted_by_default(app):
     assert not security.origin_allowed("https://reelforge-git-branch-someone.vercel.app")
+
+
+def test_production_web_app_trusted(app):
+    c = TestClient(app)
+    origin = "https://reelforge-mu-bice.vercel.app"
+    r = c.options("/api/jobs", headers={"Origin": origin, "Access-Control-Request-Method": "POST",
+                                        "Access-Control-Request-Private-Network": "true"})
+    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == origin
