@@ -1,0 +1,66 @@
+[project]
+name = "reelforge"
+version = "0.1.0"
+description = "Reconstruct an Instagram Reel as an editable Adobe Premiere Pro timeline (local-only)."
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "torch==2.11.0",
+    "torchaudio==2.11.0",
+    "torchvision==0.26.0",
+    "numpy==2.4.6",
+    "pydantic==2.14.4",
+    "typer==0.29.3",
+    "rich==15.0.0",
+    "soundfile==0.14.0",
+    "opencv-python-headless==5.1.0.95",
+    "pillow==13.0.0",
+    "yt-dlp==2026.12.06",
+    "scenedetect==0.7.4",
+    "transnetv2-pytorch==1.0.5",
+    "demucs==4.1.0",
+    "faster-whisper==1.2.1",
+    "beat-this==1.1.0",
+    "librosa==0.11.0",
+    "easyocr==1.7.2",
+    "opentimelineio==0.18.1",
+    "otio-fcp-adapter==1.0.0",
+    "mir-eval==0.8.2",
+    "fastapi==0.165.2",
+    "uvicorn[standard]==0.55.0",
+    "python-multipart==0.0.34",
+    "huggingface-hub==2.6.0",
+]
+
+[project.optional-dependencies]
+paddle = ["paddleocr==2.10.0", "paddlepaddle==3.3.1"]
+inpaint = ["av==18.1.1", "addict==2.4.0", "einops==0.8.2", "future==1.0.0", "scipy==1.17.1", "matplotlib==3.11.2", "scikit-image==0.26.0", "timm==1.0.31", "yapf==0.43.0", "imageio-ffmpeg==0.8.2", "pyyaml==6.0.4", "requests==2.34.2"]
+
+[project.scripts]
+reelforge = "reelforge.cli:app"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[tool.uv]
+# torch 2.11 ships no Intel-macOS wheels, so the lock covers Windows, Linux and Apple Silicon only.
+environments = ["sys_platform == 'win32'", "sys_platform == 'linux'", "sys_platform == 'darwin' and platform_machine == 'arm64'"]
+default-groups = ["dev"]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+# CUDA 12.8 wheels on Windows/Linux (they also run on CPU-only machines); macOS uses PyPI wheels (MPS/CPU).
+torch = [{ index = "pytorch-cu128", marker = "sys_platform != 'darwin'" }]
+torchaudio = [{ index = "pytorch-cu128", marker = "sys_platform != 'darwin'" }]
+torchvision = [{ index = "pytorch-cu128", marker = "sys_platform != 'darwin'" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: needs model weights / GPU (deselect with -m 'not slow')"]
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"

@@ -1,0 +1,380 @@
+"""On-screen text: OCR on sampled frames, tracked into timed text events.
+
+Pipeline:
+  1. Sample frames at `sample_fps` (fast 2, full 5) and OCR them (PaddleOCR, fallback EasyOCR).
+  2. Track: a detection joins an open track when its box overlaps (IoU > 0.3) and its text is similar
+     (ratio > 0.7). A track survives one missed sample. Each track is one text event.
+  3. Edges are refined to frame accuracy: within the sample interval before the first/after the last hit,
+     pick the frame where the pixels inside the box change most.
+  4. Colour: inside the box, Otsu-split the luminance; the class that dominates the box border is background,
+     the other is text; its median RGB is the dominant text colour.
+  5. Font size ≈ box height / number of lines (in source pixels).
+  6. Persistent text (handles, watermarks): on screen for ≥ 60% of the reel, or ≥ 35% and small and near an edge.
+"""
+
+from __future__ import annotations
+
+import difflib
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional
+
+import numpy as np
+
+from ..device import DeviceInfo, Mode, free_gpu_memory
+from ..frames import iter_frames, load_frames, scaled_size
+from ..models import BBox, OCRResult, ProbeResult, TextEvent
+from ..paths import models_dir
+from . import Progress, report
+
+log = logging.getLogger(__name__)
+
+MIN_CONF = 0.5
+IOU_JOIN = 0.3
+TEXT_JOIN = 0.7
+MAX_GAP_SAMPLES = 1
+
+
+@dataclass
+class Detection:
+    box: BBox
+    text: str
+    conf: float
+    lines: int = 1
+    color: str = ""
+
+
+OCRFn = Callable[[np.ndarray], list[Detection]]
+
+
+# ----------------------------------------------------------------------------- engines
+
+def _quad_to_bbox(quad, w: int, h: int) -> BBox:
+    pts = np.asarray(quad, dtype=np.float32).reshape(-1, 2)
+    x0, y0 = pts.min(axis=0)
+    x1, y1 = pts.max(axis=0)
+    return BBox(x=float(x0 / w), y=float(y0 / h), w=float((x1 - x0) / w), h=float((y1 - y0) / h))
+
+
+def _disable_paddle_onednn() -> None:
+    """Paddle 3.x enables oneDNN on CPU by default, and its fused_conv2d fails on PaddleOCR 2.x models
+    ("OneDnnContext does not have the input Filter"). Turn it off on every predictor PaddleOCR creates."""
+    from paddle import inference
+
+    if getattr(inference.create_predictor, "_reelforge", False):
+        return
+    orig = inference.create_predictor
+
+    def create_predictor(config):
+        config.disable_mkldnn()
+        return orig(config)
+
+    create_predictor._reelforge = True  # type: ignore[attr-defined]
+    inference.create_predictor = create_predictor
+
+
+def paddle_engine(lang: str) -> OCRFn:
+    import os
+
+    import torch  # noqa: F401  (paddle's DLLs break torch's if paddle is imported first on Windows)
+
+    os.environ.setdefault("FLAGS_use_mkldnn", "0")
+    _disable_paddle_onednn()
+    from paddleocr import PaddleOCR
+
+    root = models_dir() / "paddleocr"
+    plang = "devanagari" if lang == "hi" else "en"
+    ocr = PaddleOCR(use_angle_cls=False, lang=plang, show_log=False, use_gpu=False,
+                    det_model_dir=str(root / plang / "det"), rec_model_dir=str(root / plang / "rec"),
+                    cls_model_dir=str(root / "cls"))
+
+    def run(img: np.ndarray) -> list[Detection]:
+        h, w = img.shape[:2]
+        res = ocr.ocr(img[:, :, ::-1].copy(), cls=False)
+        out = []
+        for line in (res[0] if res and res[0] else []):
+            quad, (text, conf) = line[0], line[1]
+            out.append(Detection(_quad_to_bbox(quad, w, h), str(text), float(conf)))
+        return out
+
+    return run
+
+
+def easyocr_engine(lang: str, dev: DeviceInfo) -> OCRFn:
+    import easyocr
+
+    langs = ["hi", "en"] if lang == "hi" else ["en"]
+    reader = easyocr.Reader(langs, gpu=dev.kind == "cuda", model_storage_directory=str(models_dir() / "easyocr"),
+                            verbose=False)
+
+    def run(img: np.ndarray) -> list[Detection]:
+        h, w = img.shape[:2]
+        out = []
+        for quad, text, conf in reader.readtext(img, paragraph=False):
+            out.append(Detection(_quad_to_bbox(quad, w, h), str(text), float(conf)))
+        return out
+
+    return run
+
+
+def make_engine(lang: str, dev: DeviceInfo, prefer: str = "paddle") -> tuple[OCRFn, str, list[str]]:
+    notes: list[str] = []
+    if prefer == "paddle":
+        try:
+            fn = paddle_engine(lang)
+            fn(np.full((64, 256, 3), 255, np.uint8))  # warm-up; surfaces runtime errors now
+            return fn, f"PaddleOCR ({'devanagari' if lang == 'hi' else 'en'}, CPU)", notes
+        except Exception as exc:
+            log.warning("PaddleOCR unavailable (%s); falling back to EasyOCR", exc)
+            notes.append(f"PaddleOCR failed to start ({type(exc).__name__}: {str(exc)[:160]}); used EasyOCR.")
+    fn = easyocr_engine(lang, dev)
+    return fn, f"EasyOCR ({'hi+en' if lang == 'hi' else 'en'}, {'GPU' if dev.kind == 'cuda' else 'CPU'})", notes
+
+
+# ----------------------------------------------------------------------------- tracking
+
+@dataclass
+class _Track:
+    first: int  # sample index
+    last: int
+    dets: list[tuple[int, Detection]] = field(default_factory=list)
+
+    @property
+    def box(self) -> BBox:
+        return self.dets[-1][1].box
+
+    @property
+    def text(self) -> str:
+        return self.dets[-1][1].text
+
+
+def _norm(t: str) -> str:
+    return " ".join(t.casefold().split())
+
+
+def _key(t: str) -> str:
+    """Comparison key that ignores whitespace: OCR engines drop or insert spaces between samples."""
+    return "".join(t.casefold().split())
+
+
+def _similar(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, _key(a), _key(b)).ratio()
+
+
+def _merge_words(dets: list[Detection]) -> list[Detection]:
+    """Join boxes on the same text row (PaddleOCR sometimes returns one box per word for widely spaced words)."""
+    dets = sorted(dets, key=lambda d: (d.box.x, d.box.y))
+    rows: list[list[Detection]] = []
+    for d in dets:
+        for row in rows:
+            g = row[-1].box
+            v_overlap = min(g.y + g.h, d.box.y + d.box.h) - max(g.y, d.box.y)
+            h_gap = d.box.x - (g.x + g.w)
+            if (v_overlap > 0.6 * min(g.h, d.box.h) and abs(d.box.h - g.h) < 0.4 * max(d.box.h, g.h)
+                    and -0.2 * g.h < h_gap < 1.5 * max(g.h, d.box.h)):
+                row.append(d)
+                break
+        else:
+            rows.append([d])
+    out = []
+    for row in rows:
+        if len(row) == 1:
+            out.append(row[0])
+            continue
+        x0 = min(d.box.x for d in row); y0 = min(d.box.y for d in row)
+        x1 = max(d.box.x + d.box.w for d in row); y1 = max(d.box.y + d.box.h for d in row)
+        out.append(Detection(BBox(x=x0, y=y0, w=x1 - x0, h=y1 - y0), " ".join(d.text for d in row),
+                             float(np.mean([d.conf for d in row]))))
+    return out
+
+
+def _merge_lines(dets: list[Detection]) -> list[Detection]:
+    """Merge vertically stacked lines of one caption block into a single detection (reading order)."""
+    dets = sorted(dets, key=lambda d: (d.box.y, d.box.x))
+    merged: list[list[Detection]] = []
+    for d in dets:
+        placed = False
+        for group in merged:
+            g = group[-1].box
+            same_col = min(g.x + g.w, d.box.x + d.box.w) - max(g.x, d.box.x) > 0.3 * min(g.w, d.box.w)
+            gap = d.box.y - (g.y + g.h)
+            if same_col and -0.5 * g.h < gap < 0.8 * g.h and abs(d.box.h - g.h) < 0.5 * max(d.box.h, g.h):
+                group.append(d)
+                placed = True
+                break
+        if not placed:
+            merged.append([d])
+    out = []
+    for group in merged:
+        x0 = min(d.box.x for d in group)
+        y0 = min(d.box.y for d in group)
+        x1 = max(d.box.x + d.box.w for d in group)
+        y1 = max(d.box.y + d.box.h for d in group)
+        text = "\n".join(d.text for d in sorted(group, key=lambda d: (d.box.y, d.box.x)))
+        conf = float(np.mean([d.conf for d in group]))
+        out.append(Detection(BBox(x=x0, y=y0, w=x1 - x0, h=y1 - y0), text, conf, lines=len(group)))
+    return out
+
+
+def track_detections(per_sample: list[list[Detection]]) -> list[_Track]:
+    open_tracks: list[_Track] = []
+    closed: list[_Track] = []
+    for si, dets in enumerate(per_sample):
+        used: set[int] = set()
+        for d in dets:
+            best, best_score = None, 0.0
+            for ti, t in enumerate(open_tracks):
+                if ti in used:
+                    continue
+                iou = d.box.iou(t.box)
+                sim = _similar(d.text, t.text)
+                if iou > IOU_JOIN and sim > TEXT_JOIN and iou + sim > best_score:
+                    best, best_score = ti, iou + sim
+            if best is None:
+                open_tracks.append(_Track(first=si, last=si, dets=[(si, d)]))
+                used.add(len(open_tracks) - 1)
+            else:
+                t = open_tracks[best]
+                t.last = si
+                t.dets.append((si, d))
+                used.add(best)
+        still = []
+        for t in open_tracks:
+            (still if si - t.last <= MAX_GAP_SAMPLES else closed).append(t)
+        open_tracks = still
+    return closed + open_tracks
+
+
+# ----------------------------------------------------------------------------- measurements
+
+def dominant_text_color(img: np.ndarray, box: BBox) -> str:
+    h, w = img.shape[:2]
+    x0, y0 = int(box.x * w), int(box.y * h)
+    x1, y1 = int(np.ceil((box.x + box.w) * w)), int(np.ceil((box.y + box.h) * h))
+    crop = img[max(0, y0):min(h, y1), max(0, x0):min(w, x1)]
+    if crop.size == 0 or min(crop.shape[:2]) < 3:
+        return "#FFFFFF"
+    import cv2
+
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    _t, mask = cv2.threshold(gray, 0, 1, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    border = np.concatenate([mask[0, :], mask[-1, :], mask[:, 0], mask[:, -1]])
+    bg_class = 1 if border.mean() >= 0.5 else 0
+    text_px = crop[mask != bg_class]
+    if len(text_px) < 5:
+        text_px = crop.reshape(-1, 3)
+    r, g, b = np.median(text_px, axis=0).astype(int)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def _refine_edge(small: np.ndarray, box: BBox, lo: int, hi: int) -> int:
+    """Return the frame in (lo, hi] with the largest pixel change inside `box` (first frame of the new state)."""
+    n = len(small)
+    lo, hi = max(0, lo), min(n - 1, hi)
+    if hi <= lo:
+        return hi
+    hh, ww = small.shape[1:3]
+    x0, y0 = int(box.x * ww), int(box.y * hh)
+    x1, y1 = max(x0 + 1, int(np.ceil((box.x + box.w) * ww))), max(y0 + 1, int(np.ceil((box.y + box.h) * hh)))
+    seg = small[lo:hi + 1, y0:y1, x0:x1].astype(np.int16)
+    if seg.shape[0] < 2:
+        return hi
+    d = np.abs(np.diff(seg, axis=0)).mean(axis=tuple(range(1, seg.ndim)))
+    return lo + 1 + int(np.argmax(d))
+
+
+def _classify(start: float, end: float, box: BBox, duration: float) -> str:
+    frac = (end - start) / duration if duration > 0 else 0
+    near_edge = box.y < 0.12 or box.y + box.h > 0.88 or box.x < 0.05 or box.x + box.w > 0.95
+    small = box.h < 0.05
+    if frac >= 0.6 or (frac >= 0.35 and small and near_edge):
+        return "persistent"
+    return "caption"
+
+
+# ----------------------------------------------------------------------------- main
+
+def _inside(a: BBox, b: BBox) -> float:
+    """Fraction of a's area inside b."""
+    iw = max(0.0, min(a.x + a.w, b.x + b.w) - max(a.x, b.x))
+    ih = max(0.0, min(a.y + a.h, b.y + b.h) - max(a.y, b.y))
+    return iw * ih / max(a.w * a.h, 1e-9)
+
+
+def _drop_fragments(events: list[TextEvent]) -> list[TextEvent]:
+    """Remove one- or two-sample misreads (split words, partial lines) that lie inside a stronger event's box and
+    time span; they are the same text read badly in a single frame, not separate overlays."""
+    keep = []
+    for e in events:
+        host = next((f for f in events if f is not e and f.samples >= 3 * e.samples and e.samples <= 2
+                     and f.start <= e.start + 0.05 and e.end <= f.end + 0.05 and _inside(e.bbox, f.bbox) > 0.6), None)
+        if host is None:
+            keep.append(e)
+        else:
+            log.debug("dropping OCR fragment %r inside %r", e.text, host.text)
+    return keep
+
+
+def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, language: str = "en",
+                progress: Progress = None, engine: Optional[OCRFn] = None, engine_name: str = "") -> OCRResult:
+    sample_fps = 2.0 if mode == "fast" else 5.0
+    fps = probe.fps
+    notes: list[str] = []
+    if engine is None:
+        report(progress, 0.02, "loading OCR engine")
+        engine, engine_name, notes = make_engine(language, dev)
+
+    ow, oh = scaled_size(probe.width, probe.height, 1280 if mode == "full" else 960)
+    report(progress, 0.05, f"{engine_name}: OCR at {sample_fps:g} fps")
+    per_sample: list[list[Detection]] = []
+    est = max(1, int(probe.duration * sample_fps))
+    for i, img in enumerate(iter_frames(Path(video), ow, oh, fps=f"{sample_fps:g}")):
+        dets = [d for d in engine(img) if d.conf >= MIN_CONF and d.text.strip()]
+        merged = _merge_lines(_merge_words(dets))
+        for d in merged:
+            d.color = dominant_text_color(img, d.box)
+        per_sample.append(merged)
+        report(progress, 0.05 + 0.75 * min(1.0, (i + 1) / est), f"sample {i + 1}/{est}")
+
+    free_gpu_memory()
+    tracks = track_detections(per_sample)
+
+    report(progress, 0.85, "refining text timing")
+    sw, sh = scaled_size(probe.width, probe.height, 240)
+    small = load_frames(Path(video), sw, sh, gray=True)
+    n_frames = len(small)
+    step = fps / sample_fps  # source frames per sample
+
+    events: list[TextEvent] = []
+    for k, t in enumerate(sorted(tracks, key=lambda t: t.first)):
+        if len(t.dets) < 1:
+            continue
+        _best_si, best = max(t.dets, key=lambda sd: sd[1].conf)
+        votes: dict[str, float] = {}
+        for _si, d in t.dets:  # vote on the space-insensitive reading, weighted by confidence
+            votes[_key(d.text)] = votes.get(_key(d.text), 0.0) + d.conf
+        win = max(votes, key=votes.__getitem__)
+        spellings = [d.text for _si, d in t.dets if _key(d.text) == win]
+        text = max(set(spellings), key=lambda s: (len(s.split()), spellings.count(s)))  # keep word spaces
+        box = best.box
+        f_first = int(round(t.first * step))
+        f_last = int(round(t.last * step))
+        start_f = _refine_edge(small, box, f_first - int(np.ceil(step)), f_first)
+        end_f = _refine_edge(small, box, f_last, min(n_frames - 1, f_last + int(np.ceil(step))))
+        start, end = start_f / fps, max(start_f + 1, end_f) / fps
+        colors = [d.color for _si, d in t.dets if d.color]
+        color = max(set(colors), key=colors.count) if colors else (best.color or "#FFFFFF")
+        lines = best.lines
+        font_px = box.h * probe.height / max(lines, 1)
+        kind = _classify(start, end, box, probe.duration)
+        conf = float(np.mean([d.conf for _si, d in t.dets])) * min(1.0, 0.6 + 0.2 * len(t.dets))
+        events.append(TextEvent(id=f"ocr{k:03d}", text=text, start=round(start, 3), end=round(end, 3), bbox=box,
+                                color=color, font_px=round(font_px, 1), lines=lines, kind=kind,  # type: ignore
+                                confidence=round(min(conf, 1.0), 3), samples=len(t.dets)))
+    events = _drop_fragments(events)
+    events.sort(key=lambda e: (e.start, e.bbox.y))
+    notes.append(f"Sampled at {sample_fps:g} fps; edges refined to the frame by pixel change inside each box. "
+                 "Font size is the measured line height, not a font point size; font face is not identified.")
+    report(progress, 1.0, f"{len(events)} text events")
+    return OCRResult(engine=engine_name, sample_fps=sample_fps, events=events, notes=notes)

@@ -1,0 +1,80 @@
+"""API layer with the worker stopped (no models): job CRUD, errors, review/corrections/regenerate."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from reelforge.api.server import create_app
+from reelforge.paths import OutputLayout
+from reelforge.timeline.builder import build_timeline
+
+from test_timeline_writers import analysis  # noqa: F401  (fixture)
+
+
+@pytest.fixture()
+def client(tmp_path):
+    app = create_app(tmp_path / "out", db_path=tmp_path / "jobs.sqlite3", start_worker=False,
+                     labels=tmp_path / "labels")
+    with TestClient(app) as c:
+        yield c, app
+
+
+def test_health(client):
+    c, _ = client
+    r = c.get("/api/health").json()
+    assert r["device"]["kind"] in ("cuda", "mps", "cpu")
+    assert [s["key"] for s in r["stages"]][0] == "download"
+
+
+def test_create_requires_input(client):
+    c, _ = client
+    r = c.post("/api/jobs", data={"url": ""})
+    assert r.status_code == 400
+    assert r.json()["error"]["fix"]
+
+
+def test_job_lifecycle(client, tmp_path):
+    c, app = client
+    vid = tmp_path / "x.mp4"
+    vid.write_bytes(b"0")
+    r = c.post("/api/jobs", data={"url": str(vid), "mode": "fast"})
+    jid = r.json()["id"]
+    jobs = c.get("/api/jobs").json()
+    assert jobs[0]["id"] == jid and jobs[0]["status"] == "queued"
+    assert c.post(f"/api/jobs/{jid}/cancel").json()["ok"]
+    assert c.get(f"/api/jobs/{jid}").json()["status"] == "cancelled"
+    assert c.delete(f"/api/jobs/{jid}").json()["ok"]
+    assert c.get(f"/api/jobs/{jid}").status_code == 404
+
+
+def test_review_and_regenerate(client, analysis, tmp_path):  # noqa: F811
+    c, app = client
+    store = app.state.store
+    lay = OutputLayout(tmp_path / "out" / "test").ensure()
+    for name, obj in (("probe", analysis.probe), ("cuts", analysis.cuts), ("transitions", analysis.transitions),
+                      ("stems", analysis.stems), ("beats", analysis.beats), ("ocr", analysis.ocr),
+                      ("transcript", analysis.transcript)):
+        (lay.analysis / f"{name}.json").write_text(obj.model_dump_json(), encoding="utf-8")
+    (lay.analysis / "run.json").write_text(json.dumps({"reel_id": "test", "source": "x", "source_path":
+                                                       analysis.source_path, "mode": "fast"}), encoding="utf-8")
+    (lay.analysis / "timeline.json").write_text(build_timeline(analysis).model_dump_json(), encoding="utf-8")
+    jid = store.create("x", {"mode": "fast", "out_root": str(tmp_path / "out")})
+    store.update(jid, status="done", out_dir=str(lay.root), reel_id="test")
+
+    rv = c.get(f"/api/jobs/{jid}/review").json()
+    assert len(rv["cuts"]["boundaries"]) == 4 and rv["corrections"]["removed_cuts"] == []
+    corr = rv["corrections"]
+    corr["removed_cuts"] = [60]
+    corr["caption_edits"] = [{"id": "ocr000", "text": "EDITED"}]
+    assert c.put(f"/api/jobs/{jid}/corrections", json=corr).json()["ok"]
+    r = c.post(f"/api/jobs/{jid}/regenerate").json()
+    assert r["ok"]
+    srt = (lay.exports / "captions.srt").read_text(encoding="utf-8")
+    assert "EDITED" in srt
+    tl = json.loads((lay.analysis / "timeline.json").read_text(encoding="utf-8"))
+    assert [c["start"] for c in tl["video_tracks"][0]["clips"]] == [0, 150, 240]
+    assert c.get(f"/api/jobs/{jid}/file/premiere_xml").status_code == 200
+    assert c.get(f"/api/jobs/{jid}/file/nope").status_code == 404
