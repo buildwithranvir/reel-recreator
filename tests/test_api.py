@@ -14,6 +14,13 @@ from reelforge.timeline.builder import build_timeline
 from test_timeline_writers import analysis  # noqa: F401  (fixture)
 
 
+def tiny_video(dst):
+    from reelforge.ffmpeg import ffmpeg
+
+    ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=10", "-t", "1", "-pix_fmt", "yuv420p", str(dst)],
+           what="tiny test video")
+
+
 @pytest.fixture()
 def client(tmp_path):
     app = create_app(tmp_path / "out", db_path=tmp_path / "jobs.sqlite3", start_worker=False,
@@ -26,21 +33,32 @@ def test_health(client):
     c, _ = client
     r = c.get("/api/health").json()
     assert r["device"]["kind"] in ("cuda", "mps", "cpu")
-    assert [s["key"] for s in r["stages"]][0] == "download"
+    assert [s["key"] for s in r["stages"]][0] == "import"
+    assert "browsers" not in r
 
 
 def test_create_requires_input(client):
     c, _ = client
-    r = c.post("/api/jobs", data={"url": ""})
+    r = c.post("/api/jobs", data={"path": ""})
     assert r.status_code == 400
     assert r.json()["error"]["fix"]
+
+
+def test_create_rejects_missing_or_non_video(client, tmp_path):
+    c, _ = client
+    r = c.post("/api/jobs", data={"path": str(tmp_path / "nope.mp4")})
+    assert r.status_code == 400 and "not found" in r.json()["error"]["message"].lower()
+    bad = tmp_path / "notes.mp4"
+    bad.write_text("not a video")
+    r = c.post("/api/jobs", data={"path": str(bad)})
+    assert r.status_code == 400 and r.json()["error"]["fix"]
 
 
 def test_job_lifecycle(client, tmp_path):
     c, app = client
     vid = tmp_path / "x.mp4"
-    vid.write_bytes(b"0")
-    r = c.post("/api/jobs", data={"url": str(vid), "mode": "fast"})
+    tiny_video(vid)
+    r = c.post("/api/jobs", data={"path": f'"{vid}"', "mode": "fast"})  # quotes from "Copy as path" are stripped
     jid = r.json()["id"]
     jobs = c.get("/api/jobs").json()
     assert jobs[0]["id"] == jid and jobs[0]["status"] == "queued"

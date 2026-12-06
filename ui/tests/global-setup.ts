@@ -10,6 +10,8 @@ export default function globalSetup() {
   const root = path.resolve(__dirname, "..", "..");
   const work = path.join(root, ".scratch", "e2e");
   fs.mkdirSync(work, { recursive: true });
+  // start from no outputs: a re-run of the same video keeps its saved review corrections (by design)
+  fs.rmSync(path.join(work, "out"), { recursive: true, force: true });
   const reel = path.join(work, "synthetic_reel.mp4");
   if (!fs.existsSync(reel)) {
     execFileSync(

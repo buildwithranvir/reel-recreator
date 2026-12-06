@@ -21,7 +21,7 @@ from . import ffmpeg
 from .corrections import Corrections, write_eval_labels
 from .device import detect_device, free_gpu_memory
 from .errors import Cancelled, ReelForgeError, StageFailed
-from .ingest import download, import_local, is_url, reel_id_for
+from .ingest import check_video_file, import_local, reel_id_for
 from .models import (BeatsResult, CutsResult, InpaintResult, MotionResult, OCRResult, ProbeResult, StageReport,
                      StemsResult, TranscriptResult, TransitionsResult)
 from .paths import OutputLayout, configure_model_cache
@@ -33,9 +33,9 @@ from .writers import write_all
 
 log = logging.getLogger(__name__)
 
-STAGES = ["download", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint",
+STAGES = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint",
           "timeline"]
-STAGE_LABELS = {"download": "Download", "probe": "Probe", "cuts": "Cuts", "transitions": "Transitions",
+STAGE_LABELS = {"import": "Import", "probe": "Probe", "cuts": "Cuts", "transitions": "Transitions",
                 "stems": "Stems", "beats": "Beats", "speech": "Speech", "ocr": "OCR", "motion": "Zoom/pan",
                 "inpaint": "Inpaint", "timeline": "Timeline + exports"}
 
@@ -48,8 +48,6 @@ class RunOptions:
     source: str
     out_root: Path = Path("out")
     mode: str = "full"  # fast | full
-    browser: Optional[str] = None
-    cookies_file: Optional[str] = None
     inpaint: bool = False
     motion: Optional[bool] = None  # None = on in full mode
     apply_motion: bool = False
@@ -210,24 +208,15 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
     ctx = _Ctx(on_event, cancel)
     dev = detect_device()
     mode = "fast" if opts.mode == "fast" else "full"
-    url = is_url(opts.source)
-    if not url and not Path(opts.source).is_file():
-        raise ReelForgeError(f"Not a URL or an existing file: {opts.source}",
-                             "Pass an Instagram reel URL (https://www.instagram.com/reel/...) or a video file path.")
-    reel_id = reel_id_for(opts.source)
+    check_video_file(Path(opts.source))
+    reel_id = reel_id_for(Path(opts.source))
     layout = OutputLayout(Path(opts.out_root).resolve() / reel_id).ensure()
     ctx.emit(type="job", reel_id=reel_id, out_dir=str(layout.root), device=f"{dev.kind} ({dev.name})")
     log.info("reel %s -> %s (device %s %s, mode %s)", reel_id, layout.root, dev.kind, dev.name, mode)
 
-    # ---- download / import
-    if url:
-        ing = ctx.run("download", lambda: download(opts.source, layout.media, browser=opts.browser,
-                                                   cookies_file=opts.cookies_file,
-                                                   progress=ctx.progress_for("download")),
-                      fatal=True, summarize=lambda r: (f"{r.title[:60]}" or "downloaded", None))
-    else:
-        ing = ctx.run("download", lambda: import_local(Path(opts.source), layout.media), fatal=True,
-                      summarize=lambda r: ("local file imported", None))
+    # ---- import the user's downloaded video
+    ing = ctx.run("import", lambda: import_local(Path(opts.source), layout.media), fatal=True,
+                  summarize=lambda r: (f"{Path(r.source).name} imported", None))
     source = layout.source
 
     # ---- probe (+ CFR normalisation if VFR)

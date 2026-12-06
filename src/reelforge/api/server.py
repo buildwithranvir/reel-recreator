@@ -24,6 +24,7 @@ from .. import __version__
 from ..corrections import Corrections
 from ..device import detect_device
 from ..errors import ReelForgeError
+from ..ingest import check_video_file
 from ..paths import OutputLayout, app_db_path, reelforge_home
 from ..pipeline import RunOptions, regenerate
 from .jobs import JobStore, Worker, stage_labels
@@ -77,7 +78,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     def layout_of(job: dict[str, Any]) -> OutputLayout:
         if not job.get("out_dir"):
-            raise ReelForgeError("This job has no output yet.", "Wait for the download stage to finish.")
+            raise ReelForgeError("This job has no output yet.", "Wait for the import stage to finish.")
         return OutputLayout(Path(job["out_dir"]))
 
     # ------------------------------------------------------------------ meta
@@ -88,15 +89,14 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         dev = detect_device()
         return {"version": __version__, "device": {"kind": dev.kind, "name": dev.name, "vram_gb": dev.vram_gb},
                 "has_gpu": dev.has_gpu, "premiere": [v for _p, v in find_premiere()],
-                "stages": stage_labels(), "out_root": str(out_root),
-                "browsers": ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"]}
+                "stages": stage_labels(), "out_root": str(out_root)}
 
     # ------------------------------------------------------------------ jobs
     @app.post("/api/jobs")
-    async def create_job(url: str = Form(""), mode: str = Form("full"), inpaint: bool = Form(False),
-                         browser: str = Form(""), motion: str = Form("auto"),
-                         file: Optional[UploadFile] = File(None), cookies: Optional[UploadFile] = File(None)) -> dict:
-        source = url.strip()
+    async def create_job(path: str = Form(""), mode: str = Form("full"), inpaint: bool = Form(False),
+                         motion: str = Form("auto"), apply_motion: bool = Form(False),
+                         file: Optional[UploadFile] = File(None)) -> dict:
+        source = path.strip().strip('"')
         if file is not None and file.filename:
             up = reelforge_home() / "uploads" / uuid.uuid4().hex[:8]
             up.mkdir(parents=True, exist_ok=True)
@@ -106,21 +106,14 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                     f.write(chunk)
             source = str(dst)
         if not source:
-            raise ReelForgeError("No reel given.", "Paste an Instagram reel URL or drop a video file.")
+            raise ReelForgeError("No video given.", "Drop your downloaded reel (.mp4) or paste its file path.")
+        check_video_file(Path(source))
         if mode not in ("fast", "full"):
             raise ReelForgeError(f"Unknown mode {mode!r}.", "Use fast or full.")
         if inpaint and not detect_device().has_gpu:
             raise ReelForgeError("Inpainting needs a GPU and none was detected.", "Turn off the inpaint option.")
-        cookies_file = None
-        if cookies is not None and cookies.filename:
-            cdir = reelforge_home() / "cookies"
-            cdir.mkdir(parents=True, exist_ok=True)
-            cpath = cdir / f"{uuid.uuid4().hex[:8]}.txt"
-            cpath.write_bytes(await cookies.read())
-            cookies_file = str(cpath)
-        opts = RunOptions(source=source, out_root=out_root, mode=mode, browser=browser or None,
-                          cookies_file=cookies_file, inpaint=inpaint,
-                          motion=None if motion == "auto" else motion == "on")
+        opts = RunOptions(source=source, out_root=out_root, mode=mode, inpaint=inpaint,
+                          motion=None if motion == "auto" else motion == "on", apply_motion=apply_motion)
         jid = worker.submit(source, opts)
         return {"id": jid}
 
@@ -270,7 +263,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 def _public(job: dict[str, Any]) -> dict[str, Any]:
     d = {k: job.get(k) for k in ("id", "created", "started", "finished", "status", "source", "reel_id", "out_dir",
                                  "title", "duration", "device", "error", "stages")}
-    d["options"] = {k: job["options"].get(k) for k in ("mode", "inpaint", "browser", "motion")}
+    d["options"] = {k: job["options"].get(k) for k in ("mode", "inpaint", "motion", "apply_motion")}
     d["has_thumb"] = bool(job.get("out_dir")) and (Path(job["out_dir"]) / "media" / "thumb.jpg").is_file()
     return d
 

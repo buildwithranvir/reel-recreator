@@ -13,7 +13,7 @@ from .errors import ReelForgeError
 from .log import setup_logging
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
-                  help="Reconstruct an Instagram Reel as an editable Premiere Pro timeline (runs locally).")
+                  help="Reconstruct a downloaded Instagram Reel as an editable Premiere Pro timeline (runs locally).")
 models_app = typer.Typer(help="Model weights cache.")
 app.add_typer(models_app, name="models")
 log = logging.getLogger("reelforge")
@@ -26,13 +26,26 @@ def _fail(exc: ReelForgeError) -> None:
     raise typer.Exit(2)
 
 
+def _expand_sources(sources: list[Path]) -> list[Path]:
+    """Files as given; folders expand to the video files directly inside them (sorted)."""
+    from .ingest import VIDEO_EXTS
+
+    out: list[Path] = []
+    for s in sources:
+        if s.is_dir():
+            found = sorted(p for p in s.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+            if not found:
+                typer.secho(f"No video files ({', '.join(VIDEO_EXTS)}) in folder {s}", fg="yellow", err=True)
+            out += found
+        else:
+            out.append(s)
+    return out
+
+
 @app.command()
 def run(
-    source: str = typer.Argument(..., help="Instagram reel URL or local video path."),
+    sources: list[Path] = typer.Argument(..., help="Downloaded reel video file(s), or folder(s) of them."),
     out: Path = typer.Option(Path("out"), "--out", help="Output root; results go to OUT/<reel_id>/."),
-    cookies_from_browser: Optional[str] = typer.Option(None, "--cookies-from-browser",
-                                                       help="Browser to read Instagram cookies from (firefox, chrome, edge...)."),
-    cookies: Optional[Path] = typer.Option(None, "--cookies", help="Netscape cookies.txt file (alternative)."),
     mode: str = typer.Option("full", "--mode", help="fast | full"),
     inpaint: bool = typer.Option(False, "--inpaint", help="Remove OCR captions with ProPainter (GPU, non-commercial licence)."),
     motion: Optional[bool] = typer.Option(None, "--motion/--no-motion", help="Zoom/pan estimation (default: on in full mode)."),
@@ -40,7 +53,7 @@ def run(
     open_folder: bool = typer.Option(False, "--open", help="Open the output folder when done."),
     verbose: bool = typer.Option(False, "-v", "--verbose"),
 ) -> None:
-    """Analyse a reel and write the Premiere timeline, stems, captions and report."""
+    """Analyse downloaded reel video(s) and write the Premiere timeline, stems, captions and report."""
     setup_logging(logging.DEBUG if verbose else logging.INFO)
     if mode not in ("fast", "full"):
         raise typer.BadParameter("--mode must be fast or full")
@@ -48,23 +61,37 @@ def run(
         typer.secho("Note: ProPainter is licensed for non-commercial use only (NTU S-Lab License 1.0).", fg="yellow")
     from .pipeline import RunOptions, run_pipeline
 
-    opts = RunOptions(source=source, out_root=out, mode=mode, browser=cookies_from_browser,
-                      cookies_file=str(cookies) if cookies else None, inpaint=inpaint, motion=motion,
-                      apply_motion=apply_motion)
-    try:
-        res = run_pipeline(opts)
-    except ReelForgeError as exc:
-        _fail(exc)
-        return
-    stages = res.report["stages"]
-    typer.echo("")
-    for s in stages:
-        colour = {"done": "green", "failed": "red"}.get(s["status"], "bright_black")
-        typer.secho(f"  {s['name']:<12} {s['status']:<7} {s['seconds']:6.1f}s  {s['summary']}", fg=colour)
-    typer.secho(f"\nDone. Premiere timeline: {res.exports.get('premiere_xml')}", fg="green", bold=True)
-    typer.echo(f"Report: {res.out_dir / 'report.md'}")
-    if open_folder:
-        _open(res.out_dir)
+    files = _expand_sources(sources)
+    if not files:
+        raise typer.Exit(2)
+    failed: list[tuple[Path, ReelForgeError]] = []
+    for n, src in enumerate(files, 1):
+        if len(files) > 1:
+            typer.secho(f"\n[{n}/{len(files)}] {src}", bold=True)
+        opts = RunOptions(source=str(src), out_root=out, mode=mode, inpaint=inpaint, motion=motion,
+                          apply_motion=apply_motion)
+        try:
+            res = run_pipeline(opts)
+        except ReelForgeError as exc:
+            if len(files) == 1:
+                _fail(exc)
+            typer.secho(f"Error: {exc.message}" + (f"\nFix:   {exc.fix}" if exc.fix else ""), fg="red", err=True)
+            failed.append((src, exc))
+            continue
+        typer.echo("")
+        for s in res.report["stages"]:
+            colour = {"done": "green", "failed": "red"}.get(s["status"], "bright_black")
+            typer.secho(f"  {s['name']:<12} {s['status']:<7} {s['seconds']:6.1f}s  {s['summary']}", fg=colour)
+        typer.secho(f"\nDone. Premiere timeline: {res.exports.get('premiere_xml')}", fg="green", bold=True)
+        typer.echo(f"Report: {res.out_dir / 'report.md'}")
+        if open_folder:
+            _open(res.out_dir)
+    if len(files) > 1:
+        typer.secho(f"\n{len(files) - len(failed)} of {len(files)} videos done.", fg="green" if not failed else "yellow")
+        for src, exc in failed:
+            typer.secho(f"  failed: {src.name}: {exc.message}", fg="red")
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -86,7 +113,7 @@ def regenerate(
 
 @app.command()
 def doctor() -> None:
-    """Check ffmpeg, Python packages, GPU, model cache, Node, Premiere Pro, cookies browser."""
+    """Check ffmpeg, Python packages, GPU, model cache, Node, Premiere Pro and disk space."""
     setup_logging(logging.WARNING)
     from .doctor import print_table, run_checks
 

@@ -17,7 +17,7 @@ test("submit local file → progress → review → edit caption → regenerate"
 
   // 2. progress screen streams stages until done
   await expect(page).toHaveURL(/#\/job\//);
-  await expect(page.getByTestId("stage-download")).toBeVisible();
+  await expect(page.getByTestId("stage-import")).toBeVisible();
   await expect(page.getByTestId("log")).not.toBeEmpty({ timeout: 60_000 });
   await expect(page.getByTestId("job-status")).toHaveText("done", { timeout: 15 * 60 * 1000 });
   for (const s of ["cuts", "stems", "beats", "speech", "ocr", "timeline"]) {

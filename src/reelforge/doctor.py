@@ -84,7 +84,7 @@ def find_premiere() -> list[tuple[str, str]]:
 
 
 PACKAGES = ["torch", "torchaudio", "demucs", "faster-whisper", "ctranslate2", "transnetv2-pytorch", "beat-this",
-            "scenedetect", "paddleocr", "paddlepaddle", "easyocr", "yt-dlp", "opentimelineio", "otio-fcp-adapter",
+            "scenedetect", "paddleocr", "paddlepaddle", "easyocr", "opentimelineio", "otio-fcp-adapter",
             "fastapi", "uvicorn", "pydantic", "numpy", "opencv-python-headless", "soundfile"]
 
 
@@ -169,21 +169,6 @@ def run_checks() -> list[Check]:
                         "; ".join(f"{v} ({p})" for p, v in prem) if prem else "not found on this machine",
                         "" if prem else "Install Premiere Pro (Creative Cloud) to open exports/timeline.xml. "
                                         "Exports are still written without it."))
-
-    browsers = []
-    if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA", "")
-        if Path(appdata, "Mozilla", "Firefox", "Profiles").is_dir():
-            browsers.append("firefox (profile found)")
-        for name, p in (("chrome", r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-                        ("edge", r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")):
-            if Path(p).is_file():
-                browsers.append(name)
-    has_ff = any(b.startswith("firefox") for b in browsers)
-    checks.append(Check("Instagram cookies", "pass" if has_ff else "warn",
-                        ", ".join(browsers) or "no supported browser found",
-                        "" if has_ff else "Chrome/Edge cookies are often unreadable on Windows. Install Firefox and "
-                                          "log in to Instagram, or pass --cookies cookies.txt."))
 
     home = reelforge_home()
     home.mkdir(parents=True, exist_ok=True)

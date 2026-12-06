@@ -19,12 +19,9 @@ class Base(BaseModel):
 
 class IngestResult(Base):
     reel_id: str
-    source_kind: Literal["url", "file"]
-    source: str  # original URL or path
+    source: str  # path of the user's downloaded video
     video_path: str
     title: str = ""
-    uploader: str = ""
-    webpage_url: str = ""
 
 
 class ProbeResult(Base):

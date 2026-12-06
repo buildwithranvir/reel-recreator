@@ -1,8 +1,9 @@
 # ReelForge
 
-Turn an Instagram Reel (or any local video) into an **editable Adobe Premiere Pro sequence**: shots split at the
-detected cuts, transitions, separated music and vocal stems, beat markers, captions and a transcript. Everything
-runs locally on your machine.
+Turn a reel you have already downloaded (an `.mp4`, `.mov`, `.mkv` or `.webm` file) into an **editable Adobe
+Premiere Pro sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
+markers, captions and a transcript. Everything runs locally on your machine. ReelForge does not download anything
+from Instagram: you give it the video file.
 
 A reel is one flattened video with one mixed audio track. ReelForge does not recover the creator's project. It
 *reconstructs* the structure by analysis, and every layer comes with a confidence score. `report.md` explains what
@@ -64,26 +65,35 @@ uv run reelforge doctor
 
 ## Use
 
+### Quickest way (Windows)
+
+- **Drag your downloaded reel(s) onto `Drop videos here.cmd`.** You can drop several files or a whole folder. Each
+  video is processed, and the output folder opens when it is done. Results go to `out/` next to the script.
+- **Double-click `ReelForge UI.cmd`** to open the web interface in your browser (close the black window to stop it).
+
 ### Web UI
 
 ```bash
 uv run reelforge ui            # opens http://127.0.0.1:8765
 ```
 
-1. Paste a reel URL or drop a video file, pick fast or full mode, and press **Start**. Progress shows per stage.
+1. Drop your downloaded video, or paste its path on disk (Explorer's "Copy as path" works, quotes included). Pick
+   fast or full mode and press **Start**. Progress shows per stage, with a live log.
 2. When the job is done, click **Review** to compare the result with the reel:
    - stems, with solo and mute;
    - cut, beat, text and word lanes;
    - delete, restore or add cuts;
    - edit or add captions.
 3. Press **Save & regenerate** to rewrite the XML and SRTs from your corrections. The analysis is not re-run.
-   Corrections are also saved as evaluation labels in `eval/labels/`.
+   Corrections are also saved as evaluation labels in `eval/labels/`. Running the same video again reuses its
+   output folder and keeps your corrections.
 
 ### Command line
 
 ```bash
-uv run reelforge run "https://www.instagram.com/reel/XXXXXXXXXXX/" --cookies-from-browser firefox
-uv run reelforge run my_clip.mp4 --mode fast
+uv run reelforge run "C:\Users\you\Downloads\reel.mp4"
+uv run reelforge run reel1.mp4 reel2.mov --mode fast      # several files
+uv run reelforge run "D:\reels"                          # every video in a folder (keeps going if one fails)
 uv run reelforge run my_clip.mp4 --inpaint --apply-motion --open
 uv run reelforge regenerate out/<reel_id>          # after editing out/<reel_id>/corrections.json
 uv run reelforge models list | download
@@ -93,7 +103,6 @@ uv run reelforge models list | download
 |---|---|
 | `--mode full` (default) | Whisper large-v3, OCR at 5 fps, Demucs with shift averaging, zoom/pan estimate |
 | `--mode fast` | Whisper large-v3-turbo, OCR at 2 fps, no zoom/pan (about half the time) |
-| `--cookies-from-browser NAME` / `--cookies FILE` | Instagram login, for reels that need it. Firefox works best on Windows. Chrome and Edge encrypt cookies in a way yt-dlp often can't read, so use a `cookies.txt` export instead. |
 | `--inpaint` | Writes `media/clean.mp4` with the burned-in captions painted out (ProPainter, GPU) |
 | `--motion / --no-motion` | Estimate zoom/pan per shot (on by default in full mode) |
 | `--apply-motion` | Also write the zoom/pan as Scale/Position keyframes in the XML (experimental) |
@@ -152,8 +161,7 @@ cd ui && npm run test:e2e         # Playwright: submit → review → edit → r
 uv run python scripts/eval.py --labels eval/labels   # cut F1, beat F-measure, caption CER on your labelled reels
 ```
 
-Dependencies are pinned in `pyproject.toml` and `uv.lock`. Instagram changes often, so if downloads start failing,
-update the downloader: `uv lock --upgrade-package yt-dlp && uv sync`.
+Dependencies are pinned in `pyproject.toml` and `uv.lock`.
 
 ## Licences and use
 
@@ -166,4 +174,4 @@ ReelForge's own code is for personal use. Third-party models keep their licences
 - PaddleOCR: Apache-2.0.
 - EasyOCR: Apache-2.0.
 
-Only analyse reels you have the right to use. Downloading from Instagram is subject to its terms of service.
+Only analyse reels you have the right to use.

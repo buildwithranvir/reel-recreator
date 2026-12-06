@@ -3,9 +3,9 @@ import { api, ApiError, fmtDate, type ApiErrorBody, type Health, type Job, type 
 import ErrorBox from "../components/ErrorBox";
 import { go } from "../App";
 
-const ORDER = ["download", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint", "timeline"];
+const ORDER = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint", "timeline"];
 const LABEL: Record<string, string> = {
-  download: "Download", probe: "Probe", cuts: "Cuts", transitions: "Transitions", stems: "Stems", beats: "Beats",
+  import: "Import", probe: "Probe", cuts: "Cuts", transitions: "Transitions", stems: "Stems", beats: "Beats",
   speech: "Speech", ocr: "OCR", motion: "Zoom/pan", inpaint: "Inpaint", timeline: "Timeline + exports",
 };
 const DOWNLOADS: [string, string][] = [

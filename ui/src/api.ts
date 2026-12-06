@@ -32,7 +32,7 @@ export interface Job {
   device: string | null;
   error: ApiErrorBody | null;
   stages: Record<string, StageState>;
-  options: { mode: string; inpaint: boolean; browser: string | null; motion: boolean | null };
+  options: { mode: string; inpaint: boolean; motion: boolean | null; apply_motion: boolean | null };
   has_thumb: boolean;
   progress?: Record<string, { progress: number; message: string }>;
   files?: Record<string, boolean>;
@@ -52,7 +52,6 @@ export interface Health {
   premiere: string[];
   stages: { key: string; label: string }[];
   out_root: string;
-  browsers: string[];
 }
 
 export interface LogRow {

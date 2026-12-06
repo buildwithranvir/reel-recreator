@@ -26,18 +26,6 @@ class IngestError(ReelForgeError):
     code = "ingest_failed"
 
 
-class InstagramLoginRequired(IngestError):
-    code = "instagram_login_required"
-
-
-class InstagramRateLimited(IngestError):
-    code = "instagram_rate_limited"
-
-
-class CookieExtractionFailed(IngestError):
-    code = "cookie_extraction_failed"
-
-
 class ToolMissing(ReelForgeError):
     code = "tool_missing"
 

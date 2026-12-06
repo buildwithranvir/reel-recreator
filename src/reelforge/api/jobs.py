@@ -178,7 +178,7 @@ class Worker:
         jid = job["id"]
         o = job["options"]
         opts = RunOptions(source=o["source"], out_root=Path(o.get("out_root") or self.out_root), mode=o["mode"],
-                          browser=o.get("browser"), cookies_file=o.get("cookies_file"), inpaint=o.get("inpaint", False),
+                          inpaint=o.get("inpaint", False),
                           motion=o.get("motion"), apply_motion=o.get("apply_motion", False))
         cancel = threading.Event()
         self.cancels[jid] = cancel
