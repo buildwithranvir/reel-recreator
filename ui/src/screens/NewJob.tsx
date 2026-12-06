@@ -7,7 +7,8 @@ export default function NewJob({ health }: { health: Health | null }) {
   const [path, setPath] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [mode, setMode] = useState<"fast" | "full">("full");
-  const [inpaint, setInpaint] = useState(false);
+  const [inpaint, setInpaint] = useState<"auto" | "on" | "off">("auto");
+  const [textLayers, setTextLayers] = useState(true);
   const [applyMotion, setApplyMotion] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiErrorBody | null>(null);
@@ -26,7 +27,8 @@ export default function NewJob({ health }: { health: Health | null }) {
     if (file) fd.append("file", file);
     else fd.append("path", path.trim());
     fd.append("mode", mode);
-    fd.append("inpaint", String(inpaint));
+    fd.append("inpaint", textLayers || inpaint !== "auto" ? inpaint : "off");
+    fd.append("text_layers", String(textLayers));
     fd.append("apply_motion", String(applyMotion));
     setBusy(true);
     try {
@@ -49,9 +51,9 @@ export default function NewJob({ health }: { health: Health | null }) {
           Drop a reel. Get the <span className="text-ember-400">{target}</span> project back.
         </h1>
         <p className="max-w-2xl text-[14px] leading-relaxed text-neutral-400">
-          ReelForge splits the video at every cut, separates music and vocals, finds the beats, reads the on-screen
-          text and transcribes the speech, then writes a timeline you can open and edit. Every layer comes with a
-          confidence score.
+          ReelForge splits the video at every cut, rebuilds the on-screen text as editable text layers in the same
+          font and style, with every keyframe, cuts out stickers and masked insets, separates music and vocals,
+          finds the beats and transcribes the speech. Every layer comes with a confidence score.
         </p>
       </div>
 
@@ -146,45 +148,54 @@ export default function NewJob({ health }: { health: Health | null }) {
         <span className="text-xs text-neutral-500">Uses the file in place, without copying it through the browser. Explorer's "Copy as path" works.</span>
       </label>
 
-      <fieldset className="grid gap-3 sm:grid-cols-3">
-        <div className="card space-y-2 p-3.5">
-          <div className="eyebrow">Quality</div>
+      <fieldset className="card divide-y divide-neutral-800/80">
+        <Option
+          title="Editable text layers"
+          desc="Recognise every caption's font, colour, outline, shadow and box, and rebuild it as a text layer with its animation keyframes. Also finds stickers, masked insets, freezes and flashes."
+        >
+          <Toggle testid="text-layers" on={textLayers} onChange={setTextLayers} />
+        </Option>
+        <Option
+          title="Remove the original text"
+          desc={
+            gpu
+              ? "Paints the burned-in text and stickers out of the footage (ProPainter, GPU, non-commercial licence) so the rebuilt layers can be moved and edited. Takes a few minutes per reel. Auto = in full mode, when layers were rebuilt."
+              : "Needs a CUDA GPU (none detected): the rebuilt layers sit on top of the original text."
+          }
+        >
+          <Segmented
+            name="inpaint"
+            value={gpu ? inpaint : "off"}
+            disabled={!gpu}
+            options={[
+              ["auto", "Auto"],
+              ["on", "On"],
+              ["off", "Off"],
+            ]}
+            onChange={(v) => setInpaint(v as "auto" | "on" | "off")}
+          />
+        </Option>
+        <Option
+          title="Quality"
+          desc={mode === "fast" ? "Whisper turbo, OCR 2 fps, no zoom/pan tracking. About half the time." : "Whisper large-v3, OCR 5 fps, zoom/pan tracked on every frame. Best result."}
+        >
           <div className="grid grid-cols-2 gap-1 rounded-lg bg-neutral-950/70 p-1">
             {(["fast", "full"] as const).map((m) => (
               <label
                 key={m}
-                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 capitalize transition-colors ${
+                className={`relative flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1 capitalize transition-colors ${
                   mode === m ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"
                 }`}
               >
-                <input type="radio" name="mode" data-testid={`mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />
+                <input type="radio" name="mode" className="absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" data-testid={`mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />
                 {m}
               </label>
             ))}
           </div>
-          <div className="text-xs text-neutral-500">
-            {mode === "fast" ? "Whisper turbo, OCR 2 fps, no zoom/pan. About half the time." : "Whisper large-v3, OCR 5 fps, zoom/pan. Best result."}
-          </div>
-        </div>
-        <label
-          className={`card block cursor-pointer space-y-2 p-3.5 ${gpu ? "" : "cursor-not-allowed opacity-50"}`}
-          title={gpu ? "ProPainter: paints out burned-in captions into media/clean.mp4 (non-commercial licence)" : "Needs a CUDA GPU (none detected)"}
-        >
-          <div className="eyebrow">Remove captions</div>
-          <span className="flex items-center gap-2 text-neutral-200">
-            <input type="checkbox" data-testid="inpaint" disabled={!gpu} checked={inpaint} onChange={(e) => setInpaint(e.target.checked)} />
-            Write clean.mp4
-          </span>
-          <div className="text-xs text-neutral-500">{gpu ? "Paints out burned-in text. Slow; non-commercial licence." : "Disabled: no GPU."}</div>
-        </label>
-        <label className="card block cursor-pointer space-y-2 p-3.5">
-          <div className="eyebrow">Zoom / pan</div>
-          <span className="flex items-center gap-2 text-neutral-200">
-            <input type="checkbox" data-testid="apply-motion" checked={applyMotion} onChange={(e) => setApplyMotion(e.target.checked)} />
-            Keyframes in XML
-          </span>
-          <div className="text-xs text-neutral-500">Experimental. Always listed as markers.</div>
-        </label>
+        </Option>
+        <Option title="Apply zoom / pan to the shots" desc="Zoom, pan and rotation are always measured and marked; this also keyframes them onto V1 (experimental).">
+          <Toggle testid="apply-motion" on={applyMotion} onChange={setApplyMotion} />
+        </Option>
       </fieldset>
 
       <ErrorBox error={err} />
@@ -197,5 +208,57 @@ export default function NewJob({ health }: { health: Health | null }) {
         <span className="text-xs text-neutral-500">Videos and results stay on this computer.</span>
       </div>
     </form>
+  );
+}
+
+function Option({ title, desc, children }: { title: string; desc: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-4 px-4 py-3.5">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium text-neutral-100">{title}</div>
+        <div className="mt-0.5 text-xs leading-relaxed text-neutral-500">{desc}</div>
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function Toggle({ on, onChange, testid }: { on: boolean; onChange: (v: boolean) => void; testid: string }) {
+  return (
+    <label className="relative inline-flex cursor-pointer items-center">
+      <input type="checkbox" className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" data-testid={testid} checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span className="h-5 w-9 rounded-full bg-neutral-700 transition-colors peer-checked:bg-ember-500 peer-focus-visible:ring-2 peer-focus-visible:ring-ember-400/50" />
+      <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
+    </label>
+  );
+}
+
+function Segmented({
+  name,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  name: string;
+  value: string;
+  options: [string, string][];
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className={`grid grid-flow-col gap-1 rounded-lg bg-neutral-950/70 p-1 ${disabled ? "opacity-40" : ""}`}>
+      {options.map(([v, label]) => (
+        <label
+          key={v}
+          className={`relative flex items-center justify-center rounded-md px-3 py-1 transition-colors ${disabled ? "cursor-not-allowed" : "cursor-pointer"} ${
+            value === v ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"
+          }`}
+        >
+          <input type="radio" name={name} className="absolute inset-0 z-10 m-0 h-full w-full cursor-pointer appearance-none opacity-0 disabled:cursor-not-allowed" data-testid={`${name}-${v}`} disabled={disabled} checked={value === v} onChange={() => onChange(v)} />
+          {label}
+        </label>
+      ))}
+    </div>
   );
 }

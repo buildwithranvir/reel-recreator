@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Optional
 
 from ..corrections import Corrections
-from ..models import (BeatsResult, Boundary, CutsResult, MotionResult, OCRResult, ProbeResult, StemsResult,
-                      TranscriptResult, TransitionsResult)
+from ..models import (BeatsResult, Boundary, CutsResult, LayersResult, MotionResult, OCRResult, ProbeResult,
+                      StemsResult, TextLayer, TextStyleResult, TranscriptResult, TransitionsResult)
 from .model import Caption, Clip, Marker, MediaRef, Rate, Timeline, Track, Transition
 
 log = logging.getLogger(__name__)
@@ -35,14 +35,39 @@ class Analysis:
     ocr: Optional[OCRResult] = None
     beats: Optional[BeatsResult] = None
     motion: Optional[MotionResult] = None
+    textstyle: Optional[TextStyleResult] = None
+    layers: Optional[LayersResult] = None
+    layers_dir: Optional[str] = None  # where the overlay PNGs are (exports/layers)
 
 
 CAPTION_MIN_CONF = 0.5  # weaker OCR events stay in text_events.json and the review screen, not in captions.srt
+TEXT_LAYER_MIN_FONT = 0.45  # glyph-shape match (IoU) below this: the font is a guess; keep the text as a marker
+TEXT_LAYER_MIN_CONF = 0.35
 
 
-def final_boundaries(cuts: Optional[CutsResult], corr: Corrections, n_frames: int, fps: float) -> list[Boundary]:
-    bounds = [b for b in (cuts.accepted() if cuts else [])
-              if not any(abs(b.frame - r) <= 1 for r in corr.removed_cuts)]
+def text_layer_ok(tl: TextLayer) -> bool:
+    return tl.font.score >= TEXT_LAYER_MIN_FONT and tl.confidence >= TEXT_LAYER_MIN_CONF
+
+
+def _text_layers(a: Analysis, corr: Corrections) -> tuple[list[TextLayer], list[TextLayer]]:
+    """(rebuilt, too uncertain) with the user's caption edits applied (text, timing, deletion)."""
+    good, weak = [], []
+    for tl in (a.textstyle.layers if a.textstyle else []):
+        e = corr.edit_for(tl.event_id)
+        if e and e.deleted:
+            continue
+        if e:
+            upd = {k: v for k, v in (("text", e.text), ("start", e.start), ("end", e.end)) if v is not None}
+            tl = tl.model_copy(update=upd)
+        (good if text_layer_ok(tl) else weak).append(tl)
+    return good, weak
+
+
+def final_boundaries(cuts: Optional[CutsResult], corr: Corrections, n_frames: int, fps: float,
+                     false_cuts: Optional[list[int]] = None) -> list[Boundary]:
+    """Accepted cuts, minus the user's removals and cuts that are a flash / freeze inside one shot."""
+    drop = list(corr.removed_cuts) + list(false_cuts or [])
+    bounds = [b for b in (cuts.accepted() if cuts else []) if not any(abs(b.frame - r) <= 1 for r in drop)]
     for f in corr.added_cuts:
         if 0 < f < n_frames and not any(abs(b.frame - f) <= 1 for b in bounds):
             bounds.append(Boundary(frame=f, time=f / fps, type="hard", confidence=1.0, start_frame=f, end_frame=f,
@@ -127,7 +152,10 @@ def build_timeline(a: Analysis, corr: Optional[Corrections] = None, *, apply_mot
     ref_id = "ref" if a.clean_path else "src"
 
     # ---- V1: source split at cuts
-    bounds = final_boundaries(a.cuts, corr, n, rate.fps)
+    false_cuts = a.layers.false_cuts if a.layers else []
+    bounds = final_boundaries(a.cuts, corr, n, rate.fps, false_cuts)
+    if false_cuts:
+        notes.append(f"Cut-detector boundaries at frames {false_cuts} are a flash / freeze inside one shot: not cut.")
     trans_by_frame = {t.boundary_frame: t for t in (a.transitions.transitions if a.transitions else [])}
     edges = [0] + [b.frame for b in bounds] + [n]
     v1 = Track(name="V1 Shots", kind="video")
@@ -216,6 +244,25 @@ def build_timeline(a: Analysis, corr: Optional[Corrections] = None, *, apply_mot
                 markers.append(Marker(frame=b.frame, name=f"Possible cut ({b.confidence:.2f})", kind="cut_candidate",
                                       comment=f"{b.type}; sources {', '.join(b.sources)}; not applied"))
     ocr_events = a.ocr.events if a.ocr else []
+    styles = a.textstyle.layers if a.textstyle else []
+
+    def style_of(ev) -> str:
+        """The matched font and look of this text, for restyling captions by hand (Premiere has no styled text)."""
+        for t in styles:
+            if t.event_id == ev.id or (ev.text in t.text.split(chr(10)) and t.start < ev.end and ev.start < t.end):
+                look = [f"font {t.font.family} {t.font.style} {t.size:.0f}px (match {t.font.score:.2f})",
+                        f"fill {t.fill}", f"align {t.align}"]
+                if t.stroke:
+                    look.append(f"outline {t.stroke} {t.stroke_width:.0f}px")
+                if t.shadow:
+                    look.append(f"shadow {t.shadow} {t.shadow_distance:.0f}px at {t.shadow_angle:.0f}deg")
+                if t.background:
+                    look.append(f"box {t.background} padding {t.background_padding:.0f}px")
+                if t.animation != "static":
+                    look.append(f"animation {t.animation}")
+                return "; " + ", ".join(look)
+        return ""
+
     for ev in ocr_events:
         e = corr.edit_for(ev.id)
         if e and e.deleted:
@@ -229,7 +276,7 @@ def build_timeline(a: Analysis, corr: Optional[Corrections] = None, *, apply_mot
             name=("Text: " if ev.kind == "caption" else "Overlay: ") + text.replace("\n", " ")[:48],
             comment=(f"{ev.kind}; box x={ev.bbox.x:.3f} y={ev.bbox.y:.3f} w={ev.bbox.w:.3f} h={ev.bbox.h:.3f} "
                      f"(fraction of frame, top-left); line height ~{ev.font_px:.0f}px of {p.height}; "
-                     f"colour {ev.color}; {ev.lines} line(s); conf {ev.confidence:.2f}")))
+                     f"colour {ev.color}; {ev.lines} line(s); conf {ev.confidence:.2f}" + style_of(ev))))
     if a.motion and not apply_motion:
         for m in a.motion.shots:
             if m.consistent and m.kind != "static" and m.keys:
@@ -237,6 +284,32 @@ def build_timeline(a: Analysis, corr: Optional[Corrections] = None, *, apply_mot
                                       kind="motion", name=f"Motion S{m.shot_index:02d}: {m.kind}",
                                       comment=f"scale {m.keys[0].scale:.3f}->{m.keys[-1].scale:.3f}, "
                                               f"pan {m.keys[-1].tx:+.3f},{m.keys[-1].ty:+.3f} (see exports/motion.json)"))
+    # ---- rebuilt layers and effects
+    text_layers, weak_text = _text_layers(a, corr)
+    for tl in weak_text:
+        f0, f1 = rate.to_frames(tl.start), rate.to_frames(tl.end)
+        markers.append(Marker(frame=f0, duration=max(0, f1 - f0), kind="layer",
+                              name="Text not rebuilt: " + tl.text.replace(chr(10), " ")[:40],
+                              comment=f"closest font {tl.font.family} {tl.font.style} (match {tl.font.score:.2f}) is "
+                                      "too uncertain; left in the picture"))
+    layers = a.layers or LayersResult()
+    overlays = []
+    for o in layers.overlays:
+        img = Path(a.layers_dir or "") / o.image
+        if img.is_file():
+            overlays.append(o.model_copy(update={"image": str(img.resolve())}))
+            markers.append(Marker(frame=rate.to_frames(o.start), duration=rate.to_frames(o.end - o.start),
+                                  kind="layer", name=f"Overlay {o.id}: {o.kind}",
+                                  comment=f"cut out to {img.name} (confidence {o.confidence:.2f})"))
+    for r in layers.regions:
+        markers.append(Marker(frame=rate.to_frames(r.start), duration=rate.to_frames(r.end - r.start), kind="layer",
+                              name=f"Masked region {r.id}: {r.kind} {r.shape}",
+                              comment=f"box x={r.bbox.x:.3f} y={r.bbox.y:.3f} w={r.bbox.w:.3f} h={r.bbox.h:.3f}; "
+                                      f"{r.detail}"))
+    for e in layers.effects:
+        label = {"freeze": "Freeze frame", "flash": "Flash"}.get(e.kind, e.kind)
+        markers.append(Marker(frame=rate.to_frames(e.start), duration=rate.to_frames(e.end - e.start), kind="effect",
+                              name=f"{label} ({e.end - e.start:.2f}s)", comment=f"{e.detail}; conf {e.confidence:.2f}"))
     markers.sort(key=lambda m: (m.frame, m.kind))
 
     # ---- captions
@@ -250,4 +323,5 @@ def build_timeline(a: Analysis, corr: Optional[Corrections] = None, *, apply_mot
 
     return Timeline(name=f"ReelForge {a.reel_id}", rate=rate, width=p.width, height=p.height, duration=n,
                     media=media, video_tracks=[v1, v2], audio_tracks=audio_tracks, markers=markers,
-                    captions=captions, notes=notes)
+                    captions=captions, text_layers=text_layers, overlays=overlays, regions=layers.regions,
+                    effects=layers.effects, notes=notes)

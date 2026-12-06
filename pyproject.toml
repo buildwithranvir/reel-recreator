@@ -28,6 +28,7 @@ dependencies = [
     "uvicorn[standard]==0.55.0",
     "python-multipart==0.0.34",
     "huggingface-hub==2.6.0",
+    "fonttools==4.69.1",
 ]
 
 [project.optional-dependencies]

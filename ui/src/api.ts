@@ -32,7 +32,13 @@ export interface Job {
   device: string | null;
   error: ApiErrorBody | null;
   stages: Record<string, StageState>;
-  options: { mode: string; inpaint: boolean; motion: boolean | null; apply_motion: boolean | null };
+  options: {
+    mode: string;
+    inpaint: boolean | null;
+    motion: boolean | null;
+    apply_motion: boolean | null;
+    text_layers?: boolean | null;
+  };
   has_thumb: boolean;
   progress?: Record<string, { progress: number; message: string }>;
   files?: Record<string, boolean>;
@@ -44,7 +50,57 @@ export interface Job {
     filmcraft_import?: string[];
     filmcraft_status?: FilmCraftStatus | null;
     timeline_notes: string[];
+    layers?: LayersSummary | null;
   };
+}
+
+export interface BBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TextLayerSummary {
+  id: string;
+  text: string;
+  start: number;
+  end: number;
+  font: string;
+  font_match: number;
+  source: string;
+  alternatives: string[];
+  size: number;
+  align: "left" | "center" | "right";
+  fill: string;
+  stroke: string | null;
+  stroke_width: number;
+  shadow: string | null;
+  shadow_distance: number;
+  shadow_angle: number;
+  background: string | null;
+  background_padding: number;
+  animation: string;
+  keys: number;
+  position: [number, number];
+  confidence: number;
+}
+
+export interface LayersSummary {
+  text: TextLayerSummary[];
+  overlays: { id: string; kind: string; start: number; end: number; image: string; bbox: BBox; confidence: number }[];
+  regions: {
+    id: string;
+    kind: string;
+    shape: string;
+    start: number;
+    end: number;
+    bbox: BBox;
+    corner_radius: number;
+    confidence: number;
+    detail: string;
+  }[];
+  effects: { kind: string; start: number; end: number; confidence: number; detail: string }[];
 }
 
 export interface FilmCraftStatus {
@@ -57,6 +113,11 @@ export interface FilmCraftStatus {
   v1_clips?: number;
   transitions?: number;
   caption_tracks?: Record<string, number>;
+  text_layers?: number;
+  overlays?: number;
+  insets?: number;
+  keyframes?: number;
+  fonts?: Record<string, string>;
 }
 
 export interface Health {
@@ -212,6 +273,7 @@ export const api = {
   fileUrl: (id: string, kind: string, download = false) =>
     u(`/api/jobs/${id}/file/${kind}${download ? "?download=true" : ""}`),
   eventsUrl: (id: string) => u(`/api/jobs/${id}/events`),
+  layerUrl: (id: string, name: string) => u(`/api/jobs/${id}/layer/${name}`),
 };
 
 export function fmtTime(s: number | null | undefined): string {

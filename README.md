@@ -2,7 +2,9 @@
 
 Turn a reel you have already downloaded (an `.mp4`, `.mov`, `.mkv` or `.webm` file) into an **editable
 [FilmCraft](https://github.com/storytold/filmcraft) project** (`.fcproj`) **and Adobe Premiere Pro sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
-markers, captions and a transcript. Everything runs locally on your machine. ReelForge does not download anything
+markers, captions and a transcript, and the reel's layers rebuilt: **on-screen text as editable text layers** in
+the matched font, colours, outline, shadow and box, with its animation keyframed; stickers and logos as cut-out
+overlays; picture-in-picture insets as masked clips; freeze frames and flashes as markers. Everything runs locally on your machine. ReelForge does not download anything
 from Instagram: you give it the video file.
 
 A reel is one flattened video with one mixed audio track. ReelForge does not recover the creator's project. It
@@ -15,16 +17,18 @@ was rebuilt, how, and how far to trust it.
 
 | Path | What |
 |---|---|
-| `exports/timeline.fcproj` | **FilmCraft project**, built and checked by FilmCraft's own engine (`filmcraft-cli`). Same tracks as below, plus two named caption tracks: "On-screen text (OCR)" and "Speech transcript". Written when FilmCraft is installed; `exports/filmcraft_import.json` records what FilmCraft reported. |
+| `exports/timeline.fcproj` | **FilmCraft project**, built and checked by FilmCraft's own engine (`filmcraft-cli`). Same tracks as below, plus the rebuilt layers: one editable text layer per on-screen text ("Text N" tracks), "Overlay" (stickers/logos) and "Inset video (masked)". A "Speech transcript" caption track, and any on-screen text that could not be rebuilt on a hidden caption track for reference. Written when FilmCraft is installed; `exports/filmcraft_import.json` records what FilmCraft reported. |
 | `exports/timeline.xml` | **Premiere Pro sequence** (FCP7 XML). V1 = shots, V2 = disabled full-reel reference, A1 = music, A2 = vocals, A3 = disabled original audio. Clips are named `S03 \| hard \| 0.97 \| TN+SD` (shot, boundary type, confidence, detectors) and coloured by confidence. |
 | `exports/timeline_otio.xml` | Same sequence, written by OpenTimelineIO's FCP7 adapter. Use it if `timeline.xml` fails to import. |
 | `exports/captions.srt` | On-screen text found by OCR, as captions |
+| `exports/captions_not_rebuilt.srt` | The on-screen text that was *not* rebuilt as a text layer (it stays in the picture) |
+| `exports/layers/` | Overlay cut-outs (`overlay_NN.png`, full-frame with transparency) |
 | `exports/transcript.srt` | Speech-to-text (Whisper) captions |
 | `exports/text_events.json` | Every on-screen text: position, size, colour, timing, confidence |
 | `exports/beats.csv` | Beats and downbeats |
 | `exports/timeline.otio`, `timeline.fcpxml` | OpenTimelineIO and Final Cut / DaVinci Resolve versions |
 | `stems/` | `vocals.wav`, `music.wav`, `drums.wav`, `bass.wav`, `other.wav` (Demucs htdemucs) |
-| `media/source.mp4` | The reel itself, plus `clean.mp4` when `--inpaint` was used |
+| `media/source.mp4` | The reel itself, plus `clean.mp4`: the footage with the rebuilt text and overlays painted out, so V1 shows them only once |
 | `report.md` / `report.json` | Per-stage results, runtime and confidence; cuts vs beats; what was *not* reconstructed |
 
 The sequence also carries markers: beats and downbeats, possible cuts the detectors disagreed on, on-screen text
@@ -58,6 +62,14 @@ Setup is safe to re-run. It:
 It **never installs GPU drivers or the CUDA toolkit**. An NVIDIA GPU only needs a recent driver. Without a GPU,
 everything runs on the CPU, more slowly.
 
+Editable text layers need the font library: about 60 free (SIL Open Font License) font families that reels use
+most (Montserrat, Poppins, Anton, Bebas Neue, Inter, Roboto, Oswald, …). Install them once, for your Windows user only
+(no admin rights):
+
+```bash
+uv run reelforge fonts install     # also: fonts status, fonts uninstall (removes only these fonts)
+```
+
 Check the install at any time:
 
 ```bash
@@ -74,7 +86,7 @@ uv run reelforge doctor
 
 ### Web app (hosted)
 
-**https://reelforge-mu-bice.vercel.app** is the same interface, hosted on Vercel. It is only a front end: the
+**https://reelforge-hq.vercel.app** is the same interface, hosted on Vercel. It is only a front end: the
 analysis still runs on your computer.
 1. Start the engine on your PC: double-click `ReelForge UI.cmd` (or `uv run reelforge ui --no-browser`). Keep that
    window open.
@@ -110,7 +122,7 @@ uv run reelforge ui            # opens http://127.0.0.1:8765
 uv run reelforge run "C:\Users\you\Downloads\reel.mp4"
 uv run reelforge run reel1.mp4 reel2.mov --mode fast      # several files
 uv run reelforge run "D:\reels"                          # every video in a folder (keeps going if one fails)
-uv run reelforge run my_clip.mp4 --inpaint --apply-motion --open
+uv run reelforge run my_clip.mp4 --apply-motion --open
 uv run reelforge regenerate out/<reel_id>          # after editing out/<reel_id>/corrections.json
 uv run reelforge models list | download
 ```
@@ -119,7 +131,8 @@ uv run reelforge models list | download
 |---|---|
 | `--mode full` (default) | Whisper large-v3, OCR at 5 fps, Demucs with shift averaging, zoom/pan estimate |
 | `--mode fast` | Whisper large-v3-turbo, OCR at 2 fps, no zoom/pan (about half the time) |
-| `--inpaint` | Writes `media/clean.mp4` with the burned-in captions painted out (ProPainter, GPU) |
+| `--text-layers / --no-text-layers` | Rebuild on-screen text as editable text layers (on by default) |
+| `--inpaint / --no-inpaint` | Paint the rebuilt text and overlays out of the footage (`media/clean.mp4`, ProPainter). Default: on in full mode when something was rebuilt, a GPU is present and ProPainter is installed. It is the slowest stage (several minutes per reel) |
 | `--motion / --no-motion` | Estimate zoom/pan per shot (on by default in full mode) |
 | `--apply-motion` | Also write the zoom/pan as Scale/Position keyframes in the XML (experimental) |
 
@@ -127,8 +140,11 @@ uv run reelforge models list | download
 
 1. In the web UI, press **Open in FilmCraft**: it starts FilmCraft with the project loaded. Or, in FilmCraft,
    **File → Open Project…** → `exports/timeline.fcproj`.
-2. The sequence has V1 shots (with the transitions over the cuts), V2 reference (disabled), A1 music, A2 vocals,
-   A3 original audio (disabled), beat/text/zoom markers, and two caption tracks ready to restyle.
+2. The sequence has V1 shots (with the transitions over the cuts, on the cleaned footage), V2 reference (disabled),
+   then the rebuilt layers: "Inset video (masked)", "Overlay" and one "Text N" track per text layer. Select a text
+   clip to edit its words, font, colours, outline, shadow or box in the inspector; its position, scale and opacity
+   keyframes reproduce the reel's animation. A1 music, A2 vocals, A3 original audio (disabled), and beat, text,
+   zoom, layer and effect markers.
 3. Media is linked by absolute path to the reel's `media/` and `stems/` folders. If you move the output folder,
    relink in FilmCraft.
 
@@ -142,8 +158,9 @@ ReelForge looks for `filmcraft-cli` on `PATH`, in `C:\Program Files\ArtCraft\Fil
 2. Open the sequence. The tracks are V1 shots, V2 reference (disabled), A1 music, A2 vocals and A3 original audio
    (disabled).
 3. Captions: **File → Import…** → `exports/captions.srt` (and `transcript.srt`), then drag each one onto the
-   sequence to make a caption track. The `Text:` markers carry each text's position, size and colour, so you can
-   restyle the captions to match.
+   sequence to make a caption track. FCP7 XML cannot carry styled titles, so the editable, styled text layers are
+   in the FilmCraft project only. In Premiere, the `Text:` markers carry each text's position, size, colour and
+   matched font, so you can restyle the captions to match.
 4. If media shows as offline, right-click → **Link Media** and point it at the reel's `media/` and `stems/` folders.
 5. If `timeline.xml` fails to import, try `exports/timeline_otio.xml`.
 
@@ -160,8 +177,12 @@ becomes a Cross Dissolve (dips to black or white are not kept).
 | Beats | beat_this (CPJKU); librosa fallback | Beat activation at each beat, and tempo stability |
 | Speech | faster-whisper on the vocals stem, with word timestamps | Word probabilities |
 | On-screen text | PaddleOCR (EasyOCR fallback). Text is tracked across frames, start/end are refined to the frame by pixel change, and colour is measured. | OCR score and number of frames seen |
-| Zoom/pan | ORB features + RANSAC similarity fit per shot | Inlier ratio and residual |
-| Caption removal | ProPainter, run at reduced resolution and composited back inside the text boxes only | — (check the result by eye) |
+| Text styles | Each text is re-rendered in every candidate font of the library and compared with the reel's glyphs, pixel by pixel: family, weight, size, line spacing and letter spacing come from the best fit. Fill, outline, shadow (offset by a correlation fit) and box are measured on the pixels around the glyphs. Animations are tracked frame by frame, then reduced to the fewest keyframes that reproduce them. | Glyph overlap (IoU) of the best font; texts below 45% stay in the picture and get a marker instead |
+| Zoom/pan | ORB features + RANSAC similarity fit, every frame against an anchor frame; keyframes where the motion changes | Inlier ratio and residual |
+| Overlays | Pixels that stay put while the footage behind them changes across shots → cut out with transparency | How static they are, and how much the background changed |
+| Insets (PiP) | Rectangles/ellipses on persistent edges that have a uniform frame or move on their own → masked clip | Edge persistence and border uniformity |
+| Freeze frames, flashes | Runs of near-identical frames; brightness spikes. Cuts the detector placed inside them are dropped. | How still / how bright |
+| Text and overlay removal | ProPainter, run at reduced resolution and composited back inside the masks only | — (check the result by eye) |
 
 All analysis results are cached in `analysis/*.json`. Writers only read the single `Timeline` model built from
 them.
@@ -169,8 +190,14 @@ them.
 ## Limitations
 
 - V1 points at the flattened reel. Effects, transitions, text and colour grading baked into those pixels stay there.
-- Styled, editable Premiere titles cannot be written in FCP7 XML, so captions come as SRT.
-- Font faces, text animations, stickers, speed ramps and colour grades are not reconstructed.
+- Styled, editable Premiere titles cannot be written in FCP7 XML: editable text layers are FilmCraft only.
+- Fonts are matched against the free font library and the fonts on this PC. A paid or custom font (e.g. the
+  platform's own caption font) gets the closest free face; the report lists the alternatives. Small text
+  (under ~45 px) can come back one weight off.
+- Text opacity is measured against the background around it, so fades are approximate. Gradient fills, per-word
+  colours and per-letter animation are not rebuilt.
+- An overlay is only found if the footage behind it changes (at least two different shots).
+- Speed ramps, colour grades, blur and other filters are not reconstructed.
 - Sound effects stay inside the music or vocals stem.
 - Whisper has no "Hinglish" language: mixed Hindi/English comes back in Devanagari or romanised form. The report
   shows the detected language and its probability.

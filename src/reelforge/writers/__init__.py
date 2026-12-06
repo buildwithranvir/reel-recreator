@@ -74,7 +74,8 @@ def _write_filmcraft(tl: Timeline, exports: Path, out: dict[str, str]) -> None:
     out["filmcraft_xml"] = str(r.xml)
     info = {"ok": True, "filmcraft": r.version, "project": str(r.project), "linked_media": r.linked_media,
             "offline_media": r.offline_media, "warnings": r.warnings, "v1_clips": r.v1_clips,
-            "transitions": r.transitions, "caption_tracks": r.caption_tracks}
+            "transitions": r.transitions, "caption_tracks": r.caption_tracks, "text_layers": r.text_layers,
+            "overlays": r.overlays, "insets": r.insets, "keyframes": r.keyframes, "fonts": r.fonts}
     status.write_text(json.dumps(info, indent=2), encoding="utf-8")
     log.info("FilmCraft project: %d shots on V1, %d transitions, captions %s, %d media linked%s",
              r.v1_clips, r.transitions, r.caption_tracks, r.linked_media,

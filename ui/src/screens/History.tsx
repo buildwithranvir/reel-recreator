@@ -27,49 +27,70 @@ export default function History() {
     }
   }
 
+  const tone = (st: Job["status"]) =>
+    st === "done" ? "bg-emerald-500/15 text-emerald-300" : st === "failed" ? "bg-red-500/15 text-red-300" : st === "running" || st === "queued" ? "bg-ember-500/15 text-ember-300" : "bg-neutral-800 text-neutral-400";
+
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-6 py-8">
-      <h1 className="text-2xl font-semibold tracking-tight text-white">History</h1>
+    <div className="mx-auto max-w-6xl space-y-5 px-6 py-8">
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <div className="eyebrow">Your reels</div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">Projects</h1>
+        </div>
+        <a href="#/new" className="btn-primary">
+          New job <span aria-hidden>→</span>
+        </a>
+      </div>
       <ErrorBox error={err} />
       {jobs && !jobs.length && (
-        <div className="card p-8 text-center text-neutral-500">
-          No jobs yet. <a className="text-ember-300 hover:underline" href="#/new">Start one</a>.
+        <div className="card p-10 text-center text-neutral-500">
+          No projects yet. <a className="text-ember-300 hover:underline" href="#/new">Rebuild your first reel</a>.
         </div>
       )}
-      <div className="card divide-y divide-neutral-800/60 overflow-hidden">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {jobs?.map((j) => (
-          <div key={j.id} data-testid="history-row" className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-neutral-800/30">
-            <div className="h-16 w-9 shrink-0 overflow-hidden rounded-md bg-neutral-950 ring-1 ring-neutral-800">
-              {j.has_thumb && <img src={api.fileUrl(j.id, "thumb")} className="h-full w-full object-cover" alt="" />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-neutral-100">{j.title || j.reel_id || j.source}</div>
-              <div className="truncate text-xs text-neutral-500">
-                {fmtDate(j.created)} · {j.duration ? `${j.duration.toFixed(1)} s` : "-"} · {j.options.mode}
+          <div key={j.id} data-testid="history-row" className="card group flex flex-col overflow-hidden transition-colors hover:border-neutral-700">
+            <button className="relative aspect-[9/16] w-full overflow-hidden bg-neutral-950" onClick={() => go(`/job/${j.id}`)} title="Open">
+              {j.has_thumb ? (
+                <img src={api.fileUrl(j.id, "thumb")} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" alt="" />
+              ) : (
+                <div className="grid h-full place-items-center text-neutral-700">no preview</div>
+              )}
+              <span className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide backdrop-blur ${tone(j.status)}`}>
+                {j.status}
+              </span>
+              {j.duration ? (
+                <span className="absolute bottom-2 right-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] tabular-nums text-neutral-200">
+                  {j.duration.toFixed(1)} s
+                </span>
+              ) : null}
+            </button>
+            <div className="flex flex-1 flex-col gap-2 p-3">
+              <div className="truncate text-[13px] font-medium text-neutral-100" title={j.source}>
+                {j.title || j.reel_id || j.source}
+              </div>
+              <div className="truncate text-[11px] text-neutral-500">
+                {fmtDate(j.created)} · {j.options.mode}
+              </div>
+              <div className="mt-auto flex gap-1.5">
+                {j.status === "done" && (
+                  <button className="btn flex-1 px-2 py-1 text-xs" onClick={() => go(`/review/${j.id}`)}>
+                    Review
+                  </button>
+                )}
+                <button className="btn flex-1 px-2 py-1 text-xs" onClick={() => go(`/job/${j.id}`)}>
+                  Open
+                </button>
+                <button
+                  className="btn px-2 py-1 text-xs text-neutral-500 hover:border-red-600 hover:text-red-300"
+                  disabled={j.status === "running"}
+                  onClick={() => del(j)}
+                  title="Delete job and output folder"
+                >
+                  ✕
+                </button>
               </div>
             </div>
-            <span
-              className={`w-20 text-xs ${
-                j.status === "done" ? "text-emerald-400" : j.status === "failed" ? "text-red-400" : "text-neutral-400"
-              }`}
-            >
-              {j.status}
-            </span>
-            <button className="btn px-2.5 py-1 text-xs" onClick={() => go(`/job/${j.id}`)}>
-              Open
-            </button>
-            {j.status === "done" && (
-              <button className="btn px-2.5 py-1 text-xs" onClick={() => go(`/review/${j.id}`)}>
-                Review
-              </button>
-            )}
-            <button
-              className="btn px-2.5 py-1 text-xs text-neutral-500 hover:border-red-600 hover:text-red-300"
-              disabled={j.status === "running"}
-              onClick={() => del(j)}
-            >
-              Delete
-            </button>
           </div>
         ))}
       </div>

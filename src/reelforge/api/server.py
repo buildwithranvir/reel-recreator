@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import json
+import re
 import logging
 import os
 import subprocess
@@ -107,8 +108,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     # ------------------------------------------------------------------ jobs
     @app.post("/api/jobs")
-    async def create_job(path: str = Form(""), mode: str = Form("full"), inpaint: bool = Form(False),
-                         motion: str = Form("auto"), apply_motion: bool = Form(False),
+    async def create_job(path: str = Form(""), mode: str = Form("full"), inpaint: str = Form("auto"),
+                         motion: str = Form("auto"), apply_motion: bool = Form(False), text_layers: bool = Form(True),
                          file: Optional[UploadFile] = File(None)) -> dict:
         source = path.strip().strip('"')
         if file is not None and file.filename:
@@ -124,10 +125,13 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         check_video_file(Path(source))
         if mode not in ("fast", "full"):
             raise ReelForgeError(f"Unknown mode {mode!r}.", "Use fast or full.")
-        if inpaint and not detect_device().has_gpu:
-            raise ReelForgeError("Inpainting needs a GPU and none was detected.", "Turn off the inpaint option.")
-        opts = RunOptions(source=source, out_root=out_root, mode=mode, inpaint=inpaint,
-                          motion=None if motion == "auto" else motion == "on", apply_motion=apply_motion)
+        inp = {"auto": None, "on": True, "true": True, "1": True, "off": False, "false": False, "0": False}.get(
+            inpaint.strip().lower(), None)
+        if inp and not detect_device().has_gpu:
+            raise ReelForgeError("Inpainting needs a GPU and none was detected.", "Set text removal to Auto or Off.")
+        opts = RunOptions(source=source, out_root=out_root, mode=mode, inpaint=inp,
+                          motion=None if motion == "auto" else motion == "on", apply_motion=apply_motion,
+                          text_layers=text_layers)
         jid = worker.submit(source, opts)
         return {"id": jid}
 
@@ -146,7 +150,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                 rep = json.loads(lay.report_json.read_text(encoding="utf-8"))
                 d["report"] = {k: rep.get(k) for k in ("reconstructed", "not_reconstructed", "cut_beat_summary",
                                                        "premiere_import", "filmcraft_import", "filmcraft_status",
-                                                       "timeline_notes", "stages")}
+                                                       "timeline_notes", "stages", "layers")}
             d["files"] = {k: (lay.root / v).is_file() for k, v in EXPORT_FILES.items()}
         return d
 
@@ -247,9 +251,20 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         rep = json.loads(lay.report_json.read_text(encoding="utf-8")) if lay.report_json.is_file() else {}
         return {"timeline": json.loads(tl_path.read_text(encoding="utf-8")), "cuts": load("cuts"),
                 "beats": load("beats"), "ocr": load("ocr"), "transcript": load("transcript"), "probe": load("probe"),
+                "textstyle": load("textstyle"), "layers": load("layers"), "motion": load("motion"),
                 "corrections": Corrections.load(lay.corrections).model_dump(),
                 "cut_beat_offsets": rep.get("cut_beat_offsets", []), "cut_beat_summary": rep.get("cut_beat_summary"),
                 "files": {k: (lay.root / v).is_file() for k, v in EXPORT_FILES.items()}}
+
+    @app.get("/api/jobs/{jid}/layer/{name}")
+    def layer_image(jid: str, name: str) -> FileResponse:
+        """An overlay cut-out (exports/layers/overlay_NN.png)."""
+        if not re.fullmatch(r"overlay_\d{2,3}\.png", name):
+            raise HTTPException(404, "no such layer image")
+        p = layout_of(job_or_404(jid)).exports / "layers" / name
+        if not p.is_file():
+            raise HTTPException(404, "no such layer image")
+        return FileResponse(p, media_type="image/png")
 
     @app.put("/api/jobs/{jid}/corrections")
     async def put_corrections(jid: str, request: Request) -> dict[str, bool]:
@@ -292,7 +307,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 def _public(job: dict[str, Any]) -> dict[str, Any]:
     d = {k: job.get(k) for k in ("id", "created", "started", "finished", "status", "source", "reel_id", "out_dir",
                                  "title", "duration", "device", "error", "stages")}
-    d["options"] = {k: job["options"].get(k) for k in ("mode", "inpaint", "motion", "apply_motion")}
+    d["options"] = {k: job["options"].get(k) for k in ("mode", "inpaint", "motion", "apply_motion", "text_layers")}
     d["has_thumb"] = bool(job.get("out_dir")) and (Path(job["out_dir"]) / "media" / "thumb.jpg").is_file()
     return d
 

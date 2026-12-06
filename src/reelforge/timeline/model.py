@@ -10,6 +10,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from ..models import MaskedRegion, OverlayLayer, TextLayer, VideoEffect
+
 
 class Rate(BaseModel):
     num: int
@@ -85,7 +87,7 @@ class Track(BaseModel):
     clips: list[Clip] = Field(default_factory=list)
 
 
-MarkerKind = Literal["beat", "downbeat", "cut_candidate", "text", "motion", "note"]
+MarkerKind = Literal["beat", "downbeat", "cut_candidate", "text", "motion", "note", "effect", "layer"]
 
 
 class Marker(BaseModel):
@@ -120,6 +122,11 @@ class Timeline(BaseModel):
     audio_tracks: list[Track]
     markers: list[Marker] = Field(default_factory=list)
     captions: dict[str, list[Caption]] = Field(default_factory=dict)
+    # rebuilt layers (editable text, overlay cut-outs, masked insets) and effects baked into the source
+    text_layers: list[TextLayer] = Field(default_factory=list)
+    overlays: list[OverlayLayer] = Field(default_factory=list)  # image = absolute PNG path
+    regions: list[MaskedRegion] = Field(default_factory=list)
+    effects: list[VideoEffect] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
     def media_by_id(self, mid: str) -> MediaRef:

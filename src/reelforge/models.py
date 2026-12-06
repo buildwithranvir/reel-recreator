@@ -229,6 +229,108 @@ class MotionResult(Base):
     notes: list[str] = Field(default_factory=list)
 
 
+# ----------------------------------------------------------------------------- text layers (editable captions)
+
+class FontGuess(Base):
+    family: str  # typographic family (name IDs 16/1)
+    style: str
+    legacy_family: str = ""  # name IDs 1/2 (some apps list the face under these)
+    legacy_style: str = ""
+    path: str = ""
+    source: str = ""  # library | system
+    score: float = 0.0  # glyph-shape match, 0..1 (IoU of rendered vs measured glyphs)
+
+
+class TextKey(Base):
+    t: float  # seconds (sequence time)
+    x: float  # alignment point of the first baseline, sequence pixels
+    y: float
+    scale: float = 100.0  # percent of the rest size
+    rotation: float = 0.0  # degrees, clockwise
+    opacity: float = 100.0  # percent
+
+
+class TextLayer(Base):
+    event_id: str
+    kind: str  # caption | persistent
+    text: str  # lines separated by a newline
+    start: float
+    end: float
+    font: FontGuess
+    alternatives: list[FontGuess] = Field(default_factory=list)
+    size: float  # font size in sequence pixels (em size)
+    tracking: float = 0.0  # 1/1000 em
+    leading: float = 0.0  # extra line spacing, pixels
+    line_gap: float = 0.0  # measured baseline-to-baseline distance, pixels (0 = one line)
+    align: Literal["left", "center", "right"] = "center"
+    caps: bool = False
+    fill: str
+    stroke: Optional[str] = None
+    stroke_width: float = 0.0  # pixels outside the glyph
+    shadow: Optional[str] = None
+    shadow_distance: float = 0.0
+    shadow_angle: float = 135.0  # Premiere/FilmCraft convention: 135 = down-right
+    shadow_opacity: float = 0.0
+    shadow_blur: float = 0.0
+    background: Optional[str] = None
+    background_opacity: float = 100.0
+    background_padding: float = 0.0
+    background_radius: float = 0.0
+    position: tuple[float, float]  # rest-state alignment point
+    keys: list[TextKey] = Field(default_factory=list)  # empty = static
+    animation: str = "static"  # static | pop | slide | fade | move | complex | reveal
+    frames: list[list[float]] = Field(default_factory=list)  # [frame, x0, y0, x1, y1] ink box (fractions) per frame
+    font_confidence: float = 0.0
+    confidence: float = 0.0
+    notes: list[str] = Field(default_factory=list)
+
+
+class TextStyleResult(Base):
+    layers: list[TextLayer]
+    fonts_considered: int = 0
+    notes: list[str] = Field(default_factory=list)
+
+
+# ----------------------------------------------------------------------------- layers + effects
+
+class OverlayLayer(Base):
+    id: str
+    kind: Literal["sticker", "logo", "frame"] = "sticker"
+    start: float
+    end: float
+    bbox: BBox
+    image: str  # full-canvas RGBA PNG (transparent except the overlay)
+    confidence: float
+
+
+class MaskedRegion(Base):
+    id: str
+    kind: Literal["pip", "split"]
+    shape: Literal["rectangle", "rounded_rectangle", "ellipse"]
+    start: float
+    end: float
+    bbox: BBox
+    corner_radius: float = 0.0  # pixels
+    confidence: float
+    detail: str = ""
+
+
+class VideoEffect(Base):
+    kind: Literal["freeze", "flash", "fade_in", "fade_out", "speed_change"]
+    start: float
+    end: float
+    confidence: float
+    detail: str = ""
+
+
+class LayersResult(Base):
+    overlays: list[OverlayLayer] = Field(default_factory=list)
+    regions: list[MaskedRegion] = Field(default_factory=list)
+    effects: list[VideoEffect] = Field(default_factory=list)
+    false_cuts: list[int] = Field(default_factory=list)  # cut frames that are a flash / freeze inside one shot
+    notes: list[str] = Field(default_factory=list)
+
+
 # ----------------------------------------------------------------------------- inpaint (M4)
 
 class InpaintResult(Base):

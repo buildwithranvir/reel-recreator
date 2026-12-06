@@ -16,6 +16,8 @@ app = typer.Typer(add_completion=False, no_args_is_help=True,
                   help="Reconstruct a downloaded Instagram Reel as an editable Premiere Pro timeline (runs locally).")
 models_app = typer.Typer(help="Model weights cache.")
 app.add_typer(models_app, name="models")
+fonts_app = typer.Typer(help="Font library used to rebuild captions as editable text.")
+app.add_typer(fonts_app, name="fonts")
 log = logging.getLogger("reelforge")
 
 
@@ -47,7 +49,8 @@ def run(
     sources: list[Path] = typer.Argument(..., help="Downloaded reel video file(s), or folder(s) of them."),
     out: Path = typer.Option(Path("out"), "--out", help="Output root; results go to OUT/<reel_id>/."),
     mode: str = typer.Option("full", "--mode", help="fast | full"),
-    inpaint: bool = typer.Option(False, "--inpaint", help="Remove OCR captions with ProPainter (GPU, non-commercial licence)."),
+    inpaint: Optional[bool] = typer.Option(None, "--inpaint/--no-inpaint", help="Paint the burned-in text / overlays out of the footage with ProPainter (GPU, non-commercial licence). Default: on in full mode when layers were rebuilt and a GPU is present."),
+    text_layers: bool = typer.Option(True, "--text-layers/--no-text-layers", help="Rebuild on-screen text as editable text layers (font, colours, keyframes) and find overlays, insets and effects."),
     motion: Optional[bool] = typer.Option(None, "--motion/--no-motion", help="Zoom/pan estimation (default: on in full mode)."),
     apply_motion: bool = typer.Option(False, "--apply-motion", help="Write zoom/pan keyframes into the XML (experimental)."),
     open_folder: bool = typer.Option(False, "--open", help="Open the output folder when done."),
@@ -57,7 +60,7 @@ def run(
     setup_logging(logging.DEBUG if verbose else logging.INFO)
     if mode not in ("fast", "full"):
         raise typer.BadParameter("--mode must be fast or full")
-    if inpaint:
+    if inpaint is not False:
         typer.secho("Note: ProPainter is licensed for non-commercial use only (NTU S-Lab License 1.0).", fg="yellow")
     from .pipeline import RunOptions, run_pipeline
 
@@ -69,7 +72,7 @@ def run(
         if len(files) > 1:
             typer.secho(f"\n[{n}/{len(files)}] {src}", bold=True)
         opts = RunOptions(source=str(src), out_root=out, mode=mode, inpaint=inpaint, motion=motion,
-                          apply_motion=apply_motion)
+                          apply_motion=apply_motion, text_layers=text_layers)
         try:
             res = run_pipeline(opts)
         except ReelForgeError as exc:
@@ -153,6 +156,39 @@ def models_download(
     for k, status in results:
         typer.echo(f"  {k:<24} {status}")
     raise typer.Exit(1 if bad else 0)
+
+
+@fonts_app.command("install")
+def fonts_install() -> None:
+    """Download the free (SIL OFL) reel font library and install it for this Windows user (no admin rights)."""
+    setup_logging()
+    from . import fontlib
+
+    def prog(i: int, n: int, name: str) -> None:
+        typer.echo(f"  [{i}/{n}] {name}")
+
+    info = fontlib.ensure_library(install=True, progress=prog)
+    typer.secho(f"Font library ready: {info}", fg="green")
+
+
+@fonts_app.command("uninstall")
+def fonts_uninstall() -> None:
+    """Remove the fonts ReelForge installed for this user (only those)."""
+    setup_logging()
+    from . import fontlib
+
+    typer.secho(f"Removed {fontlib.uninstall_library()} font files.", fg="green")
+
+
+@fonts_app.command("status")
+def fonts_status() -> None:
+    """How many library fonts are installed, and how many faces the matcher can try."""
+    setup_logging(logging.WARNING)
+    from . import fontlib
+
+    faces = fontlib.candidates()
+    typer.echo(f"  installed library fonts: {fontlib.installed_library_count()}")
+    typer.echo(f"  faces tried when matching: {len(faces)} ({sum(f.source == 'library' for f in faces)} library)")
 
 
 @models_app.command("list")

@@ -164,6 +164,17 @@ def run_checks() -> list[Check]:
                         str(dist) if (dist / "index.html").is_file() else "not built",
                         "" if (dist / "index.html").is_file() else "cd ui && npm ci && npm run build"))
 
+    try:
+        from . import fontlib
+
+        n_inst, n_faces = fontlib.installed_library_count(), len(fontlib.candidates())
+        checks.append(Check("Font library", "pass" if n_inst else "warn",
+                            f"{n_inst} library fonts installed, {n_faces} faces for text matching",
+                            "" if n_inst else "Editable text layers need the free reel fonts: "
+                                              "`uv run reelforge fonts install` (this user only, no admin)."))
+    except Exception as exc:  # noqa: BLE001 - a doctor check must not crash the report
+        checks.append(Check("Font library", "warn", f"could not inspect: {exc}"))
+
     prem = find_premiere()
     checks.append(Check("Premiere Pro", "pass" if prem else "warn",
                         "; ".join(f"{v} ({p})" for p, v in prem) if prem else "not found on this machine",

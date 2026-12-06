@@ -27,7 +27,8 @@ def cut_offsets(a: Analysis, tl: Timeline, removed: list[int], added: list[int])
         return []
     from .corrections import Corrections
 
-    bounds = final_boundaries(a.cuts, Corrections(removed_cuts=removed, added_cuts=added), tl.duration, tl.rate.fps)
+    bounds = final_boundaries(a.cuts, Corrections(removed_cuts=removed, added_cuts=added), tl.duration, tl.rate.fps,
+                              a.layers.false_cuts if a.layers else None)
     return cut_beat_offsets([b.frame / tl.rate.fps for b in bounds], a.beats.beats, a.beats.downbeats)
 
 
@@ -68,16 +69,45 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
                                              f"{len(pers)} persistent overlays"})
     if a.motion:
         cons = [s for s in a.motion.shots if s.consistent and s.kind != "static"]
-        reconstructed.append({"layer": "Zoom / pan", "how": "ORB + RANSAC similarity per shot",
-                              "reliability": f"{len(cons)} of {len(a.motion.shots)} shots with a consistent fit"})
+        reconstructed.append({"layer": "Zoom / pan / rotation keyframes",
+                              "how": "ORB + RANSAC similarity on every frame, simplified to the fewest keys",
+                              "reliability": f"{len(cons)} of {len(a.motion.shots)} shots with a consistent track, "
+                                             f"{sum(len(s.keys) for s in cons)} keyframes (markers; applied to V1 "
+                                             "only with --apply-motion)"})
+    if tl.text_layers:
+        fonts = sorted({f"{t.font.family} {t.font.style}" for t in tl.text_layers})
+        anim = [t for t in tl.text_layers if t.keys]
+        reconstructed.append({"layer": "Editable text (FilmCraft text layers)",
+                              "how": "colour / outline / shadow / box measured on the pixels, font matched by glyph "
+                                     "shape, position / scale / rotation / opacity tracked on every frame",
+                              "reliability": f"{len(tl.text_layers)} layers, fonts {', '.join(fonts)}; {len(anim)} "
+                                             f"animated ({sum(len(t.keys) for t in anim)} keyframes); mean font match "
+                                             f"{sum(t.font.score for t in tl.text_layers) / len(tl.text_layers):.2f}"})
+    if tl.overlays:
+        reconstructed.append({"layer": "Overlays (stickers / logos)", "how": "pixels that stay fixed across shots, "
+                              "cut out to transparent PNGs", "reliability": f"{len(tl.overlays)} overlays"})
+    if tl.regions:
+        reconstructed.append({"layer": "Masked insets (picture-in-picture / split)",
+                              "how": "persistent outlines; the inset is the footage again with a mask",
+                              "reliability": f"{len(tl.regions)} regions"})
+    if tl.effects:
+        k = [e.kind for e in tl.effects]
+        reconstructed.append({"layer": "Effects", "how": "frame-difference and brightness analysis (markers)",
+                              "reliability": ", ".join(f"{k.count(x)} {x}" for x in sorted(set(k)))})
 
     not_reconstructed = [
         "Original source clips beyond what appears in the reel (V1 references the flattened reel itself).",
-        "Editable styled text in Premiere: FCP7 XML cannot carry it. Captions come as SRT caption tracks; "
-        "position/size/colour of each on-screen text is in the 'Text:' marker comments and exports/text_events.json.",
-        "Font faces, text animations, stickers, effects, colour grading, speed ramps.",
+        "Editable styled text in Premiere: FCP7 XML cannot carry it. Premiere gets SRT caption tracks and 'Text:' "
+        "markers; the editable text layers are in the FilmCraft project.",
+        "Fonts that are not free (e.g. Instagram's own, Proxima Nova, SF Pro) are replaced by the closest free face "
+        "(alternatives are listed per layer). Text whose font match is weak stays in the picture as a marker.",
+        "Colour grading, speed ramps, blurs / glows, soft shadows and semi-transparent parts of stickers.",
+        "Insets and overlays that only ever appear over one still shot (they cannot be told from the footage).",
         "Separate sound effects (they stay inside the music or vocals stem).",
     ]
+    if tl.text_layers and not a.clean_path:
+        not_reconstructed.append("The original burned-in text is still in the footage under the text layers "
+                                 "(inpainting did not run); hide or move a layer and the old text shows.")
     if a.transitions and any(t.kind != "other" for t in a.transitions.transitions):
         not_reconstructed.append("Transitions are re-created as Premiere transitions, but the original transition "
                                  "is also baked into the source pixels of V1.")
@@ -98,19 +128,42 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
         "cut_beat_summary": summarize_offsets(offsets) if offsets else None,
         "timeline_notes": tl.notes,
         "analysis_notes": {name: getattr(getattr(a, name), "notes", []) for name in
-                           ("cuts", "transitions", "stems", "transcript", "ocr", "beats", "motion")
+                           ("cuts", "transitions", "stems", "transcript", "ocr", "beats", "motion", "textstyle",
+                            "layers")
                            if getattr(a, name) is not None},
         "exports": exports,
         "premiere_import": PREMIERE_STEPS,
         "filmcraft_import": FILMCRAFT_STEPS if "filmcraft_project" in exports else [],
         "filmcraft_status": _filmcraft_status(exports),
+        "layers": _layers_summary(tl),
+    }
+
+
+def _layers_summary(tl: Timeline) -> dict[str, Any]:
+    return {
+        "text": [{"id": t.event_id, "text": t.text, "start": t.start, "end": t.end,
+                  "font": f"{t.font.family} {t.font.style}", "font_match": t.font.score, "source": t.font.source,
+                  "alternatives": [f"{g.family} {g.style}" for g in t.alternatives[:3]], "size": t.size,
+                  "align": t.align, "fill": t.fill, "stroke": t.stroke, "stroke_width": t.stroke_width,
+                  "shadow": t.shadow, "shadow_distance": t.shadow_distance, "shadow_angle": t.shadow_angle,
+                  "background": t.background, "background_padding": t.background_padding,
+                  "animation": t.animation, "keys": len(t.keys), "position": t.position,
+                  "confidence": t.confidence} for t in tl.text_layers],
+        "overlays": [{"id": o.id, "kind": o.kind, "start": o.start, "end": o.end, "image": Path(o.image).name,
+                      "bbox": o.bbox.model_dump(), "confidence": o.confidence} for o in tl.overlays],
+        "regions": [{"id": r.id, "kind": r.kind, "shape": r.shape, "start": r.start, "end": r.end,
+                     "bbox": r.bbox.model_dump(), "corner_radius": r.corner_radius, "confidence": r.confidence,
+                     "detail": r.detail} for r in tl.regions],
+        "effects": [e.model_dump() for e in tl.effects],
     }
 
 
 FILMCRAFT_STEPS = [
     "In FilmCraft: File > Open Project... > exports/timeline.fcproj (or double-click it).",
-    "The sequence opens with V1 = shots (transitions over the cuts), V2 = disabled reference, A1 = music, "
-    "A2 = vocals, A3 = disabled original, and two caption tracks: 'On-screen text (OCR)' and 'Speech transcript'.",
+    "The sequence opens with V1 = shots (transitions over the cuts), V2 = disabled reference, then the rebuilt "
+    "layers: 'Inset video (masked)', 'Overlay' and 'Text' tracks (double-click a text clip to edit it; its font, "
+    "colours and keyframes are in the Effect Controls). A1 = music, A2 = vocals, A3 = disabled original, and "
+    "caption tracks for the speech transcript and any on-screen text that was not rebuilt.",
     "Media is linked by absolute path to this reel's media/ and stems/ folders: keep the output folder where it is, "
     "or relink in FilmCraft if you move it.",
     "To rebuild it yourself: File > Import... > exports/timeline_filmcraft.xml, then import the SRTs.",
@@ -187,6 +240,26 @@ def render_md(r: dict[str, Any]) -> str:
         for o in r["cut_beat_offsets"]:
             L.append(f"| {o['cut_time']:.3f} | {o['beat_time'] if o['beat_time'] is not None else '-'} | "
                      f"{o['offset_ms'] if o['offset_ms'] is not None else '-'} | {'yes' if o['on_downbeat'] else ''} |")
+    lay = r.get("layers") or {}
+    if lay.get("text"):
+        L.append("\n## Editable text layers\n")
+        L.append("| Text | Time (s) | Font (match) | Size | Fill | Outline | Shadow | Box | Animation |")
+        L.append("|---|---|---|---:|---|---|---|---|---|")
+        for t in lay["text"]:
+            txt = t["text"].replace("\n", " / ").replace("|", "/")[:40]
+            outline = f"{t['stroke']} {t['stroke_width']:g}px" if t["stroke"] else "-"
+            shadow = f"{t['shadow']} {t['shadow_distance']:g}px" if t["shadow"] else "-"
+            L.append(f"| {txt} | {t['start']:.2f}-{t['end']:.2f} | {t['font']} ({t['font_match']:.2f}) | "
+                     f"{t['size']:.0f} | {t['fill']} | {outline} | {shadow} | {t['background'] or '-'} | "
+                     f"{t['animation']} ({t['keys']} keys) |")
+    if lay.get("overlays") or lay.get("regions") or lay.get("effects"):
+        L.append("\n## Layers and effects\n")
+        for o in lay.get("overlays", []):
+            L.append(f"- Overlay {o['id']} ({o['kind']}), {o['start']:.2f}-{o['end']:.2f} s: `exports/layers/{o['image']}`")
+        for g in lay.get("regions", []):
+            L.append(f"- Masked {g['kind']} {g['shape']}, {g['start']:.2f}-{g['end']:.2f} s ({g['detail']})")
+        for e in lay.get("effects", []):
+            L.append(f"- {e['kind'].title()} {e['start']:.2f}-{e['end']:.2f} s: {e['detail']}")
     notes = [n for ns in r["analysis_notes"].values() for n in ns] + r["timeline_notes"]
     if notes:
         L.append("\n## Notes\n")

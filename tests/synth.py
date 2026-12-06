@@ -174,3 +174,113 @@ def make_reel(dst: Path, w: int = 1080, h: int = 1920) -> ReelTruth:
     ff(["-i", str(texted), "-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac",
         "-b:a", "192k", "-shortest", str(dst)])
     return ReelTruth(dst, FPS, cut.hard_cuts, cut.dissolves, beats, 120.0, caps, pers, speech_text, speech_start)
+
+
+# ----------------------------------------------------------------------------- styled reel (layers + text styles)
+
+@dataclass
+class StyledTruth:
+    path: Path
+    fps: int
+    frames: int
+    texts: dict  # id -> dict(text, font family, style, size, fill, stroke, stroke_w, shadow, box, align, anim...)
+    zoom: tuple[int, int, float, float]  # shot frames [a, b), scale at a, scale at b-1
+    pip: tuple[int, int, tuple[int, int, int, int]]  # frames [a, b), rect x, y, w, h
+    sticker: tuple[int, int, tuple[int, int, int, int]]
+    freeze: tuple[int, int]  # frames [a, b) identical
+    flash: tuple[int, int]
+    cuts: list[int]
+
+
+def _ff_path(p: Path) -> str:
+    import sys
+
+    s = str(p).replace("\\", "/")
+    return s.replace(":", r"\:") if sys.platform == "win32" else s
+
+
+def make_styled_reel(dst: Path, font_dir: Path) -> StyledTruth:
+    """8 s, 1080x1920, 30 fps: a zoom-in shot, a picture-in-picture shot, a shot with a freeze frame, a shot with a
+    white flash; a sticker over everything; four styled, animated texts in library fonts."""
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    work = dst.parent / (dst.stem + "_parts")
+    work.mkdir(parents=True, exist_ok=True)
+    w, h, fps = 1080, 1920, 30
+    # sticker: a pink rounded badge with a white star, RGBA
+    st = Image.new("RGBA", (180, 180), (0, 0, 0, 0))
+    d = ImageDraw.Draw(st)
+    d.rounded_rectangle((4, 4, 176, 176), 40, fill=(255, 40, 140, 255))
+    cx, cy = 90, 90
+    pts = []
+    for k in range(10):
+        r = 60 if k % 2 == 0 else 26
+        a = np.pi / 2 + k * np.pi / 5
+        pts.append((cx + r * np.cos(a), cy - r * np.sin(a)))
+    d.polygon(pts, fill=(255, 255, 255, 255))
+    sticker_png = work / "sticker.png"
+    st.save(sticker_png)
+
+    # shots (each rendered at 1080x1920)
+    s1 = "mandelbrot=size=1080x1920:rate=30"
+    zoom_a, zoom_b = 0, 60
+    parts = [
+        # S1: zoom-in 1.0 -> 1.3 about the centre
+        f"{s1},trim=end_frame=60,setpts=N/30/TB,scale=w='trunc(1080*(1+0.3*n/59)/2)*2':h='trunc(1920*(1+0.3*n/59)/2)*2':"
+        f"eval=frame,crop=1080:1920,setsar=1,format=yuv420p",
+        # S2: testsrc2 with a picture-in-picture (smpte bars 420x300 at 600,260 with a white 6 px frame)
+        None,
+        # S3: life with a freeze frame (frames 150..164 repeat frame 150)
+        None,
+        # S4: cellauto with a white flash at 200..202
+        "cellauto=size=1080x1920:rate=30:rule=30,trim=end_frame=60,setpts=N/30/TB,"
+        "drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='between(n,20,22)',format=yuv420p",
+    ]
+    ff(["-f", "lavfi", "-i", parts[0], "-frames:v", "60", "-c:v", "libx264", "-crf", "12", str(work / "s1.mp4")])
+    ff(["-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=30", "-f", "lavfi", "-i", "smptehdbars=size=408x288:rate=30",
+        "-filter_complex", "[1:v]pad=420:300:6:6:white[p];[0:v][p]overlay=600:260,format=yuv420p",
+        "-frames:v", "60", "-c:v", "libx264", "-crf", "12", str(work / "s2.mp4")])
+    life = "life=size=1080x1920:rate=30:mold=10:ratio=0.2:death_color=#202060:life_color=#ffcc00"
+    ff(["-f", "lavfi", "-i", life, "-filter_complex",
+        "[0:v]trim=end_frame=45,setpts=N/30/TB[a];[a]split[a1][a2];[a2]trim=start_frame=30,setpts=N/30/TB,"
+        "tpad=stop_mode=clone:stop_duration=0.5,trim=start_frame=0:end_frame=30,setpts=N/30/TB[b];"
+        "[a1]trim=end_frame=30,setpts=N/30/TB[c];[c][b]concat=n=2:v=1:a=0,format=yuv420p",
+        "-frames:v", "60", "-c:v", "libx264", "-crf", "12", str(work / "s3.mp4")])
+    ff(["-f", "lavfi", "-i", parts[3], "-frames:v", "60", "-c:v", "libx264", "-crf", "12", str(work / "s4.mp4")])
+    lst = work / "list.txt"
+    lst.write_text("".join(f"file '{(work / f's{i}.mp4').resolve().as_posix()}'\n" for i in range(1, 5)))
+    ff(["-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(work / "shots.mp4")])
+
+    anton, poppins = _ff_path(font_dir / "Anton-400.ttf"), _ff_path(font_dir / "Poppins-700.ttf")
+    mont8, mont6 = _ff_path(font_dir / "Montserrat-800.ttf"), _ff_path(font_dir / "Montserrat-600.ttf")
+    (work / "t3.txt").write_text("THIS IS\nLINE TWO", encoding="utf-8")
+    t3file = _ff_path(work / "t3.txt")
+    draws = [
+        # T1: pop-in 40 -> 120 px over 0.3 s from 0.3 s, white, drop shadow 6/6 black, centred, top y=300
+        f"drawtext=fontfile='{anton}':text='BIG NEWS':fontsize='if(lt(t,0.6),40+80*(t-0.3)/0.3,120)':fontcolor=white:"
+        f"shadowx=6:shadowy=6:shadowcolor=black:x=(w-text_w)/2:y=300:enable='between(t,0.3,2.0)'",
+        # T2: slide in from the left, yellow on a black box (20 px padding), left-aligned
+        f"drawtext=fontfile='{poppins}':text='Swipe for more':fontsize=64:fontcolor=0xFFD400:box=1:boxcolor=black:"
+        f"boxborderw=20:x='80-600*max(0,1-(t-2.2)/0.4)':y=1200:enable='between(t,2.2,4.5)'",
+        # T3: two lines, white with a 5 px black outline, centred, fades in over 0.5 s
+        f"drawtext=fontfile='{mont8}':textfile='{t3file}':fontsize=90:fontcolor=white:borderw=5:bordercolor=black:"
+        f"line_spacing=10:text_align=C:x=(w-text_w)/2:y=820:alpha='min(1,(t-4.8)/0.5)':enable='between(t,4.8,7.5)'",
+        # T4: persistent handle
+        f"drawtext=fontfile='{mont6}':text='@forge.studio':fontsize=40:fontcolor=white:x=40:y=80",
+    ]
+    ff(["-i", str(work / "shots.mp4"), "-i", str(sticker_png), "-filter_complex",
+        f"[0:v][1:v]overlay=80:1560,{','.join(draws)},format=yuv420p", "-c:v", "libx264", "-crf", "14",
+        "-an", str(dst)])
+    texts = {
+        "T1": dict(text="BIG NEWS", family="Anton", style="Regular", size=120, fill="#FFFFFF", stroke=None,
+                   shadow=(6, 6), box=None, align="center", anim="pop", start=0.3, end=2.0),
+        "T2": dict(text="Swipe for more", family="Poppins", style="Bold", size=64, fill="#FFD400", stroke=None,
+                   shadow=None, box=("#000000", 20), align="left", anim="slide", start=2.2, end=4.5),
+        "T3": dict(text="THIS IS\nLINE TWO", family="Montserrat", style="ExtraBold", size=90, fill="#FFFFFF",
+                   stroke=("#000000", 5), shadow=None, box=None, align="center", anim="fade", start=4.8, end=7.5),
+        "T4": dict(text="@forge.studio", family="Montserrat", style="SemiBold", size=40, fill="#FFFFFF",
+                   stroke=None, shadow=None, box=None, align="left", anim="static", start=0.0, end=8.0),
+    }
+    return StyledTruth(dst, fps, 240, texts, (0, 60, 1.0, 1.3), (60, 120, (600, 260, 420, 300)),
+                       (0, 240, (80, 1560, 180, 180)), (164, 180), (200, 203), [60, 120, 180])

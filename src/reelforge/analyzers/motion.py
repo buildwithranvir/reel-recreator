@@ -6,8 +6,10 @@ which is far more stable than a full 8-DoF homography for zoom/pan). Transforms 
 content's scale and the image-centre displacement relative to the shot's first frame.
 
 A shot is "consistent" only if ≥80% of frame pairs fit with ≥20 inliers and ≥50% inlier ratio, AND the
-trajectory is smooth (a quadratic in time explains log-scale and pan to within tolerance). Only consistent,
-non-static shots get keyframes (start, middle, end of the fitted curve).
+trajectory is smooth (frame-to-frame jitter around a running median stays within tolerance). Consistent,
+non-static shots get keyframes: the per-frame curves (scale, pan, rotation) simplified with Ramer-Douglas-Peucker
+to the fewest keys that stay within 0.4 % scale / 1.5 px pan / 0.3 deg of the measurement, so eases and holds are
+kept, not just start and end.
 
 `scale` > 1 means the content grows over the shot (zoom in); tx/ty are the displacement of the image
 centre in fractions of width/height (positive = content moves right/down).
@@ -26,7 +28,11 @@ from . import Progress, report
 
 log = logging.getLogger(__name__)
 
-STEP = 2
+STEP = 1  # every frame: keys land on the exact frame where a move starts or stops
+TOL_LOGSCALE = 0.004
+TOL_PAN_PX = 1.5
+TOL_ROT = 0.3
+MAX_JITTER = 1.0  # in tolerances, RMS of the curve around its 5-frame running median
 MIN_INLIERS = 20
 MIN_INLIER_RATIO = 0.5
 MIN_GOOD_PAIRS = 0.8
@@ -56,6 +62,19 @@ def _pair_transform(orb, matcher, a: np.ndarray, b: np.ndarray):
     return M, n_in, n_in / len(matches)
 
 
+def _median(x: np.ndarray, k: int) -> np.ndarray:
+    if len(x) < k:
+        return x.copy()
+    p = np.pad(x, k // 2, mode="edge")
+    return np.median(np.lib.stride_tricks.sliding_window_view(p, k), axis=1)
+
+
+def _rdp(t: np.ndarray, y: np.ndarray, tol: float) -> list[int]:
+    from .textstyle import rdp
+
+    return rdp(t, y, tol)
+
+
 def analyze_shot(frames: np.ndarray, fps_eff: float, start_t: float, shot_index: int) -> ShotMotion:
     import cv2
 
@@ -70,14 +89,21 @@ def analyze_shot(frames: np.ndarray, fps_eff: float, start_t: float, shot_index:
     c = np.array([w / 2, h / 2, 1.0])
     times, logs, txs, tys, rots = [0.0], [0.0], [0.0], [0.0], [0.0]
     good, ratios = 0, []
+    # measure every frame against an anchor frame (not frame-to-frame: chaining 60 small transforms adds up their
+    # small biases); re-anchor on the previous frame when the anchor no longer matches well
+    anchor, cum_anchor = 0, np.eye(3)
     for i in range(1, len(frames)):
-        M, n_in, ratio = _pair_transform(orb, matcher, frames[i - 1], frames[i])
+        M, n_in, ratio = _pair_transform(orb, matcher, frames[anchor], frames[i])
+        ok = M is not None and n_in >= MIN_INLIERS and ratio >= MIN_INLIER_RATIO
+        if not ok and anchor != i - 1:
+            anchor, cum_anchor = i - 1, cum
+            M, n_in, ratio = _pair_transform(orb, matcher, frames[anchor], frames[i])
+            ok = M is not None and n_in >= MIN_INLIERS and ratio >= MIN_INLIER_RATIO
         ratios.append(ratio)
-        if M is None or n_in < MIN_INLIERS or ratio < MIN_INLIER_RATIO:
-            M = np.array([[1, 0, 0], [0, 1, 0]], float)  # hold position across a bad pair
-        else:
+        if ok:
             good += 1
-        cum = np.vstack([M, [0, 0, 1]]) @ cum
+            cum = np.vstack([M, [0, 0, 1]]) @ cum_anchor
+        # else: hold position across a bad frame
         s = float(np.sqrt(cum[0, 0] ** 2 + cum[1, 0] ** 2))
         cc = cum @ c
         times.append(i / fps_eff)
@@ -88,34 +114,32 @@ def analyze_shot(frames: np.ndarray, fps_eff: float, start_t: float, shot_index:
 
     t = np.asarray(times)
     good_frac = good / max(1, len(frames) - 1)
-    resid = 0.0
-    fits = {}
-    for name, ys in (("log", logs), ("tx", txs), ("ty", tys)):
-        y = np.asarray(ys)
-        deg = 2 if len(t) >= 4 else 1
-        coef = np.polyfit(t, y, deg)
-        fits[name] = coef
-        r = float(np.sqrt(np.mean((np.polyval(coef, t) - y) ** 2)))
-        resid = max(resid, r / (MAX_LOGSCALE_RESID if name == "log" else MAX_PAN_RESID))
-    consistent = good_frac >= MIN_GOOD_PAIRS and resid <= 1.0
+    series = {"log": np.asarray(logs), "tx": np.asarray(txs), "ty": np.asarray(tys), "rot": np.asarray(rots)}
+    smooth = {k: _median(v, 5) for k, v in series.items()}
+    tol = {"log": TOL_LOGSCALE, "tx": TOL_PAN_PX / w, "ty": TOL_PAN_PX / h, "rot": TOL_ROT}
+    resid = max(float(np.sqrt(np.mean((series[k] - smooth[k]) ** 2))) / tol[k] for k in ("log", "tx", "ty"))
+    consistent = good_frac >= MIN_GOOD_PAIRS and resid <= MAX_JITTER
 
-    total_log = float(np.polyval(fits["log"], t[-1]))
-    total_pan = float(np.hypot(np.polyval(fits["tx"], t[-1]), np.polyval(fits["ty"], t[-1])))
-    zoom = abs(total_log) >= STATIC_LOGSCALE
-    pan = total_pan >= STATIC_PAN
-    kind = ("zoom_pan" if zoom and pan else ("zoom_in" if total_log > 0 else "zoom_out") if zoom
-            else "pan" if pan else "static")
+    total_log = float(smooth["log"][-1])
+    total_pan = float(np.hypot(smooth["tx"][-1], smooth["ty"][-1]))
+    span_log = float(np.ptp(smooth["log"]))
+    span_pan = float(max(np.ptp(smooth["tx"]), np.ptp(smooth["ty"])))
+    zoom = max(abs(total_log), span_log) >= STATIC_LOGSCALE
+    pan = max(total_pan, span_pan) >= STATIC_PAN
+    rot = float(np.ptp(smooth["rot"])) >= 1.0
+    kind = ("zoom_pan" if zoom and pan else ("zoom_in" if total_log >= 0 else "zoom_out") if zoom
+            else "pan" if pan else "zoom_pan" if rot else "static")
     if not consistent:
-        kind = "complex" if (zoom or pan) else "static"
+        kind = "complex" if (zoom or pan or rot) else "static"
 
     keys: list[MotionKey] = []
     if consistent and kind != "static":
-        for tk in (0.0, t[-1] / 2, t[-1]):
-            keys.append(MotionKey(time=round(start_t + float(tk), 4),
-                                  scale=round(float(np.exp(np.polyval(fits["log"], tk))), 4),
-                                  tx=round(float(np.polyval(fits["tx"], tk)), 4),
-                                  ty=round(float(np.polyval(fits["ty"], tk)), 4),
-                                  rotation=round(float(np.interp(tk, t, rots)), 3)))
+        moving = [k for k in ("log", "tx", "ty", "rot") if np.ptp(smooth[k]) > 2.5 * tol[k]]
+        idx = sorted(set().union(*[_rdp(t, smooth[k], tol[k]) for k in moving])) if moving else [0, len(t) - 1]
+        for i in idx:
+            keys.append(MotionKey(time=round(start_t + float(t[i]), 4), scale=round(float(np.exp(smooth["log"][i])), 4),
+                                  tx=round(float(smooth["tx"][i]), 4), ty=round(float(smooth["ty"][i]), 4),
+                                  rotation=round(float(smooth["rot"][i]), 3)))
     return ShotMotion(shot_index=shot_index, start=round(start_t, 4), end=round(end_t, 4), consistent=consistent,
                       inlier_ratio=round(float(np.mean(ratios)) if ratios else 0.0, 3), residual=round(resid, 3),
                       kind=kind, keys=keys)  # type: ignore[arg-type]
@@ -138,5 +162,6 @@ def estimate_motion(video: Path, probe: ProbeResult, boundaries: list[Boundary],
         report(progress, 0.1 + 0.9 * (i + 1) / (len(edges) - 1), f"shot {i + 1}: {shots[-1].kind}")
     n_cons = sum(1 for s in shots if s.consistent and s.kind != "static")
     return MotionResult(shots=shots, notes=[
-        f"{n_cons} of {len(shots)} shots have a consistent zoom/pan fit; only those get keyframes.",
+        f"{n_cons} of {len(shots)} shots have a consistent zoom/pan/rotation track; only those get keyframes "
+        "(every frame measured, simplified to the fewest keys within tolerance).",
         "Motion is baked into the source; keyframes are written to the XML only with --apply-motion."])

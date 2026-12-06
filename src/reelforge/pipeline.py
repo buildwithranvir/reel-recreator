@@ -22,8 +22,8 @@ from .corrections import Corrections, write_eval_labels
 from .device import detect_device, free_gpu_memory
 from .errors import Cancelled, ReelForgeError, StageFailed
 from .ingest import check_video_file, import_local, reel_id_for
-from .models import (BeatsResult, CutsResult, InpaintResult, MotionResult, OCRResult, ProbeResult, StageReport,
-                     StemsResult, TranscriptResult, TransitionsResult)
+from .models import (BeatsResult, CutsResult, InpaintResult, LayersResult, MotionResult, OCRResult, ProbeResult,
+                     StageReport, StemsResult, TextStyleResult, TranscriptResult, TransitionsResult)
 from .paths import OutputLayout, configure_model_cache
 from .probe import normalize_cfr, probe
 from .report import build_report, cut_offsets, write_report
@@ -33,11 +33,11 @@ from .writers import write_all
 
 log = logging.getLogger(__name__)
 
-STAGES = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint",
-          "timeline"]
+STAGES = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "textstyle", "motion",
+          "layers", "inpaint", "timeline"]
 STAGE_LABELS = {"import": "Import", "probe": "Probe", "cuts": "Cuts", "transitions": "Transitions",
-                "stems": "Stems", "beats": "Beats", "speech": "Speech", "ocr": "OCR", "motion": "Zoom/pan",
-                "inpaint": "Inpaint", "timeline": "Timeline + exports"}
+                "stems": "Stems", "beats": "Beats", "speech": "Speech", "ocr": "OCR", "textstyle": "Text styles",
+                "motion": "Zoom/pan", "layers": "Layers + effects", "inpaint": "Inpaint", "timeline": "Timeline + exports"}
 
 EventFn = Callable[[dict[str, Any]], None]
 M = TypeVar("M", bound=BaseModel)
@@ -48,7 +48,8 @@ class RunOptions:
     source: str
     out_root: Path = Path("out")
     mode: str = "full"  # fast | full
-    inpaint: bool = False
+    inpaint: Optional[bool] = None  # None = auto: on when layers were rebuilt and a CUDA GPU + ProPainter are there
+    text_layers: bool = True  # rebuild on-screen text as editable layers; find overlays / insets / effects
     motion: Optional[bool] = None  # None = on in full mode
     apply_motion: bool = False
 
@@ -154,7 +155,8 @@ def load_analysis(layout: OutputLayout) -> Analysis:
                     cuts=_load(layout, "cuts", CutsResult), transitions=_load(layout, "transitions", TransitionsResult),
                     stems=_load(layout, "stems", StemsResult), transcript=_load(layout, "transcript", TranscriptResult),
                     ocr=_load(layout, "ocr", OCRResult), beats=_load(layout, "beats", BeatsResult),
-                    motion=_load(layout, "motion", MotionResult))
+                    motion=_load(layout, "motion", MotionResult), textstyle=_load(layout, "textstyle", TextStyleResult),
+                    layers=_load(layout, "layers", LayersResult), layers_dir=str(layout.exports / "layers"))
 
 
 # ----------------------------------------------------------------------------- stage summaries
@@ -197,7 +199,26 @@ def _sum_trans(r: TransitionsResult) -> tuple[str, Optional[float]]:
 
 def _sum_motion(r: MotionResult) -> tuple[str, Optional[float]]:
     cons = [s for s in r.shots if s.consistent and s.kind != "static"]
-    return f"{len(cons)} of {len(r.shots)} shots with consistent zoom/pan", None
+    keys = sum(len(s.keys) for s in cons)
+    return f"{len(cons)} of {len(r.shots)} shots with consistent zoom/pan ({keys} keyframes)", None
+
+
+def _sum_textstyle(r: TextStyleResult) -> tuple[str, Optional[float]]:
+    from .timeline.builder import text_layer_ok
+
+    ok = [t for t in r.layers if text_layer_ok(t)]
+    fonts = sorted({f"{t.font.family} {t.font.style}" for t in ok})
+    anim = sum(1 for t in ok if t.keys)
+    conf = sum(t.font.score for t in ok) / len(ok) if ok else None
+    return (f"{len(ok)} editable text layers ({anim} animated), fonts: {', '.join(fonts[:4])}"
+            + (" ..." if len(fonts) > 4 else "") if ok else "no text could be rebuilt", conf)
+
+
+def _sum_layers(r: LayersResult) -> tuple[str, Optional[float]]:
+    fx = [e.kind for e in r.effects]
+    parts = [f"{len(r.overlays)} overlays", f"{len(r.regions)} masked regions"]
+    parts += [f"{fx.count(k)} {k}" for k in sorted(set(fx))]
+    return ", ".join(parts), None
 
 
 # ----------------------------------------------------------------------------- main entry points
@@ -299,6 +320,16 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
                                                       progress=ctx.progress_for("ocr")), summarize=_sum_ocr)
     _save(layout, "ocr", ocr)
 
+    textstyle = None
+    if opts.text_layers and ocr and ocr.events:
+        from .analyzers import textstyle as ts_mod
+
+        textstyle = ctx.run("textstyle", lambda: ts_mod.analyze_text_styles(source, pr, ocr, ctx.progress_for("textstyle")),
+                            summarize=_sum_textstyle)
+        _save(layout, "textstyle", textstyle)
+    else:
+        ctx.skip("textstyle", "no on-screen text" if opts.text_layers else "text layers off")
+
     motion = None
     if opts.motion_enabled():
         from .analyzers import motion as motion_mod
@@ -309,8 +340,51 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
     else:
         ctx.skip("motion", "fast mode (use --motion)")
 
+    layers = None
+    if opts.text_layers:
+        from .analyzers import layers as layers_mod
+
+        layers = ctx.run("layers", lambda: layers_mod.analyze_layers(
+            source, pr, cuts.accepted() if cuts else [], textstyle.layers if textstyle else [],
+            layout.exports / "layers", ctx.progress_for("layers")), summarize=_sum_layers)
+        _save(layout, "layers", layers)
+    else:
+        ctx.skip("layers", "text layers off")
+
+    from .timeline.builder import text_layer_ok
+
+    good_text = [t for t in (textstyle.layers if textstyle else []) if text_layer_ok(t)]
+    rebuilt = bool(good_text or (layers and layers.overlays))
     clean = None
-    if opts.inpaint:
+    want_inpaint = opts.inpaint
+    if want_inpaint is None:  # auto
+        from . import inpaint as inpaint_mod
+
+        # it is the slowest stage by far (minutes per reel): automatic in full mode only
+        want_inpaint = rebuilt and opts.mode == "full" and dev.has_gpu and inpaint_mod.propainter_cached()
+        if not want_inpaint:
+            why = ("nothing rebuilt as layers" if not rebuilt else
+                   "fast mode (turn it on to remove the original text)" if opts.mode != "full" else
+                   "no CUDA GPU" if not dev.has_gpu else
+                   "ProPainter not downloaded (`reelforge models download --with-inpaint`)")
+            ctx.skip("inpaint", f"auto: {why}; the original text stays in the footage under the layers")
+    if want_inpaint and rebuilt:
+        if not dev.has_gpu:
+            ctx.reports["inpaint"].status = "failed"
+            ctx.reports["inpaint"].error = {"code": "no_gpu", "message": "Inpainting needs a CUDA GPU.",
+                                            "fix": "Run without --inpaint, or on a machine with an NVIDIA GPU."}
+            ctx.emit(type="stage", stage="inpaint", status="failed", error=ctx.reports["inpaint"].error)
+        else:
+            from . import inpaint as inpaint_mod
+
+            src_masks = inpaint_mod.LayerMasks(good_text, layers.overlays if layers else [], layout.exports / "layers",
+                                               pr.fps, pr.width, pr.height)
+            res = ctx.run("inpaint", lambda: inpaint_mod.inpaint_video(source, layout, pr, src_masks,
+                                                                       ctx.progress_for("inpaint")),
+                          summarize=lambda r: (f"removed {src_masks.kind} at {r.work_resolution} ({r.engine})", None))
+            _save(layout, "inpaint", res)
+            clean = res.output if res else None
+    elif want_inpaint:
         if not dev.has_gpu:
             ctx.reports["inpaint"].status = "failed"
             ctx.reports["inpaint"].error = {"code": "no_gpu", "message": "--inpaint needs a CUDA GPU.",
@@ -326,11 +400,12 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
                 f"{r.masked_events} caption events removed at {r.work_resolution} ({r.engine})", None))
             _save(layout, "inpaint", res)
             clean = res.output if res else None
-    else:
-        ctx.skip("inpaint", "not requested")
+    elif opts.inpaint is False:
+        ctx.skip("inpaint", "turned off")
 
     analysis = Analysis(reel_id=reel_id, probe=pr, source_path=str(source), clean_path=clean, cuts=cuts,
-                        transitions=trans, stems=stems, transcript=transcript, ocr=ocr, beats=beats, motion=motion)
+                        transitions=trans, stems=stems, transcript=transcript, ocr=ocr, beats=beats, motion=motion,
+                        textstyle=textstyle, layers=layers, layers_dir=str(layout.exports / "layers"))
     meta = {"source": opts.source, "mode": mode, "device": f"{dev.kind} ({dev.name}, {dev.vram_gb} GB)",
             "inpaint": opts.inpaint, "apply_motion": opts.apply_motion, "title": ing.title if ing else ""}
     report_data, exports = ctx.run("timeline", lambda: _finish(layout, analysis, Corrections.load(layout.corrections),

@@ -20,10 +20,17 @@ test("submit local file → progress → review → edit caption → regenerate"
   await expect(page.getByTestId("stage-import")).toBeVisible();
   await expect(page.getByTestId("log")).not.toBeEmpty({ timeout: 60_000 });
   await expect(page.getByTestId("job-status")).toHaveText("done", { timeout: 15 * 60 * 1000 });
-  for (const s of ["cuts", "stems", "beats", "speech", "ocr", "timeline"]) {
+  for (const s of ["cuts", "stems", "beats", "speech", "ocr", "textstyle", "motion", "layers", "timeline"]) {
     await expect(page.getByTestId(`stage-${s}`)).toContainText(/s/);
   }
   await expect(page.getByTestId("result")).toBeVisible();
+  // rebuilt layers: editable text / overlays / insets / effects
+  await page.getByTestId("pane-layers").click();
+  await expect(page.getByTestId("layers-panel")).toBeVisible();
+  await page.getByTestId("layers-tab-effects").click();
+  await page.getByTestId("layers-tab-text").click();
+  await page.getByTestId("pane-log").click();
+  await expect(page.getByTestId("log")).toBeVisible();
 
   // 3. open review
   await page.getByTestId("open-review").click();

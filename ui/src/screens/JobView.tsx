@@ -3,11 +3,13 @@ import { api, ApiError, fmtDate, type ApiErrorBody, type Health, type Job, type 
 import ErrorBox from "../components/ErrorBox";
 import { go } from "../App";
 import { Dot } from "../components/Logo";
+import LayersPanel from "../components/LayersPanel";
 
-const ORDER = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "motion", "inpaint", "timeline"];
+const ORDER = ["import", "probe", "cuts", "transitions", "stems", "beats", "speech", "ocr", "textstyle", "motion", "layers", "inpaint", "timeline"];
 const LABEL: Record<string, string> = {
   import: "Import", probe: "Probe", cuts: "Cuts", transitions: "Transitions", stems: "Stems", beats: "Beats",
-  speech: "Speech", ocr: "OCR", motion: "Zoom/pan", inpaint: "Inpaint", timeline: "Timeline + exports",
+  speech: "Speech", ocr: "OCR", textstyle: "Text styles", motion: "Keyframes", layers: "Layers + FX",
+  inpaint: "Text removal", timeline: "Timeline + exports",
 };
 const DOWNLOADS: [string, string][] = [
   ["filmcraft_project", "FilmCraft project (timeline.fcproj)"],
@@ -46,6 +48,7 @@ export default function JobView({ id, health }: { id: string; health: Health | n
   const [logs, setLogs] = useState<LogRow[]>([]);
   const [err, setErr] = useState<ApiErrorBody | null>(null);
   const [now, setNow] = useState(Date.now() / 1000);
+  const [pane, setPane] = useState<"layers" | "log" | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
   async function refresh() {
@@ -96,6 +99,9 @@ export default function JobView({ id, health }: { id: string; health: Health | n
   const pct = job.status === "done" ? 100 : Math.round((finished / ORDER.length) * 100);
   const statusTone =
     job.status === "done" ? "text-emerald-400" : job.status === "failed" ? "text-red-400" : job.status === "cancelled" ? "text-amber-400" : "text-ember-300";
+  const layers = job.report?.layers;
+  const nLayers = layers ? layers.text.length + layers.overlays.length + layers.regions.length + layers.effects.length : 0;
+  const showLayers = (pane ?? (job.status === "done" && layers ? "layers" : "log")) === "layers" && !!layers;
 
   return (
     <div className="grid h-full grid-cols-1 lg:grid-cols-[minmax(420px,560px)_1fr]">
@@ -194,11 +200,26 @@ export default function JobView({ id, health }: { id: string; health: Health | n
       </section>
 
       <section className="flex min-h-[300px] flex-col bg-neutral-950/60">
-        <div className="flex items-center gap-2 border-b border-neutral-800/80 px-4 py-2.5">
-          <span className="eyebrow">Live log</span>
-          {active && <Dot tone="busy" />}
+        <div className="flex items-center gap-1 border-b border-neutral-800/80 px-3 py-2">
+          {layers && (
+            <button
+              data-testid="pane-layers"
+              onClick={() => setPane("layers")}
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition-colors ${showLayers ? "bg-neutral-800 text-white" : "text-neutral-500 hover:text-neutral-200"}`}
+            >
+              Layers <span className="ml-1 tabular-nums text-ember-300">{nLayers}</span>
+            </button>
+          )}
+          <button
+            data-testid="pane-log"
+            onClick={() => setPane("log")}
+            className={`flex items-center gap-2 rounded-md px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition-colors ${!showLayers ? "bg-neutral-800 text-white" : "text-neutral-500 hover:text-neutral-200"}`}
+          >
+            Live log {active && <Dot tone="busy" />}
+          </button>
         </div>
-        <div ref={logRef} data-testid="log" className="min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed">
+        {showLayers && layers && <LayersPanel jobId={job.id} layers={layers} duration={job.duration ?? 0} />}
+        <div ref={logRef} data-testid="log" className={`min-h-0 flex-1 overflow-auto px-4 py-3 font-mono text-[11px] leading-relaxed ${showLayers ? "hidden" : ""}`}>
           {logs.map((l) => (
             <div key={l.seq} className={l.level === "ERROR" ? "text-red-400" : l.level === "WARNING" ? "text-amber-300" : "text-neutral-400"}>
               <span className="text-neutral-600">{new Date(l.ts * 1000).toLocaleTimeString()} </span>
@@ -233,6 +254,10 @@ function Result({ job, health }: { job: Job; health: Health | null }) {
               <div className="mt-3 flex flex-wrap gap-2 text-xs">
                 <span className="chip"><b className="text-neutral-100">{fc.v1_clips}</b> shots on V1</span>
                 <span className="chip"><b className="text-neutral-100">{fc.transitions}</b> transitions</span>
+                {!!fc.text_layers && <span className="chip" data-testid="fc-text-layers"><b className="text-ember-300">{fc.text_layers}</b> editable text layers</span>}
+                {!!fc.keyframes && <span className="chip"><b className="text-neutral-100">{fc.keyframes}</b> keyframes</span>}
+                {!!fc.overlays && <span className="chip"><b className="text-neutral-100">{fc.overlays}</b> overlays</span>}
+                {!!fc.insets && <span className="chip"><b className="text-neutral-100">{fc.insets}</b> masked insets</span>}
                 {Object.entries(fc.caption_tracks ?? {}).map(([n, c]) => (
                   <span key={n} className="chip"><b className="text-neutral-100">{c}</b> {n}</span>
                 ))}

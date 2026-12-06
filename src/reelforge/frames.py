@@ -63,3 +63,24 @@ def load_frames(path: Path, width: int, height: int, *, gray: bool = False, fps:
         shape = (0, height, width) if gray else (0, height, width, 3)
         return np.zeros(shape, np.uint8)
     return np.stack(frames)
+
+
+def grab_frames(path: Path, width: int, height: int, indices: list[int]) -> dict[int, np.ndarray]:
+    """Decode only the given frame numbers (RGB). One ffmpeg pass with a select filter."""
+    want = sorted(set(int(i) for i in indices if i >= 0))
+    if not want:
+        return {}
+    out: dict[int, np.ndarray] = {}
+    for chunk_start in range(0, len(want), 60):  # keep the filter expression short
+        chunk = want[chunk_start:chunk_start + 60]
+        expr = "+".join(f"eq(n\,{i})" for i in chunk)
+        cmd = [require("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(path),
+               "-vf", f"select='{expr}',scale={width}:{height}", "-fps_mode", "passthrough", "-f", "rawvideo",
+               "-pix_fmt", "rgb24", "pipe:"]
+        res = subprocess.run(cmd, capture_output=True, creationflags=_CREATE_NO_WINDOW)
+        fb = width * height * 3
+        for k, i in enumerate(chunk):
+            buf = res.stdout[k * fb:(k + 1) * fb]
+            if len(buf) == fb:
+                out[i] = np.frombuffer(buf, np.uint8).reshape(height, width, 3)
+    return out
