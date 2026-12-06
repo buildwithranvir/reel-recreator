@@ -10,7 +10,7 @@ from ..timeline.model import Timeline
 log = logging.getLogger(__name__)
 
 
-def write_all(tl: Timeline, exports: Path) -> dict[str, str]:
+def write_all(tl: Timeline, exports: Path, filmcraft: bool = True) -> dict[str, str]:
     """Write every export. Returns {kind: path}; a failing secondary writer is logged and skipped."""
     from .fcpxml import write_fcpxml
     from .otio_writer import write_otio, write_otio_fcp7
@@ -45,4 +45,41 @@ def write_all(tl: Timeline, exports: Path) -> dict[str, str]:
     out["beats_csv"] = str(exports / "beats.csv")
     write_text_events(tl, exports / "text_events.json")
     out["text_events"] = str(exports / "text_events.json")
+
+    if filmcraft:
+        _write_filmcraft(tl, exports, out)
     return out
+
+
+def _write_filmcraft(tl: Timeline, exports: Path, out: dict[str, str]) -> None:
+    """Native FilmCraft project via its headless CLI (optional: skipped when FilmCraft isn't installed)."""
+    import json
+
+    from .filmcraft import find_filmcraft_cli, write_filmcraft_project
+
+    status = exports / "filmcraft_import.json"
+    out["filmcraft_status"] = str(status)
+    cli = find_filmcraft_cli()
+    if cli is None:
+        log.info("FilmCraft not found: skipping timeline.fcproj (timeline.xml / timeline.otio still import into it)")
+        status.write_text(json.dumps({"ok": False, "reason": "FilmCraft not installed"}, indent=2), encoding="utf-8")
+        return
+    try:
+        r = write_filmcraft_project(tl, exports, _path(out.get("captions_srt")), _path(out.get("transcript_srt")), cli)
+    except Exception as exc:
+        log.error("FilmCraft project export failed: %s", exc)
+        status.write_text(json.dumps({"ok": False, "reason": str(exc)}, indent=2), encoding="utf-8")
+        return
+    out["filmcraft_project"] = str(r.project)
+    out["filmcraft_xml"] = str(r.xml)
+    info = {"ok": True, "filmcraft": r.version, "project": str(r.project), "linked_media": r.linked_media,
+            "offline_media": r.offline_media, "warnings": r.warnings, "v1_clips": r.v1_clips,
+            "transitions": r.transitions, "caption_tracks": r.caption_tracks}
+    status.write_text(json.dumps(info, indent=2), encoding="utf-8")
+    log.info("FilmCraft project: %d shots on V1, %d transitions, captions %s, %d media linked%s",
+             r.v1_clips, r.transitions, r.caption_tracks, r.linked_media,
+             f", OFFLINE: {r.offline_media}" if r.offline_media else "")
+
+
+def _path(s: str | None) -> Path | None:
+    return Path(s) if s else None

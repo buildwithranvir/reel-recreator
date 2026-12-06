@@ -343,7 +343,7 @@ export default function ReviewScreen({ id }: { id: string }) {
             <button data-testid="save" className="rounded border border-neutral-700 px-2 py-1 hover:border-neutral-500 disabled:opacity-40" disabled={!dirty || !!busy} onClick={save}>
               Save
             </button>
-            <button data-testid="regenerate" className="rounded bg-sky-600 px-3 py-1 font-medium text-white hover:bg-sky-500 disabled:opacity-50" disabled={!!busy} onClick={regenerate}>
+            <button data-testid="regenerate" className="rounded bg-ember-600 px-3 py-1 font-medium text-white hover:bg-ember-500 disabled:opacity-50" disabled={!!busy} onClick={regenerate}>
               Regenerate timeline
             </button>
           </div>

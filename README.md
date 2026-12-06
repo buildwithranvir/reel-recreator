@@ -1,7 +1,7 @@
 # ReelForge
 
-Turn a reel you have already downloaded (an `.mp4`, `.mov`, `.mkv` or `.webm` file) into an **editable Adobe
-Premiere Pro sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
+Turn a reel you have already downloaded (an `.mp4`, `.mov`, `.mkv` or `.webm` file) into an **editable
+[FilmCraft](https://github.com/storytold/filmcraft) project** (`.fcproj`) **and Adobe Premiere Pro sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
 markers, captions and a transcript. Everything runs locally on your machine. ReelForge does not download anything
 from Instagram: you give it the video file.
 
@@ -15,6 +15,7 @@ was rebuilt, how, and how far to trust it.
 
 | Path | What |
 |---|---|
+| `exports/timeline.fcproj` | **FilmCraft project**, built and checked by FilmCraft's own engine (`filmcraft-cli`). Same tracks as below, plus two named caption tracks: "On-screen text (OCR)" and "Speech transcript". Written when FilmCraft is installed; `exports/filmcraft_import.json` records what FilmCraft reported. |
 | `exports/timeline.xml` | **Premiere Pro sequence** (FCP7 XML). V1 = shots, V2 = disabled full-reel reference, A1 = music, A2 = vocals, A3 = disabled original audio. Clips are named `S03 \| hard \| 0.97 \| TN+SD` (shot, boundary type, confidence, detectors) and coloured by confidence. |
 | `exports/timeline_otio.xml` | Same sequence, written by OpenTimelineIO's FCP7 adapter. Use it if `timeline.xml` fails to import. |
 | `exports/captions.srt` | On-screen text found by OCR, as captions |
@@ -121,6 +122,19 @@ uv run reelforge models list | download
 | `--inpaint` | Writes `media/clean.mp4` with the burned-in captions painted out (ProPainter, GPU) |
 | `--motion / --no-motion` | Estimate zoom/pan per shot (on by default in full mode) |
 | `--apply-motion` | Also write the zoom/pan as Scale/Position keyframes in the XML (experimental) |
+
+## Open the result in FilmCraft
+
+1. In the web UI, press **Open in FilmCraft**: it starts FilmCraft with the project loaded. Or, in FilmCraft,
+   **File → Open Project…** → `exports/timeline.fcproj`.
+2. The sequence has V1 shots (with the transitions over the cuts), V2 reference (disabled), A1 music, A2 vocals,
+   A3 original audio (disabled), beat/text/zoom markers, and two caption tracks ready to restyle.
+3. Media is linked by absolute path to the reel's `media/` and `stems/` folders. If you move the output folder,
+   relink in FilmCraft.
+
+ReelForge looks for `filmcraft-cli` on `PATH`, in `C:\Program Files\ArtCraft\FilmCraft\`, or at
+`REELFORGE_FILMCRAFT_CLI`. Without FilmCraft, everything else is still written, and FilmCraft can import
+`exports/timeline.xml` directly. Review → **Save & regenerate** rebuilds the `.fcproj` too.
 
 ## Open the result in Premiere Pro
 

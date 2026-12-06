@@ -55,8 +55,9 @@ def _timecode(parent: ET.Element, r: Rate) -> None:
 
 
 class _Writer:
-    def __init__(self, tl: Timeline) -> None:
+    def __init__(self, tl: Timeline, butt_joined_transitions: bool = False) -> None:
         self.tl = tl
+        self.butt = butt_joined_transitions
         self.files_written: dict[str, str] = {}
         self.clip_n = 0
 
@@ -188,9 +189,10 @@ class _Writer:
             tr_out = nxt.transition_in if nxt is not None and nxt.start == clip.end else None
             if tr_in is not None:
                 in_off = tr_in.duration // 2
-                start, src_in = -1, src_in - in_off
                 self.transition_el(t, tr_in.kind, clip.start - in_off, clip.start + (tr_in.duration - in_off))
-            if tr_out is not None:
+                if not self.butt:
+                    start, src_in = -1, src_in - in_off
+            if tr_out is not None and not self.butt:
                 out_off = tr_out.duration - tr_out.duration // 2
                 end, src_out = -1, src_out + out_off
             self.clip_el(t, clip, track.kind, start, end, src_in, src_out)
@@ -260,8 +262,10 @@ def _conf(name: str) -> float:
     return 1.0
 
 
-def write_premiere_xml(tl: Timeline, path: Path) -> None:
-    root = _Writer(tl).build()
+def write_premiere_xml(tl: Timeline, path: Path, butt_joined_transitions: bool = False) -> None:
+    """butt_joined_transitions: clips meet at the cut with real start/end and the transition just overlaps the cut
+    (FilmCraft reads this form; Premiere's own -1/handle convention makes FilmCraft see overlapping clips)."""
+    root = _Writer(tl, butt_joined_transitions).build()
     ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="unicode")
     path.parent.mkdir(parents=True, exist_ok=True)

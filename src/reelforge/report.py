@@ -102,7 +102,29 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
                            if getattr(a, name) is not None},
         "exports": exports,
         "premiere_import": PREMIERE_STEPS,
+        "filmcraft_import": FILMCRAFT_STEPS if "filmcraft_project" in exports else [],
+        "filmcraft_status": _filmcraft_status(exports),
     }
+
+
+FILMCRAFT_STEPS = [
+    "In FilmCraft: File > Open Project... > exports/timeline.fcproj (or double-click it).",
+    "The sequence opens with V1 = shots (transitions over the cuts), V2 = disabled reference, A1 = music, "
+    "A2 = vocals, A3 = disabled original, and two caption tracks: 'On-screen text (OCR)' and 'Speech transcript'.",
+    "Media is linked by absolute path to this reel's media/ and stems/ folders: keep the output folder where it is, "
+    "or relink in FilmCraft if you move it.",
+    "To rebuild it yourself: File > Import... > exports/timeline_filmcraft.xml, then import the SRTs.",
+]
+
+
+def _filmcraft_status(exports: dict[str, Any]) -> dict[str, Any] | None:
+    p = exports.get("filmcraft_status")
+    if not p:
+        return None
+    try:
+        return json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 PREMIERE_STEPS = [
@@ -169,6 +191,18 @@ def render_md(r: dict[str, Any]) -> str:
     if notes:
         L.append("\n## Notes\n")
         L += [f"- {n}" for n in notes]
+    fc = r.get("filmcraft_status") or {}
+    if r.get("filmcraft_import"):
+        L.append("\n## Open in FilmCraft\n")
+        L += [f"{i}. {s}" for i, s in enumerate(r["filmcraft_import"], 1)]
+        L.append(f"\nChecked with {fc.get('filmcraft', 'FilmCraft')}: {fc.get('v1_clips', '?')} shots on V1, "
+                 f"{fc.get('transitions', '?')} transition(s), {fc.get('linked_media', '?')} media linked, "
+                 f"{len(fc.get('offline_media') or [])} offline.")
+        if fc.get("warnings"):
+            L += [f"- FilmCraft warning: {w}" for w in fc["warnings"]]
+    elif fc and not fc.get("ok"):
+        L.append(f"\n## FilmCraft\n\nNo .fcproj written: {fc.get('reason')}. exports/timeline.xml also imports "
+                 "into FilmCraft (File > Import...).")
     L.append("\n## Open in Premiere Pro\n")
     L += [f"{i}. {s}" for i, s in enumerate(r["premiere_import"], 1)]
     L.append("\n## Exports\n")

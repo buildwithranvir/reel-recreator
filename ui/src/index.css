@@ -1,12 +1,73 @@
 @import "tailwindcss";
 
+/* ReelForge design tokens: cool "ink" neutrals, one warm ember accent (the forge), semantic greens/ambers/reds. */
 @theme {
-  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+  --color-neutral-50: #f6f7f9;
+  --color-neutral-100: #eceef2;
+  --color-neutral-200: #d5d9e0;
+  --color-neutral-300: #b3b9c4;
+  --color-neutral-400: #8b93a1;
+  --color-neutral-500: #697180;
+  --color-neutral-600: #4b5260;
+  --color-neutral-700: #343a46;
+  --color-neutral-800: #232832;
+  --color-neutral-900: #161a22;
+  --color-neutral-950: #0c0e13;
+
+  --color-ember-50: #fff4ed;
+  --color-ember-100: #ffe5d4;
+  --color-ember-200: #ffc7a8;
+  --color-ember-300: #ffa070;
+  --color-ember-400: #ff7a45;
+  --color-ember-500: #f75c25;
+  --color-ember-600: #e2431a;
+  --color-ember-700: #bb3217;
+  --color-ember-800: #952a1a;
+  --color-ember-900: #782619;
+  --color-ember-950: #41100a;
 }
 
 html, body, #root { height: 100%; }
-body { font-size: 13px; }
+body {
+  font-size: 13px;
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgb(247 92 37 / 0.08), transparent 60%),
+    radial-gradient(900px 400px at -10% 110%, rgb(96 120 255 / 0.05), transparent 60%),
+    var(--color-neutral-950);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: rgb(247 92 37 / 0.35); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
+::-webkit-scrollbar-thumb { background: var(--color-neutral-700); border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--color-ember-500); }
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-neutral-800 bg-neutral-900/60 backdrop-blur-sm;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2
+      font-medium text-neutral-200 transition-colors hover:border-neutral-500 hover:bg-neutral-800
+      disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ember-500 px-4 py-2 font-semibold text-white
+      shadow-[0_0_0_1px_rgb(255_255_255/0.08)_inset,0_8px_24px_-8px_rgb(247_92_37/0.6)] transition-colors
+      hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-900/80 px-2.5 py-1 text-xs
+      text-neutral-400;
+  }
+  .field {
+    @apply w-full rounded-lg border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-neutral-100 outline-none
+      transition-colors placeholder:text-neutral-600 focus:border-ember-500/60 disabled:opacity-40;
+  }
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500;
+  }
+}

@@ -95,7 +95,7 @@ def test_corrections(analysis):
 
 def test_premiere_xml_structure(analysis, tmp_path):
     tl = build_timeline(analysis)
-    out = write_all(tl, tmp_path / "exports")
+    out = write_all(tl, tmp_path / "exports", filmcraft=False)
     root = ET.parse(out["premiere_xml"]).getroot()
     assert root.tag == "xmeml"
     seq = root.find("sequence")
@@ -123,7 +123,7 @@ def test_premiere_xml_structure(analysis, tmp_path):
 
 def test_premiere_xml_reads_back_with_otio(analysis, tmp_path):
     tl = build_timeline(analysis)
-    out = write_all(tl, tmp_path / "exports")
+    out = write_all(tl, tmp_path / "exports", filmcraft=False)
     for key in ("premiere_xml", "premiere_xml_otio"):
         t = otio.adapters.read_from_file(out[key], adapter_name="fcp_xml")
         v1 = t.video_tracks()[0]
@@ -137,7 +137,7 @@ def test_premiere_xml_reads_back_with_otio(analysis, tmp_path):
 
 def test_sidecars(analysis, tmp_path):
     tl = build_timeline(analysis)
-    out = write_all(tl, tmp_path / "exports")
+    out = write_all(tl, tmp_path / "exports", filmcraft=False)
     srt = Path(out["captions_srt"]).read_text(encoding="utf-8")
     assert srt.startswith("1\n00:00:00,500 --> 00:00:02,000\nHELLO\n")
     assert Path(out["transcript_srt"]).read_text(encoding="utf-8").count("-->") == 1

@@ -28,14 +28,18 @@ export default function History() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-3 p-6">
-      <h1 className="text-base font-semibold text-white">History</h1>
+    <div className="mx-auto max-w-5xl space-y-4 px-6 py-8">
+      <h1 className="text-2xl font-semibold tracking-tight text-white">History</h1>
       <ErrorBox error={err} />
-      {jobs && !jobs.length && <div className="text-neutral-500">No jobs yet.</div>}
-      <div className="divide-y divide-neutral-900">
+      {jobs && !jobs.length && (
+        <div className="card p-8 text-center text-neutral-500">
+          No jobs yet. <a className="text-ember-300 hover:underline" href="#/new">Start one</a>.
+        </div>
+      )}
+      <div className="card divide-y divide-neutral-800/60 overflow-hidden">
         {jobs?.map((j) => (
-          <div key={j.id} data-testid="history-row" className="flex items-center gap-3 py-2">
-            <div className="h-16 w-9 shrink-0 overflow-hidden rounded bg-neutral-900">
+          <div key={j.id} data-testid="history-row" className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-neutral-800/30">
+            <div className="h-16 w-9 shrink-0 overflow-hidden rounded-md bg-neutral-950 ring-1 ring-neutral-800">
               {j.has_thumb && <img src={api.fileUrl(j.id, "thumb")} className="h-full w-full object-cover" alt="" />}
             </div>
             <div className="min-w-0 flex-1">
@@ -51,16 +55,16 @@ export default function History() {
             >
               {j.status}
             </span>
-            <button className="rounded border border-neutral-700 px-2 py-1 hover:border-neutral-500" onClick={() => go(`/job/${j.id}`)}>
+            <button className="btn px-2.5 py-1 text-xs" onClick={() => go(`/job/${j.id}`)}>
               Open
             </button>
             {j.status === "done" && (
-              <button className="rounded border border-neutral-700 px-2 py-1 hover:border-neutral-500" onClick={() => go(`/review/${j.id}`)}>
+              <button className="btn px-2.5 py-1 text-xs" onClick={() => go(`/review/${j.id}`)}>
                 Review
               </button>
             )}
             <button
-              className="rounded border border-neutral-800 px-2 py-1 text-neutral-500 hover:border-red-600 hover:text-red-300 disabled:opacity-30"
+              className="btn px-2.5 py-1 text-xs text-neutral-500 hover:border-red-600 hover:text-red-300"
               disabled={j.status === "running"}
               onClick={() => del(j)}
             >

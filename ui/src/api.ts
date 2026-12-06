@@ -41,8 +41,22 @@ export interface Job {
     not_reconstructed: string[];
     cut_beat_summary: string | null;
     premiere_import: string[];
+    filmcraft_import?: string[];
+    filmcraft_status?: FilmCraftStatus | null;
     timeline_notes: string[];
   };
+}
+
+export interface FilmCraftStatus {
+  ok: boolean;
+  reason?: string;
+  filmcraft?: string;
+  linked_media?: number;
+  offline_media?: string[];
+  warnings?: string[];
+  v1_clips?: number;
+  transitions?: number;
+  caption_tracks?: Record<string, number>;
 }
 
 export interface Health {
@@ -50,6 +64,7 @@ export interface Health {
   device: { kind: string; name: string; vram_gb: number };
   has_gpu: boolean;
   premiere: string[];
+  filmcraft?: string | null;
   stages: { key: string; label: string }[];
   out_root: string;
 }
@@ -181,6 +196,8 @@ export const api = {
   remove: (id: string) => rf(`/api/jobs/${id}`, { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
   openFolder: (id: string) =>
     rf(`/api/jobs/${id}/open-folder`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
+  openFilmcraft: (id: string) =>
+    rf(`/api/jobs/${id}/open-filmcraft`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
   review: (id: string) => rf(`/api/jobs/${id}/review`).then((r) => handle<Review>(r)),
   saveCorrections: (id: string, c: Corrections) =>
     rf(`/api/jobs/${id}/corrections`, {

@@ -39,9 +39,39 @@ export default function NewJob({ health }: { health: Health | null }) {
     }
   }
 
+  const target = health?.filmcraft ? "FilmCraft" : "Premiere Pro";
+
   return (
-    <form onSubmit={submit} className="mx-auto max-w-2xl space-y-4 p-6">
-      <h1 className="text-base font-semibold text-white">New job</h1>
+    <form onSubmit={submit} className="mx-auto max-w-3xl space-y-6 px-6 py-10">
+      <div className="space-y-3">
+        <div className="eyebrow">Reel → editable timeline · runs on this computer</div>
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight text-white">
+          Drop a reel. Get the <span className="text-ember-400">{target}</span> project back.
+        </h1>
+        <p className="max-w-2xl text-[14px] leading-relaxed text-neutral-400">
+          ReelForge splits the video at every cut, separates music and vocals, finds the beats, reads the on-screen
+          text and transcribes the speech, then writes a timeline you can open and edit. Every layer comes with a
+          confidence score.
+        </p>
+      </div>
+
+      <ol className="grid grid-cols-3 gap-3 text-xs">
+        {[
+          ["1", "Drop the video", "Your downloaded .mp4 / .mov"],
+          ["2", "Analyse locally", "GPU models, nothing uploaded"],
+          ["3", "Open the project", health?.filmcraft ? "timeline.fcproj in FilmCraft" : "timeline.xml in Premiere"],
+        ].map(([n, t, d]) => (
+          <li key={n} className="card flex items-start gap-3 px-3.5 py-3">
+            <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-ember-500/15 text-[11px] font-bold text-ember-300">
+              {n}
+            </span>
+            <span>
+              <span className="block font-medium text-neutral-100">{t}</span>
+              <span className="text-neutral-500">{d}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
 
       <div
         data-testid="dropzone"
@@ -57,26 +87,40 @@ export default function NewJob({ health }: { health: Health | null }) {
           if (f) setFile(f);
         }}
         onClick={() => fileInput.current?.click()}
-        className={`cursor-pointer rounded border border-dashed px-3 py-10 text-center ${drag ? "border-sky-500 bg-sky-950/30" : "border-neutral-700 hover:border-neutral-500"}`}
+        className={`group cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 text-center transition-all ${
+          drag
+            ? "scale-[1.01] border-ember-400 bg-ember-500/10"
+            : file
+              ? "border-emerald-500/50 bg-emerald-500/5"
+              : "border-neutral-700 bg-neutral-900/40 hover:border-ember-500/60 hover:bg-neutral-900/70"
+        }`}
       >
+        <svg viewBox="0 0 24 24" className={`mx-auto mb-3 h-10 w-10 ${file ? "text-emerald-400" : "text-neutral-500 group-hover:text-ember-400"}`} fill="none" stroke="currentColor" strokeWidth="1.5">
+          {file ? (
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+          ) : (
+            <path strokeLinecap="round" strokeLinejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z" />
+          )}
+        </svg>
         {file ? (
-          <span>
-            <span className="text-white">{file.name}</span> · {(file.size / 1e6).toFixed(1)} MB{" "}
+          <span className="text-[14px]">
+            <span className="font-medium text-white">{file.name}</span>
+            <span className="text-neutral-500"> · {(file.size / 1e6).toFixed(1)} MB</span>
             <button
               type="button"
-              className="ml-2 text-neutral-400 underline"
+              className="ml-3 text-xs text-neutral-400 underline hover:text-white"
               onClick={(e) => {
                 e.stopPropagation();
                 setFile(null);
               }}
             >
-              clear
+              remove
             </button>
           </span>
         ) : (
-          <span className="text-neutral-400">
-            Drop your downloaded reel here, or click to choose
-            <span className="block text-xs text-neutral-500">.mp4, .mov, .mkv, .webm</span>
+          <span className="text-[14px] text-neutral-300">
+            Drop your downloaded reel here, or <span className="text-ember-400 underline-offset-2 group-hover:underline">browse</span>
+            <span className="mt-1 block text-xs text-neutral-500">.mp4 · .mov · .m4v · .mkv · .webm</span>
           </span>
         )}
         <input
@@ -89,65 +133,69 @@ export default function NewJob({ health }: { health: Health | null }) {
         />
       </div>
 
-      <label className="block space-y-1">
-        <span className="text-neutral-400">…or the video's path on this computer</span>
+      <label className="block space-y-1.5">
+        <span className="text-neutral-400">…or paste the video's path on this computer</span>
         <input
           data-testid="path-input"
-          className="w-full rounded border border-neutral-800 bg-neutral-900 px-3 py-2 outline-none focus:border-neutral-600 disabled:opacity-40"
+          className="field font-mono text-[12px]"
           placeholder="C:\Users\you\Downloads\reel.mp4"
           value={path}
           disabled={!!file}
           onChange={(e) => setPath(e.target.value)}
         />
-        <span className="text-xs text-neutral-500">Uses the file in place, without copying it through the browser (handy for big files).</span>
+        <span className="text-xs text-neutral-500">Uses the file in place, without copying it through the browser. Explorer's "Copy as path" works.</span>
       </label>
 
-      <fieldset className="grid grid-cols-3 gap-4 rounded border border-neutral-800 p-3">
-        <div className="space-y-1">
-          <div className="text-neutral-400">Mode</div>
-          <div className="flex gap-3">
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <div className="card space-y-2 p-3.5">
+          <div className="eyebrow">Quality</div>
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-neutral-950/70 p-1">
             {(["fast", "full"] as const).map((m) => (
-              <label key={m} className="flex items-center gap-1.5">
+              <label
+                key={m}
+                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-md py-1.5 capitalize transition-colors ${
+                  mode === m ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"
+                }`}
+              >
                 <input type="radio" name="mode" data-testid={`mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />
                 {m}
               </label>
             ))}
           </div>
           <div className="text-xs text-neutral-500">
-            {mode === "fast" ? "Whisper turbo, OCR 2 fps, no zoom/pan" : "Whisper large-v3, OCR 5 fps, zoom/pan"}
+            {mode === "fast" ? "Whisper turbo, OCR 2 fps, no zoom/pan. About half the time." : "Whisper large-v3, OCR 5 fps, zoom/pan. Best result."}
           </div>
         </div>
-        <div className="space-y-1">
-          <div className="text-neutral-400">Remove captions</div>
-          <label
-            className={`flex items-center gap-1.5 ${gpu ? "" : "opacity-40"}`}
-            title={gpu ? "ProPainter: paints out burned-in captions into media/clean.mp4 (non-commercial licence)" : "Needs a CUDA GPU — none detected"}
-          >
+        <label
+          className={`card block cursor-pointer space-y-2 p-3.5 ${gpu ? "" : "cursor-not-allowed opacity-50"}`}
+          title={gpu ? "ProPainter: paints out burned-in captions into media/clean.mp4 (non-commercial licence)" : "Needs a CUDA GPU (none detected)"}
+        >
+          <div className="eyebrow">Remove captions</div>
+          <span className="flex items-center gap-2 text-neutral-200">
             <input type="checkbox" data-testid="inpaint" disabled={!gpu} checked={inpaint} onChange={(e) => setInpaint(e.target.checked)} />
-            clean.mp4
-          </label>
-          <div className="text-xs text-neutral-500">{gpu ? "Slow (minutes); non-commercial licence" : "Disabled: no GPU"}</div>
-        </div>
-        <div className="space-y-1">
-          <div className="text-neutral-400">Zoom/pan keyframes</div>
-          <label className="flex items-center gap-1.5">
+            Write clean.mp4
+          </span>
+          <div className="text-xs text-neutral-500">{gpu ? "Paints out burned-in text. Slow; non-commercial licence." : "Disabled: no GPU."}</div>
+        </label>
+        <label className="card block cursor-pointer space-y-2 p-3.5">
+          <div className="eyebrow">Zoom / pan</div>
+          <span className="flex items-center gap-2 text-neutral-200">
             <input type="checkbox" data-testid="apply-motion" checked={applyMotion} onChange={(e) => setApplyMotion(e.target.checked)} />
-            write into XML
-          </label>
-          <div className="text-xs text-neutral-500">Experimental; always listed as markers</div>
-        </div>
+            Keyframes in XML
+          </span>
+          <div className="text-xs text-neutral-500">Experimental. Always listed as markers.</div>
+        </label>
       </fieldset>
 
       <ErrorBox error={err} />
 
-      <button
-        type="submit"
-        data-testid="submit"
-        disabled={busy}
-        className="rounded bg-sky-600 px-4 py-2 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-      >
-        {busy ? "Starting…" : "Start"}
-      </button>
+      <div className="flex items-center gap-4">
+        <button type="submit" data-testid="submit" disabled={busy} className="btn-primary px-6 py-2.5 text-[14px]">
+          {busy ? "Starting…" : "Start"}
+          {!busy && <span aria-hidden>→</span>}
+        </button>
+        <span className="text-xs text-neutral-500">Videos and results stay on this computer.</span>
+      </div>
     </form>
   );
 }

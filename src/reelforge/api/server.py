@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -43,7 +44,17 @@ EXPORT_FILES = {
     "report_json": "report.json", "source": "media/source.mp4", "clean": "media/clean.mp4", "thumb": "media/thumb.jpg",
     "vocals": "stems/vocals.wav", "music": "stems/music.wav", "drums": "stems/drums.wav", "bass": "stems/bass.wav",
     "other": "stems/other.wav", "original": "stems/original.wav",
+    "filmcraft_project": "exports/timeline.fcproj", "filmcraft_xml": "exports/timeline_filmcraft.xml",
 }
+
+
+@functools.lru_cache(maxsize=1)
+def _filmcraft_installed() -> str | None:
+    """FilmCraft's version string, or None when it isn't installed (cached: health is polled)."""
+    from ..writers.filmcraft import filmcraft_version, find_filmcraft_cli
+
+    cli = find_filmcraft_cli()
+    return ((filmcraft_version(cli) or "FilmCraft").replace("filmcraft-cli", "FilmCraft")) if cli else None
 
 
 def labels_dir() -> Path:
@@ -91,6 +102,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         dev = detect_device()
         return {"version": __version__, "device": {"kind": dev.kind, "name": dev.name, "vram_gb": dev.vram_gb},
                 "has_gpu": dev.has_gpu, "premiere": [v for _p, v in find_premiere()],
+                "filmcraft": _filmcraft_installed(),
                 "stages": stage_labels(), "out_root": str(out_root)}
 
     # ------------------------------------------------------------------ jobs
@@ -133,7 +145,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             if lay.report_json.is_file():
                 rep = json.loads(lay.report_json.read_text(encoding="utf-8"))
                 d["report"] = {k: rep.get(k) for k in ("reconstructed", "not_reconstructed", "cut_beat_summary",
-                                                       "premiere_import", "timeline_notes", "stages")}
+                                                       "premiere_import", "filmcraft_import", "filmcraft_status",
+                                                       "timeline_notes", "stages")}
             d["files"] = {k: (lay.root / v).is_file() for k, v in EXPORT_FILES.items()}
         return d
 
@@ -202,6 +215,20 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             subprocess.Popen(["open", str(root)])
         else:
             subprocess.Popen(["xdg-open", str(root)])
+        return {"ok": True}
+
+    @app.post("/api/jobs/{jid}/open-filmcraft")
+    def open_filmcraft(jid: str) -> dict[str, bool]:
+        from ..writers.filmcraft import open_in_filmcraft
+
+        proj = layout_of(job_or_404(jid)).root / EXPORT_FILES["filmcraft_project"]
+        if not proj.is_file():
+            raise ReelForgeError("No FilmCraft project for this job.",
+                                 "Install FilmCraft, then press Save & regenerate in Review (or run the job again).")
+        try:
+            open_in_filmcraft(proj)
+        except FileNotFoundError as exc:
+            raise ReelForgeError(str(exc), "Install FilmCraft from https://github.com/storytold/filmcraft.") from exc
         return {"ok": True}
 
     # ------------------------------------------------------------------ review (UI v2)

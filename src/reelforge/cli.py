@@ -83,6 +83,8 @@ def run(
             colour = {"done": "green", "failed": "red"}.get(s["status"], "bright_black")
             typer.secho(f"  {s['name']:<12} {s['status']:<7} {s['seconds']:6.1f}s  {s['summary']}", fg=colour)
         typer.secho(f"\nDone. Premiere timeline: {res.exports.get('premiere_xml')}", fg="green", bold=True)
+        if res.exports.get("filmcraft_project"):
+            typer.secho(f"FilmCraft project: {res.exports['filmcraft_project']}", fg="green", bold=True)
         typer.echo(f"Report: {res.out_dir / 'report.md'}")
         if open_folder:
             _open(res.out_dir)

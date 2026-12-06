@@ -5,6 +5,7 @@ import NewJob from "./screens/NewJob";
 import JobView from "./screens/JobView";
 import History from "./screens/History";
 import ReviewScreen from "./screens/Review";
+import Logo, { Dot } from "./components/Logo";
 
 type Route = { name: "new" } | { name: "history" } | { name: "job"; id: string } | { name: "review"; id: string };
 
@@ -55,7 +56,9 @@ export default function App() {
   const tab = (name: string, label: string, href: string) => (
     <a
       href={href}
-      className={`px-3 py-1.5 rounded ${route.name === name ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-white"}`}
+      className={`rounded-lg px-3 py-1.5 font-medium transition-colors ${
+        route.name === name ? "bg-neutral-800 text-white" : "text-neutral-400 hover:bg-neutral-900 hover:text-white"
+      }`}
     >
       {label}
     </a>
@@ -63,28 +66,40 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center gap-4 border-b border-neutral-800 px-4 py-2">
-        <span className="font-semibold tracking-tight text-white">ReelForge</span>
+      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-neutral-800/80 bg-neutral-950/70 px-5 py-2.5 backdrop-blur-md">
+        <a href="#/new" className="flex items-center gap-2.5">
+          <Logo />
+          <span className="text-[15px] font-semibold tracking-tight text-white">
+            Reel<span className="text-ember-400">Forge</span>
+          </span>
+        </a>
         <nav className="flex gap-1">
           {tab("new", "New job", "#/new")}
           {tab("history", "History", "#/history")}
         </nav>
-        <div className="ml-auto flex gap-3 text-xs text-neutral-500">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {HOSTED && (
-            <span data-testid="engine-status" className={engineDown ? "text-amber-500" : "text-emerald-500"}>
-              {engineDown ? "● engine offline" : health ? "● engine connected" : "● connecting…"}
+            <span data-testid="engine-status" className="chip">
+              <Dot tone={engineDown ? "warn" : health ? "ok" : "busy"} />
+              {engineDown ? "engine offline" : health ? "engine connected" : "connecting…"}
             </span>
           )}
           {health && (
             <>
-              <span data-testid="device">
+              <span data-testid="device" className="chip" title="Where the analysis runs">
+                <Dot tone={health.has_gpu ? "ok" : "warn"} />
                 {health.device.kind.toUpperCase()} · {health.device.name}
                 {health.device.vram_gb ? ` · ${health.device.vram_gb} GB` : ""}
               </span>
-              <span>
-                Premiere: {health.premiere.length ? health.premiere.join(", ") : <span className="text-amber-500">not found</span>}
+              <span className="chip" title="FilmCraft: writes a native .fcproj project">
+                <Dot tone={health.filmcraft ? "ok" : "off"} />
+                {health.filmcraft ? health.filmcraft : "FilmCraft not found"}
               </span>
-              <span>v{health.version}</span>
+              <span className="chip" title="Adobe Premiere Pro (imports exports/timeline.xml)">
+                <Dot tone={health.premiere.length ? "ok" : "off"} />
+                {health.premiere.length ? health.premiere.join(", ") : "Premiere not installed"}
+              </span>
+              <span className="text-xs text-neutral-600">v{health.version}</span>
             </>
           )}
         </div>
@@ -94,10 +109,10 @@ export default function App() {
           <Connect checking={checking} onRetry={() => setTick((n) => n + 1)} />
         ) : (
           <>
-        {route.name === "new" && <NewJob health={health} />}
-        {route.name === "history" && <History />}
-        {route.name === "job" && <JobView id={route.id} health={health} />}
-        {route.name === "review" && <ReviewScreen id={route.id} />}
+            {route.name === "new" && <NewJob health={health} />}
+            {route.name === "history" && <History />}
+            {route.name === "job" && <JobView id={route.id} health={health} />}
+            {route.name === "review" && <ReviewScreen id={route.id} />}
           </>
         )}
       </main>
