@@ -132,6 +132,32 @@ export class ApiError extends Error {
   }
 }
 
+// ---- engine address
+// The local UI (served by `reelforge ui`) talks to its own origin. The hosted build (Vercel, VITE_HOSTED=1) is a
+// static site that talks to the ReelForge engine running on the user's own computer.
+export const HOSTED = import.meta.env.VITE_HOSTED === "1";
+export const DEFAULT_ENGINE = "http://127.0.0.1:8765";
+export const REPO_URL: string = import.meta.env.VITE_REPO_URL || "";
+const ENGINE_KEY = "reelforge.engine";
+
+export function engineUrl(): string {
+  if (!HOSTED) return "";
+  return (localStorage.getItem(ENGINE_KEY) || DEFAULT_ENGINE).trim().replace(/\/+$/, "");
+}
+
+export function setEngineUrl(url: string): void {
+  const v = url.trim().replace(/\/+$/, "");
+  if (!v || v === DEFAULT_ENGINE) localStorage.removeItem(ENGINE_KEY);
+  else localStorage.setItem(ENGINE_KEY, v);
+}
+
+const u = (path: string) => engineUrl() + path;
+
+// Every call carries this header. The engine refuses state-changing requests without it; because it is a custom
+// header, browsers must ask the engine first (CORS preflight), so other websites cannot drive your local engine.
+const rf = (path: string, init: RequestInit = {}) =>
+  fetch(u(path), { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "X-ReelForge": "1" } });
+
 async function handle<T>(r: Response): Promise<T> {
   if (r.ok) return (await r.json()) as T;
   let body: ApiErrorBody = { code: `http_${r.status}`, message: `${r.status} ${r.statusText}`, fix: "" };
@@ -146,28 +172,29 @@ async function handle<T>(r: Response): Promise<T> {
 }
 
 export const api = {
-  health: () => fetch("/api/health").then((r) => handle<Health>(r)),
-  jobs: () => fetch("/api/jobs").then((r) => handle<Job[]>(r)),
-  job: (id: string) => fetch(`/api/jobs/${id}`).then((r) => handle<Job>(r)),
-  logs: (id: string) => fetch(`/api/jobs/${id}/logs`).then((r) => handle<LogRow[]>(r)),
-  create: (form: FormData) => fetch("/api/jobs", { method: "POST", body: form }).then((r) => handle<{ id: string }>(r)),
-  cancel: (id: string) => fetch(`/api/jobs/${id}/cancel`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
-  remove: (id: string) => fetch(`/api/jobs/${id}`, { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
+  health: () => rf("/api/health").then((r) => handle<Health>(r)),
+  jobs: () => rf("/api/jobs").then((r) => handle<Job[]>(r)),
+  job: (id: string) => rf(`/api/jobs/${id}`).then((r) => handle<Job>(r)),
+  logs: (id: string) => rf(`/api/jobs/${id}/logs`).then((r) => handle<LogRow[]>(r)),
+  create: (form: FormData) => rf("/api/jobs", { method: "POST", body: form }).then((r) => handle<{ id: string }>(r)),
+  cancel: (id: string) => rf(`/api/jobs/${id}/cancel`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
+  remove: (id: string) => rf(`/api/jobs/${id}`, { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
   openFolder: (id: string) =>
-    fetch(`/api/jobs/${id}/open-folder`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
-  review: (id: string) => fetch(`/api/jobs/${id}/review`).then((r) => handle<Review>(r)),
+    rf(`/api/jobs/${id}/open-folder`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
+  review: (id: string) => rf(`/api/jobs/${id}/review`).then((r) => handle<Review>(r)),
   saveCorrections: (id: string, c: Corrections) =>
-    fetch(`/api/jobs/${id}/corrections`, {
+    rf(`/api/jobs/${id}/corrections`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(c),
     }).then((r) => handle<{ ok: boolean }>(r)),
   regenerate: (id: string) =>
-    fetch(`/api/jobs/${id}/regenerate`, { method: "POST" }).then((r) =>
+    rf(`/api/jobs/${id}/regenerate`, { method: "POST" }).then((r) =>
       handle<{ ok: boolean; seconds: number; cut_beat_summary: string | null; labels: string }>(r),
     ),
   fileUrl: (id: string, kind: string, download = false) =>
-    `/api/jobs/${id}/file/${kind}${download ? "?download=true" : ""}`,
+    u(`/api/jobs/${id}/file/${kind}${download ? "?download=true" : ""}`),
+  eventsUrl: (id: string) => u(`/api/jobs/${id}/events`),
 };
 
 export function fmtTime(s: number | null | undefined): string {

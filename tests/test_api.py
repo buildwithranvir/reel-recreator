@@ -25,7 +25,7 @@ def tiny_video(dst):
 def client(tmp_path):
     app = create_app(tmp_path / "out", db_path=tmp_path / "jobs.sqlite3", start_worker=False,
                      labels=tmp_path / "labels")
-    with TestClient(app) as c:
+    with TestClient(app, headers={"X-ReelForge": "1"}) as c:
         yield c, app
 
 

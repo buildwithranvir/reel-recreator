@@ -56,7 +56,7 @@ export default function JobView({ id }: { id: string; health: Health | null }) {
   useEffect(() => {
     refresh();
     setLogs([]);
-    const es = new EventSource(`/api/jobs/${id}/events`);
+    const es = new EventSource(api.eventsUrl(id));
     es.addEventListener("state", (e) => {
       const s = JSON.parse((e as MessageEvent).data);
       setJob((j) => (j ? { ...j, status: s.status, stages: s.stages, error: s.error, progress: s.progress, reel_id: s.reel_id } : j));

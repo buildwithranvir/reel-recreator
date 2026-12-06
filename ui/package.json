@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:hosted": "tsc --noEmit && vite build --mode hosted",
+    "preview:hosted": "vite preview --mode hosted --outDir dist --port 4173 --host 127.0.0.1"
   },
   "dependencies": {
     "react": "19.3.1",

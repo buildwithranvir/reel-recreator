@@ -25,6 +25,7 @@ from ..corrections import Corrections
 from ..device import detect_device
 from ..errors import ReelForgeError
 from ..ingest import check_video_file
+from .security import LocalEngineGuard
 from ..paths import OutputLayout, app_db_path, reelforge_home
 from ..pipeline import RunOptions, regenerate
 from .jobs import JobStore, Worker, stage_labels
@@ -64,6 +65,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         yield
 
     app = FastAPI(title="ReelForge", version=__version__, lifespan=lifespan)
+    app.add_middleware(LocalEngineGuard)  # host/origin/CSRF checks + CORS for the hosted web app (security.py)
     app.state.store, app.state.worker = store, worker
 
     @app.exception_handler(ReelForgeError)

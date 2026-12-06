@@ -17,13 +17,23 @@ export default defineConfig({
   reporter: [["list"]],
   globalSetup: "./tests/global-setup.ts",
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: "retain-on-failure", viewport: { width: 1500, height: 950 } },
-  webServer: {
-    command: `uv run --no-sync reelforge ui --no-browser --port ${PORT} --out "${path.join(work, "out")}"`,
-    cwd: root,
-    url: `http://127.0.0.1:${PORT}/api/health`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    // a fresh DB per run (the server already holds it open by the time globalSetup runs, so never delete it there)
-    env: { REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels") },
-  },
+  webServer: [
+    {
+      command: `uv run --no-sync reelforge ui --no-browser --port ${PORT} --out "${path.join(work, "out")}"`,
+      cwd: root,
+      url: `http://127.0.0.1:${PORT}/api/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      // a fresh DB per run (the server already holds it open by the time globalSetup runs, so never delete it there)
+      env: { REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels") },
+    },
+    {
+      // the hosted (Vercel) build, served from another origin: every engine call is cross-origin (CORS + CSRF header)
+      command: "npm run build:hosted && npm run preview:hosted",
+      cwd: __dirname,
+      url: "http://127.0.0.1:4173",
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

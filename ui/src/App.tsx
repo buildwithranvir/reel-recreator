@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type Health } from "./api";
+import { api, HOSTED, type Health } from "./api";
+import Connect from "./screens/Connect";
 import NewJob from "./screens/NewJob";
 import JobView from "./screens/JobView";
 import History from "./screens/History";
@@ -22,15 +23,34 @@ export function go(path: string) {
 export default function App() {
   const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
   const [health, setHealth] = useState<Health | null>(null);
+  const [engineDown, setEngineDown] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     const on = () => setRoute(parse(window.location.hash));
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  // Health check. The hosted web app keeps polling, so it connects as soon as the local engine starts and notices
+  // if the engine stops.
   useEffect(() => {
-    api.health().then(setHealth).catch(() => setHealth(null));
-  }, []);
+    let alive = true;
+    const check = () => {
+      setChecking(true);
+      api
+        .health()
+        .then((h) => alive && (setHealth(h), setEngineDown(false)))
+        .catch(() => alive && (setHealth(null), setEngineDown(true)))
+        .finally(() => alive && setChecking(false));
+    };
+    check();
+    const t = HOSTED ? window.setInterval(check, engineDown ? 3000 : 15000) : undefined;
+    return () => {
+      alive = false;
+      if (t) window.clearInterval(t);
+    };
+  }, [tick, engineDown]);
 
   const tab = (name: string, label: string, href: string) => (
     <a
@@ -50,6 +70,11 @@ export default function App() {
           {tab("history", "History", "#/history")}
         </nav>
         <div className="ml-auto flex gap-3 text-xs text-neutral-500">
+          {HOSTED && (
+            <span data-testid="engine-status" className={engineDown ? "text-amber-500" : "text-emerald-500"}>
+              {engineDown ? "● engine offline" : health ? "● engine connected" : "● connecting…"}
+            </span>
+          )}
           {health && (
             <>
               <span data-testid="device">
@@ -65,10 +90,16 @@ export default function App() {
         </div>
       </header>
       <main className="min-h-0 flex-1 overflow-auto">
+        {HOSTED && !health ? (
+          <Connect checking={checking} onRetry={() => setTick((n) => n + 1)} />
+        ) : (
+          <>
         {route.name === "new" && <NewJob health={health} />}
         {route.name === "history" && <History />}
         {route.name === "job" && <JobView id={route.id} health={health} />}
         {route.name === "review" && <ReviewScreen id={route.id} />}
+          </>
+        )}
       </main>
     </div>
   );

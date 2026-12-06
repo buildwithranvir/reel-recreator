@@ -86,7 +86,7 @@ def _font() -> str:
              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"]
     for c in cands:
         if Path(c).is_file():
-            return c.replace(":", "\:") if sys.platform == "win32" else c
+            return c.replace(":", r"\:") if sys.platform == "win32" else c
     raise RuntimeError("no TTF font found for drawtext")
 
 
