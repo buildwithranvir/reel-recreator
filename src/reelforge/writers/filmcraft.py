@@ -19,6 +19,8 @@ confirm the shots, transitions, caption tracks and layers are where they should 
 
 from __future__ import annotations
 
+import math
+
 import json
 import logging
 import os
@@ -281,18 +283,26 @@ def text_props(t: TextLayer) -> dict:
     return props
 
 
+def _frame_span(a: float, b: float, fps: float) -> tuple[int, int]:
+    """[first frame, end frame) an item covers: placement and track allocation use the same frames."""
+    fa = int(round(a * fps))
+    return fa, max(fa + 1, int(math.ceil(b * fps - 1e-6)))
+
+
 def _allocate(spans: list[tuple[float, float]], fps: float) -> list[int]:
-    """Greedy track assignment so that no two items overlap on a track (FilmCraft refuses overlaps)."""
-    ends: list[float] = []
+    """Greedy track assignment so that no two items overlap on a track (FilmCraft refuses overlaps). Compared in
+    whole frames, the way FilmCraft places them: an item ending in a frame blocks that frame."""
+    ends: list[int] = []
     out = []
     for a, b in spans:
+        fa, fb = _frame_span(a, b, fps)
         for i, e in enumerate(ends):
-            if a >= e - 0.5 / fps:
-                ends[i] = b
+            if fa >= e:
+                ends[i] = fb
                 out.append(i)
                 break
         else:
-            ends.append(b)
+            ends.append(fb)
             out.append(len(ends) - 1)
     return out
 
@@ -362,9 +372,10 @@ def _add_layers(tl: Timeline, project: Path, cli: Path, res: FilmCraftResult, ov
                 res.insets += 1
             elif label == "Overlay":
                 o, item = obj
+                fa, fb = _frame_span(o.start, o.end, fps)
                 cmds.append({"id": "timeline.place", "params": {
-                    "item": item, "track": f"V{track + 1}", "seconds": round(o.start, 6),
-                    "duration": {"seconds": round(o.end - o.start, 6)}, "audio": False}})
+                    "item": item, "track": f"V{track + 1}", "seconds": round(fa / fps, 6),
+                    "duration": {"seconds": round((fb - fa) / fps, 6)}, "audio": False}})
                 res.overlays += 1
             else:
                 t: TextLayer = obj
@@ -373,10 +384,11 @@ def _add_layers(tl: Timeline, project: Path, cli: Path, res: FilmCraftResult, ov
                     log.warning("FilmCraft has no font %s %s (run `reelforge fonts install`)", fam, sty)
                 res.fonts[t.text[:40]] = f"{fam} {sty}"
                 text = t.text.upper() if t.caps else t.text
+                fa, fb = _frame_span(t.start, t.end, fps)
                 cmds.append({"id": "graphics.newText", "params": {
                     "text": text, "position": [round(t.position[0], 2), round(t.position[1], 2)],
-                    "size": round(t.size, 2), "font": fam, "fontStyle": sty, "seconds": round(t.end - t.start, 6),
-                    "time": int(round(t.start * TICKS)), "track": track}})
+                    "size": round(t.size, 2), "font": fam, "fontStyle": sty, "seconds": round((fb - fa) / fps, 6),
+                    "time": int(round(fa * TICKS / fps)), "track": track}})
                 cmds.append({"id": "graphics.set", "params": {"layer": 0, "props": text_props(t)}})
                 keys = [k for k in t.keys if t.start - 1e-6 <= k.t <= t.end + 1e-6]
                 if len(keys) >= 2:

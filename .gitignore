@@ -13,3 +13,8 @@ ui/playwright-report/
 eval/labels/*.json
 ui/dist/
 .vercel/
+
+# your training reels (never pushed to GitHub)
+training/videos/*
+!training/videos/README.md
+training/runs/

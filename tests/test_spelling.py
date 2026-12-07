@@ -19,3 +19,17 @@ def test_speech_match():
     assert _speech_match("aint even", ["I", "ain't", "even"]) == "aint even"  # on-screen spelling kept
     assert _speech_match("few", ["past", "few", "days,"]) == "few"
     assert _speech_match("STBND", ["the", "past", "few"]) is None  # a sign in the scene was not said
+
+
+def test_filmcraft_tracks_never_share_a_frame():
+    from reelforge.writers.filmcraft import _allocate, _frame_span
+
+    fps = 24.0
+    # back-to-back words whose edges fall inside the same frame (2.375 s = frame 57; 2.38 s rounds to 57 too)
+    spans = [(2.167, 2.38), (2.375, 2.583), (2.583, 2.792), (0.0, 7.5)]
+    alloc = _allocate(spans, fps)
+    for i in range(len(spans)):
+        for j in range(i + 1, len(spans)):
+            if alloc[i] == alloc[j]:
+                a, b = _frame_span(*spans[i], fps), _frame_span(*spans[j], fps)
+                assert a[1] <= b[0] or b[1] <= a[0]
