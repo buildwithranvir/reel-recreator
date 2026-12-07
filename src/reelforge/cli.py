@@ -154,15 +154,13 @@ def train(
         if not rerun and src.stem in done:
             typer.echo(f"[{n}/{len(files)}] {src.name}: already done (--rerun to redo)")
             continue
-        typer.secho(f"
-[{n}/{len(files)}] {src}", bold=True)
+        typer.secho(f"\n[{n}/{len(files)}] {src}", bold=True)
         try:
             run_pipeline(RunOptions(source=str(src), out_root=out, mode=mode, inpaint=False))
         except ReelForgeError as exc:
             typer.secho(f"  failed: {exc.message}", fg="red")
     s = summarize_runs(out)
-    typer.secho(f"
-Scorecard: {out / 'summary.md'} ({s['videos']} reels, {s['texts']} texts, mean font fit "
+    typer.secho(f"\nScorecard: {out / 'summary.md'} ({s['videos']} reels, {s['texts']} texts, mean font fit "
                 f"{s['mean_fit']})", fg="green", bold=True)
 
 
