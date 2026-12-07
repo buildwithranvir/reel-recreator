@@ -1080,6 +1080,98 @@ def finish_layer(tr: _Track, rest_f: int, meas: _Meas, fits: list, fps: float, W
         confidence=round(float(np.clip(ev.confidence * (0.5 + 0.5 * font_conf), 0, 1)), 3), notes=notes)
 
 
+PLACED_SCORE = 0.5  # the score a placed (not measured) caption carries: enough to be rebuilt, no more
+
+
+def _ink(path: str, text: str) -> tuple[float, float, float]:
+    """(width, height, offset of the ink's centre above the baseline) at an em of 1."""
+    x0, y0, x1, y1 = fontmatch._pil_font(path, 200).getbbox(text, anchor="ls")
+    return (x1 - x0) / 200, (y1 - y0) / 200, -(y0 + y1) / 400
+
+
+def _place_unmeasured(layers: list[TextLayer], events: Sequence[TextEvent], idx, fps: float, W: int,
+                      H: int) -> list[TextLayer]:
+    """A caption that was read but whose letters cannot be measured (see-through, behind a hand) is rebuilt in the
+    reel's main caption font, sized and placed on the box it was read in. One whose shape that font cannot take (a
+    script word) is left in the picture."""
+    by_ev = {e.id: e for e in events}
+    good = [L for L in layers if L.kind == "caption" and L.part is None and L.font.score >= 0.6 and L.event_id in by_ev
+            and by_ev[L.event_id].lines == 1 and chr(10) not in L.text and L.font.path]
+    paths = [L.font.path for L in good]
+    if len(good) < 2:
+        return layers
+    main = max(set(paths), key=paths.count)
+    good = [L for L in good if L.font.path == main]
+    if len(good) < 2:
+        return layers
+
+    def box(e: TextEvent) -> tuple[float, float]:
+        return e.bbox.w * W, e.bbox.h * H
+
+    # how much larger than the ink OCR draws its boxes in this reel
+    kw, kh = [], []
+    for L in good:
+        iw, ih, _c = _ink(main, L.text)
+        iw += L.tracking / 1000 * (len(L.text) - 1)
+        bw, bh = box(by_ev[L.event_id])
+        kw.append(bw / (iw * L.size))
+        kh.append(bh / (ih * L.size))
+    cw, ch = (float(np.clip(np.median(k), 0.95, 1.3)) for k in (kw, kh))
+    tpl = sorted(good, key=lambda L: L.size)[len(good) // 2]
+    usual = float(np.median([box(by_ev[L.event_id])[1] for L in good]))
+    # text blended with the picture changes colour from word to word
+    varied = np.mean([np.linalg.norm(hex_to_rgb(L.fill) - hex_to_rgb(tpl.fill)) > 60 for L in good]) >= 0.3
+    family = [f for f in idx.faces if f.family == tpl.font.family and ("Italic" in f.style) == ("Italic" in tpl.font.style)]
+    bold = next((f for s_ in ("Black", "ExtraBold", "Bold") for f in family if f.style.replace(" Italic", "") == s_), None)
+
+    def covers(L: TextLayer, ev: TextEvent) -> bool:
+        """The layer draws about as wide a word as was read: a face fitted to two of five letters does not."""
+        if L.part is not None or ev.lines != 1 or chr(10) in L.text or not L.font.path:
+            return True
+        w = (_ink(L.font.path, L.text)[0] + L.tracking / 1000 * (len(L.text) - 1)) * L.size * cw
+        return 0.65 < w / max(1.0, box(ev)[0]) < 1.5
+
+    out = list(layers)
+    for ev in events:
+        mine = [L for L in out if L.event_id == ev.id]
+        if (ev.kind != "caption" or ev.lines != 1 or sum(c.isalpha() for c in ev.text) < 3
+                or any(L.font.score >= PLACED_SCORE and covers(L, ev) for L in mine)):
+            continue
+        bw, bh = box(ev)
+        if bh > 2.2 * usual and len(ev.text) <= 3:
+            continue  # a huge word of two or three letters is usually a script flourish, and its shape cannot tell
+        face = bold if bold is not None and bh > 1.3 * usual else None
+        path = face.path if face else main
+        iw, ih, c = _ink(path, ev.text)
+        trk = tpl.tracking
+        sw, sh = bw / cw / (iw + trk / 1000 * (len(ev.text) - 1)), bh / ch / ih
+        if not 0.78 < sw / sh < 1.45:
+            log.info("text %s %r: its shape does not suit %s (%.2f); left in the picture", ev.id, ev.text, tpl.font.family, sw / sh)
+            continue
+        size = float(np.sqrt(sw * sh))
+        usual_style = abs(size / tpl.size - 1) < 0.25
+        size = tpl.size if usual_style else size
+        b = ev.bbox
+        f0 = int(round(ev.start * fps))
+        font = tpl.font.model_copy(update={"score": PLACED_SCORE} if face is None else {
+            "style": face.style, "path": face.path, "legacy_family": face.legacy_family,
+            "legacy_style": face.legacy_style, "score": PLACED_SCORE})
+        new = tpl.model_copy(deep=True, update={
+            "event_id": ev.id, "part": None, "text": ev.text, "start": ev.start, "end": ev.end, "font": font,
+            "alternatives": [], "size": round(size, 2), "tracking": trk, "line_gap": 0.0, "align": "center",
+            # its own style's colour; a bigger word's, as measured (OCR's colour is often the background's)
+            "fill": tpl.fill if usual_style and not varied else mine[0].fill if mine else ev.color,
+            "position": (round((b.x + b.w / 2) * W, 2), round((b.y + b.h / 2) * H + c * size, 2)), "keys": [],
+            "animation": "static", "font_confidence": 0.3, "confidence": round(max(0.36, 0.6 * ev.confidence), 3),
+            "frames": [[f, round(b.x, 5), round(b.y, 5), round(b.x + b.w, 5), round(b.y + b.h, 5)]
+                       for f in range(f0, max(f0 + 1, int(round(ev.end * fps))))],
+            "notes": ["Read but not measurable (see-through or covered): set in the reel's main caption font, on the spot "
+                      "where it was read. Check its font and size."]})
+        out = [L for L in out if L.event_id != ev.id] + [new]
+        log.info("text %s %r: placed in the reel's main font (%s %s, %.0fpx, %.2f)", ev.id, ev.text, font.family, font.style, size, sw / sh)
+    return sorted(out, key=lambda L: (L.start, L.event_id))
+
+
 def _drop_stray_boxes(layers: list[TextLayer]) -> None:
     """A box behind one or two captions of a reel full of them is a flash or a dark shirt, not a design."""
     caps = [L for L in layers if L.kind == "caption"]
@@ -1608,7 +1700,8 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
             group_of[i] = gi
         if len(ids) < 3:
             continue
-        report(progress, 0.66 + 0.2 * gi / max(1, len(groups)), f"caption track {gi + 1}: {len(ids)} texts")
+        report(progress, 0.66 + 0.2 * gi / max(1, len(groups)),
+               f"finding the font {len(ids)} captions share (style {gi + 1})")
         ranked = fontmatch.match_group([meas[i].match_lines() for i in ids], [meas[i].width for i in ids], faces)
         if not ranked:
             continue
@@ -1643,6 +1736,14 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
                 return gi
         return None
 
+    main_fams = {track_face[g].family for g in track_face if len(groups[g]) >= 4}
+
+    def sibling(i: str) -> Optional[fontmatch.FontFit]:
+        """Best fit among the weights / widths of the reel's own caption families: an emphasised word is usually the
+        same family, bolder."""
+        fs = [fontmatch.best_spelling_fit(f, meas[i].match_lines(), idx=idx) for f in idx.faces if f.family in main_fams]
+        return max((f for f in fs if f is not None), key=lambda f: f.score, default=None)
+
     # 3. texts outside a track, or that the track's face does not draw well: identified on their own
     layers: list[TextLayer] = []
     for j, tr in enumerate(tracks):
@@ -1650,10 +1751,14 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
         if i not in meas:
             continue
         note = ""
+        report(progress, 0.86 + 0.12 * j / len(tracks), f"matching \"{tr.ev.text[:30]}\" ({j + 1}/{len(tracks)})")
         fits = fits_for.get(i)
         home = track_at(tr.ev)
         if (fits is None or fits[0].score < 0.6) and home is not None:
             f = fontmatch.best_spelling_fit(track_face[home], meas[i].match_lines(), idx=idx)
+            sib = sibling(i)
+            if f is not None and sib is not None and sib.score >= max(0.6, f.score + 0.1):
+                f = sib  # clearly another weight
             fits = [f] if f is not None else fits
         elif fits is None or fits[0].score < 0.6:
             own = fontmatch.match(meas[i].match_lines(), faces=faces, context=meas[i].context())
@@ -1662,6 +1767,9 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
                     note = (f"This text uses a different font from the rest of its caption track "
                             f"({own[0].face.family} {own[0].face.style}).")
                 fits = own
+            sib = sibling(i) if fits else None
+            if sib is not None and sib.score >= 0.45 and sib.score >= fits[0].score - 0.1:
+                fits, note = [sib, *fits[:3]], ""
         if not fits:
             continue
         parts = None if home is not None else _split_by_font(
@@ -1695,6 +1803,7 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
     # 5. caption words too faint to measure (white on a bright sky) take their track's look
     if transcript is not None:
         layers = _infer_from_tracks(layers, events, groups, track_face, transcript, fps, W, H)
+    layers = _place_unmeasured(layers, events, idx, fps, W, H)
     _drop_stray_boxes(layers)
     _tidy_timing(layers, events, fps)
     _glow_not_outline(layers)

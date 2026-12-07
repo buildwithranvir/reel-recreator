@@ -38,6 +38,7 @@ log = logging.getLogger(__name__)
 MIN_CONF = 0.5
 IOU_JOIN = 0.3
 TEXT_JOIN = 0.7
+LONG_TEXT_JOIN = 0.88
 MAX_GAP_SAMPLES = 1
 
 
@@ -234,7 +235,8 @@ def track_detections(per_sample: list[list[Detection]]) -> list[_Track]:
                     continue
                 iou = d.box.iou(t.box)
                 sim = _similar(d.text, t.text)
-                if iou > IOU_JOIN and sim > TEXT_JOIN and iou + sim > best_score:
+                long = min(len(_key(d.text)), len(_key(t.text))) > 12  # "but / cause you gotta survive" are two lines
+                if iou > IOU_JOIN and sim > (LONG_TEXT_JOIN if long else TEXT_JOIN) and iou + sim > best_score:
                     best, best_score = ti, iou + sim
             if best is None:
                 open_tracks.append(_Track(first=si, last=si, dets=[(si, d)]))
@@ -365,7 +367,8 @@ def _merge_runs(events: list[TextEvent], fps: float) -> list[TextEvent]:
             if e.start - o.end > 1.5 / fps or e.bbox.iou(o.bbox) < 0.2 and _inside(e.bbox, o.bbox) < 0.6:
                 continue
             a, b = _key(o.text), _key(e.text)
-            if a == b or a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.75:
+            if a == b or a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= (
+                    0.75 if max(len(a), len(b)) <= 12 else 0.9):  # two lines of a song may differ by one word
                 host = o
                 break
         if host is None:
@@ -448,14 +451,15 @@ def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engin
                         for d_ in found:
                             d_.box = BBox(x=cx0 / W + d_.box.x * cw, y=y0 / H + d_.box.y * bh, w=d_.box.w * cw,
                                           h=d_.box.h * bh)
-                merged = _merge_lines(_merge_words(found))
+                merged = _merge_words(found)  # line by line: a block often builds up one line at a time
                 for d_ in merged:
                     d_.color = dominant_text_color(img, d_.box)
                 last_dets[bi], last_sig[bi], last_read[bi] = merged, sig, fi
             dets_f.extend(last_dets[bi])
         per_frame.append(dets_f)
         if fi % 10 == 0:
-            report(progress, 0.85 + 0.1 * min(1.0, fi / n_est), f"caption pass: frame {fi}/{n_est}")
+            report(progress, 0.85 + 0.1 * min(1.0, fi / n_est), f"caption pass: frame {fi}/{n_est}" + (
+                f", reading \"{dets_f[0].text[:40]}\"" if dets_f else ""))
     tracks = track_detections(per_frame)
     sw, sh = scaled_size(W, H, 240)
     small = load_frames(Path(video), sw, sh, gray=True)

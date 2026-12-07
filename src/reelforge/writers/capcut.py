@@ -28,6 +28,7 @@ import shutil
 import time
 import uuid
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
@@ -37,15 +38,16 @@ from ..timeline.model import Clip, Timeline
 log = logging.getLogger(__name__)
 
 # ---- CapCut text units, measured in CapCut 9.9 with test cards on 1280x720 and 1080x1920 canvases (Inter Tight Bold):
-#   size            em pixels = size * CAL_SIZE * canvas WIDTH (not height or the short side)
-#   everything else is in units of the font's line height LH (hhea ascent + descent):
+#   size            LH in pixels = size * CAL_SIZE * canvas WIDTH, where LH is the font's OS/2 typographic line height
+#                   (sTypoAscender - sTypoDescender, no gap): checked on 11 fonts, within 2%. So the em differs per font.
+#   everything else is in units of LH too:
 #   letter_spacing, line_spacing   1.0 = 1 LH; line_spacing 0 = the font's own pitch
 #   stroke width    1.0 = 1 LH of outline outside the glyph (CapCut caps it near 0.175)
 #   shadow distance 100 = 1 LH; angle -45 = down-right, -90 = down
 #   background      the box reaches 0.2 LH + 0.97 LH * background_width / _height beyond the line box
 #   opacity         material global_alpha; keyframes KFTypeGlobalAlpha (KFTypeAlpha and clip.alpha do nothing on text)
-# The text box (line box, ascent..descent) is centred on the clip transform.
-CAL_SIZE = 0.0048
+# The text box (typographic ascender..descender) is centred on the clip transform.
+CAL_SIZE = 0.00581
 CAL_BOX_BASE, CAL_BOX_UNIT = 0.2, 0.97
 CAL_STROKE_MAX = 0.175
 
@@ -53,9 +55,26 @@ TRANSITIONS = {"cross_dissolve": "叠化", "dip_black": "闪黑", "dip_white": "
 FIT_FONT_SIZE = (1.0, 300.0)  # CapCut's size range
 
 
-def px_per_size(canvas_w: int) -> float:
-    """Canvas pixels of em per CapCut size unit."""
-    return CAL_SIZE * canvas_w
+@lru_cache(maxsize=256)
+def typo_metrics(path: str) -> tuple[float, float]:
+    """(ascender, descender) of a font as CapCut uses them, in em, both positive."""
+    try:
+        from fontTools.ttLib import TTFont
+
+        f = TTFont(path, lazy=True, fontNumber=0)
+        u, o = f["head"].unitsPerEm, f["OS/2"]
+        if o.sTypoAscender - o.sTypoDescender > 0:
+            return o.sTypoAscender / u, -o.sTypoDescender / u
+        return f["hhea"].ascent / u, -f["hhea"].descent / u
+    except Exception as exc:
+        log.warning("font metrics of %s: %s", path, exc)
+        return 0.95, 0.25
+
+
+def px_per_size(canvas_w: int, font_path: str) -> float:
+    """Canvas pixels of em per CapCut size unit, for this font."""
+    asc, desc = typo_metrics(font_path)
+    return CAL_SIZE * canvas_w / (asc + desc)
 
 
 @dataclass
@@ -190,11 +209,9 @@ def _us(seconds: float) -> int:
 def _font_box(t: TextLayer) -> tuple[float, float, float, float]:
     """(dx, dy, width, height): the CapCut text box centre relative to the layer's alignment point (first baseline),
     and the box size, in sequence pixels at the rest size."""
-    from .filmcraft import _font_metrics
-
     lines = (t.text.upper() if t.caps else t.text).split("\n")
-    m = _font_metrics(t.font.path, t.size, lines) if t.font.path else None
-    asc, desc, pitch = (m["ascent"], m["descent"], m["pitch"]) if m else (0.9 * t.size, 0.25 * t.size, 1.2 * t.size)
+    asc, desc = (v * t.size for v in typo_metrics(t.font.path))
+    pitch = asc + desc
     gap = t.line_gap if (len(lines) > 1 and t.line_gap > 0) else pitch
     width = 0.0
     try:
@@ -219,8 +236,26 @@ def _to_capcut_xy(x: float, y: float, W: int, H: int) -> tuple[float, float]:
 
 # ----------------------------------------------------------------------------- the writer
 
+def reel_number(name: str) -> int:
+    """This reel's serial number: the same every time, the next free one for a new reel."""
+    from ..paths import models_dir
+
+    p = models_dir().parent / "reel_numbers.json"
+    nums: dict[str, int] = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+    if name not in nums:
+        nums[name] = max(nums.values(), default=0) + 1
+        p.write_text(json.dumps(nums, indent=1), encoding="utf-8")
+    return nums[name]
+
+
 def _draft_name(tl: Timeline) -> str:
+    """"Reel 7". Drafts that are not going into CapCut (tests) keep the reel's own name."""
     keep = "".join(c if c.isalnum() or c in "-_ " else "_" for c in tl.name).strip() or "ReelForge"
+    if os.environ.get("REELFORGE_CAPCUT_INSTALL", "1") != "0":
+        try:
+            return f"Reel {reel_number(keep)}"
+        except (OSError, ValueError, TypeError) as exc:
+            log.warning("reel number: %s", exc)
     return (keep if keep.lower().startswith("reelforge") else f"ReelForge {keep}")[:60]
 
 
@@ -443,7 +478,7 @@ def _text_segment(t: TextLayer, fps: float, W: int, H: int, TextSegment, TextSty
     """(segment, material patch, keyframe count) for one rebuilt text layer."""
     a, b = _frame_span(t.start, t.end, fps)
     text = t.text.upper() if t.caps else t.text
-    ppu = px_per_size(W)
+    ppu = px_per_size(W, t.font.path)
     size = min(max(t.size / ppu, FIT_FONT_SIZE[0]), FIT_FONT_SIZE[1])
     dx, dy, _bw, _bh = _font_box(t)
     cx, cy = t.position[0] + dx, t.position[1] + dy
@@ -483,7 +518,8 @@ def _text_segment(t: TextLayer, fps: float, W: int, H: int, TextSegment, TextSty
 
     lines = text.split(chr(10))
     m = _font_metrics(t.font.path, t.size, lines) if t.font.path else None
-    lh = max(1.0, (m["ascent"] + m["descent"]) if m else 1.2 * t.size)
+    asc, desc = (v * t.size for v in typo_metrics(t.font.path))
+    lh = max(1.0, asc + desc)
     patch: dict = {"font_path": t.font.path, "font_name": t.font.family, "font_title": t.font.family,
                    "letter_spacing": round(t.tracking / 1000.0 * t.size / lh, 4)}
     if len(lines) > 1 and t.line_gap > 0:
@@ -505,7 +541,7 @@ def _text_segment(t: TextLayer, fps: float, W: int, H: int, TextSegment, TextSty
     patch["_style"] = style_patch
     if t.background:
         pad = t.background_padding  # measured around the ink; CapCut pads the line box
-        pad_y = pad + ((m["ink_top"] - m["ascent"] + m["ink_bottom"] - m["descent"]) / 2 if m else -0.2 * t.size)
+        pad_y = pad + ((m["ink_top"] - asc + m["ink_bottom"] - desc) / 2 if m else -0.2 * t.size)
         unit = lambda px: round(min(1.0, max(0.0, (px / lh - CAL_BOX_BASE) / CAL_BOX_UNIT)), 3)  # noqa: E731
         patch.update({"background_style": 1, "background_color": t.background,
                       "background_alpha": round(t.background_opacity / 100.0, 3),

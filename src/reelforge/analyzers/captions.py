@@ -178,7 +178,7 @@ def merge_fragments(events: list[TextEvent], words: Sequence[_W]) -> list[TextEv
     out: list[TextEvent] = []
     for e in sorted(events, key=lambda e: e.start):
         w = word_of(e)
-        o = next((o for o in reversed(out) if w is not None and e.start - o.end <= 0.4 and o.bbox.iou(e.bbox) > 0.15
+        o = next((o for o in reversed(out) if w is not None and e.start - o.end <= 1.0 and o.bbox.iou(e.bbox) > 0.15
                   and word_of(o) is not None and word_of(o).key == w.key
                   and not (key(o.text) == w.key and key(e.text) == w.key)), None)
         if o is None:

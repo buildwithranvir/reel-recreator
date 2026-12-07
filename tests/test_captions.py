@@ -54,3 +54,13 @@ def test_caption_layers_keep_to_their_time():
     _tidy_timing([la], evs, 30)
     assert la.start <= 0.1 and la.end == 0.4
     assert all(la.start <= k.t <= la.end and k.opacity == 100 for k in la.keys) and "fade" not in la.animation
+
+
+def test_similar_song_lines_stay_apart():
+    from reelforge.analyzers.ocr import Detection, _merge_runs, track_detections
+
+    det = lambda t: [Detection(BBox(x=0.3, y=0.9, w=0.3, h=0.04), t, 0.99)]  # noqa: E731
+    assert len(track_detections([det("but you gotta survive")] * 3 + [det("Cause you gotta survive")] * 3)) == 2
+    lines = [_ev(1, "but you gotta survive", 0, 1), _ev(2, "Cause you gotta survive", 1, 2)]
+    assert len(_merge_runs(lines, 30)) == 2
+    assert len(_merge_runs([_ev(1, "become", 0, 1), _ev(2, "becone", 1, 2)], 30)) == 1

@@ -75,9 +75,10 @@ def test_capcut_draft(timeline, tmp_path):
     assert body["text"] == "HELLO\nworld"
     assert st["font"]["path"] == timeline.text_layers[0].font.path and text["font_path"] == st["font"]["path"]
     assert st["fill"]["content"]["solid"]["color"] == pytest.approx([1.0, 0xEE / 255, 0.0])
-    assert st["size"] == pytest.approx(80.0 / cc.px_per_size(1080))
+    assert st["size"] == pytest.approx(80.0 / cc.px_per_size(1080, timeline.text_layers[0].font.path))
     assert st["strokes"] and text["check_flag"] & 8
-    assert 0.03 < text["letter_spacing"] < 0.05  # 50/1000 em in line heights
+    asc, desc = cc.typo_metrics(timeline.text_layers[0].font.path)
+    assert text["letter_spacing"] == pytest.approx(0.05 / (asc + desc), abs=1e-3)  # 50/1000 em in line heights
     seg = next(s for t in content["tracks"] if t["type"] == "text" for s in t["segments"])
     assert seg["target_timerange"]["start"] == 500_000
     kf = {k["property_type"]: k["keyframe_list"] for k in seg["common_keyframes"]}

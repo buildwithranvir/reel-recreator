@@ -383,7 +383,7 @@ def _com(a: np.ndarray) -> tuple[float, float]:
 
 # faces that draw blocks, bars, scribbles or icons instead of letters: they "fit" any smudge
 NOT_LETTERS = re.compile(r"^(redacted|flow (block|circular|rounded)|libre barcode|adobe blank|wavefont|linefont|"
-                         r"yarndings|noto (color )?emoji|noto music|.*(icons?|symbols?|emoji|dingbats))|"
+                         r"yarndings|rubik (wet paint|glitch|maze|beastly|iso|distressed|burned|dirt|storm|vinyl|marker hatch|puddles|microbe|spray paint|doodle.*|broken fax|lines|scribble|maps|80s fade|gemstones|pixels)|.*(underline|guides)|noto (color )?emoji|noto music|.*(icons?|symbols?|emoji|dingbats))|"
                          r"^(webdings|wingdings|marlett|segoe mdl2|segoe fluent|holomdl2|mt extra|bookshelf symbol|microsoft himalaya|microsoft yi baiti|mongolian baiti|p?mingliu|n?simsun)", re.I)
 
 

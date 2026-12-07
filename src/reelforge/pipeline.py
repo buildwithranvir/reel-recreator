@@ -7,6 +7,7 @@ from (cached analysis + user corrections) without re-running any model.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import shutil
 import threading
@@ -71,9 +72,23 @@ class _Ctx:
     def __init__(self, on_event: Optional[EventFn], cancel: Optional[threading.Event]) -> None:
         self.on_event = on_event
         self.cancel = cancel
+        self.live: dict[str, Any] = {}
         self.reports: dict[str, StageReport] = {s: StageReport(name=s) for s in STAGES}
 
     def emit(self, **ev: Any) -> None:
+        path = os.environ.get("REELFORGE_PROGRESS")  # a file the live status page follows
+        if path:
+            try:
+                now = time.time()
+                if ev.get("type") == "job" or (ev.get("type") == "stage" and ev.get("status") == "running"):
+                    self.live.update(ev, since=now, progress=0.0, message="")
+                self.live.update(ev, at=now)
+                tmp = f"{path}.tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(self.live, fh)
+                os.replace(tmp, path)
+            except OSError:  # being read just now: the next event writes it
+                pass
         if self.on_event:
             try:
                 self.on_event(ev)
