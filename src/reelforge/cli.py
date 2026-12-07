@@ -88,6 +88,11 @@ def run(
         typer.secho(f"\nDone. Premiere timeline: {res.exports.get('premiere_xml')}", fg="green", bold=True)
         if res.exports.get("filmcraft_project"):
             typer.secho(f"FilmCraft project: {res.exports['filmcraft_project']}", fg="green", bold=True)
+        if res.exports.get("capcut_draft"):
+            where = res.exports.get("capcut_installed")
+            typer.secho(f"CapCut draft: {res.exports['capcut_draft']}" +
+                        (" (listed in CapCut's Projects)" if where else " (zip: exports/capcut_draft.zip)"),
+                        fg="green", bold=True)
         typer.echo(f"Report: {res.out_dir / 'report.md'}")
         if open_folder:
             _open(res.out_dir)
@@ -114,6 +119,76 @@ def regenerate(
         _fail(exc)
         return
     typer.secho(f"Regenerated {res.exports.get('premiere_xml')}", fg="green")
+
+
+@app.command()
+def train(
+    videos: Path = typer.Option(Path("training/videos"), "--videos", help="Folder of your reels (searched recursively)."),
+    out: Path = typer.Option(Path("training/runs"), "--out", help="Where the reels' results and the scorecard go."),
+    font_steps: int = typer.Option(20000, "--font-steps", help="Font-recognizer training steps (0 = skip)."),
+    fonts_only: bool = typer.Option(False, "--fonts-only", help="Only train the font recognizer."),
+    rerun: bool = typer.Option(False, "--rerun", help="Run reels that already have results again."),
+    mode: str = typer.Option("full", "--mode", help="fast | full"),
+) -> None:
+    """Train the font recognizer on the GPU, run every reel in the training folder and write a scorecard
+    (training/runs/summary.md): which texts were rebuilt, how well their fonts fit, and which are weak."""
+    setup_logging()
+    from .training import summarize_runs
+
+    if font_steps > 0:
+        from . import fontnet
+
+        typer.secho(f"Font recognizer: {font_steps} training steps (resumes from earlier training)", bold=True)
+        res = fontnet.train(steps=font_steps, batch=256, resume=True)
+        typer.secho(f"Font recognizer: val top-1 {res.get('val_top1', 0):.3f}, top-20 {res.get('val_top20', 0):.3f}",
+                    fg="green")
+    if fonts_only:
+        return
+    from .pipeline import RunOptions, run_pipeline
+
+    files = [f for f in sorted(videos.rglob("*")) if f.suffix.lower() in (".mp4", ".mov", ".mkv", ".webm")]
+    if not files:
+        typer.secho(f"No videos in {videos}.", fg="yellow")
+    done = {p.parent.name.rsplit("-", 1)[0] for p in out.glob("*/report.json")} if out.is_dir() else set()
+    for n, src in enumerate(files, 1):
+        if not rerun and src.stem in done:
+            typer.echo(f"[{n}/{len(files)}] {src.name}: already done (--rerun to redo)")
+            continue
+        typer.secho(f"
+[{n}/{len(files)}] {src}", bold=True)
+        try:
+            run_pipeline(RunOptions(source=str(src), out_root=out, mode=mode, inpaint=False))
+        except ReelForgeError as exc:
+            typer.secho(f"  failed: {exc.message}", fg="red")
+    s = summarize_runs(out)
+    typer.secho(f"
+Scorecard: {out / 'summary.md'} ({s['videos']} reels, {s['texts']} texts, mean font fit "
+                f"{s['mean_fit']})", fg="green", bold=True)
+
+
+@app.command()
+def capcut(
+    out_dir: Path = typer.Argument(..., help="An existing out/<reel_id> folder."),
+    launch: bool = typer.Option(True, "--launch/--no-launch", help="Start CapCut afterwards."),
+) -> None:
+    """Write the job's CapCut draft from its cached timeline and list it in CapCut desktop's Projects."""
+    setup_logging()
+    from .timeline.model import Timeline
+    from .writers.capcut import capcut_drafts_root, install_capcut_draft, launch_capcut, write_capcut_draft
+
+    tl_p = out_dir / "analysis" / "timeline.json"
+    if not tl_p.is_file():
+        _fail(ReelForgeError(f"No timeline in {out_dir}.", "Run the job first (reelforge run <video>)."))
+        return
+    r = write_capcut_draft(Timeline.model_validate_json(tl_p.read_text(encoding="utf-8")), out_dir / "exports")
+    typer.secho(f"CapCut draft: {r.draft} ({r.v1_clips} shots, {r.text_layers} text layers)", fg="green")
+    if capcut_drafts_root() is None:
+        typer.secho("CapCut desktop not found: copy that folder into CapCut's drafts folder.", fg="yellow")
+        return
+    dest = install_capcut_draft(r.draft)
+    typer.secho(f"Listed in CapCut: {dest}", fg="green", bold=True)
+    if launch:
+        launch_capcut()
 
 
 @app.command()

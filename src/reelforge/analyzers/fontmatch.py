@@ -400,6 +400,21 @@ def _block_score(fit: FontFit, lines: Sequence[tuple], i_long: int) -> float:
     return tot / wsum
 
 
+NEURAL_K = 12  # faces the trained recognizer adds to a text's shortlist
+NEURAL_GROUP_K = 16  # ... and to a caption track's
+
+
+def _neural(cov: np.ndarray, allowed: Optional[np.ndarray], k: int = NEURAL_K) -> list[tuple[float, int]]:
+    """Top faces from the trained font recognizer (reelforge.fontnet), [] when it isn't trained / fails."""
+    try:
+        from .. import fontnet
+
+        return fontnet.propose(cov, k=k, allowed=allowed)
+    except Exception as exc:  # the recognizer is an optional accelerator; the exact fit stands without it
+        log.debug("fontnet: %s", exc)
+        return []
+
+
 def match(lines: Sequence[tuple], faces=None, top: int = 6,
           context: Optional[tuple[np.ndarray, np.ndarray, tuple[int, int]]] = None) -> list[FontFit]:
     """lines: (candidate spellings, coverage cropped to ink[, readability weights]) per text line, top to bottom.
@@ -432,6 +447,10 @@ def match(lines: Sequence[tuple], faces=None, top: int = 6,
         if f.family in fams and (allowed is None or allowed[fi]):
             cand.add(fi)
             spell_of.setdefault(fi, short[0][2])
+    for _p, fi in _neural(lines[i_long][1], allowed):  # the trained recognizer only adds candidates
+        if fi not in cand and idx.covers(fi, short[0][2]):
+            cand.add(fi)
+            spell_of[fi] = short[0][2]
     # 2. fine: exact renders
     cov_long = lines[i_long][1]
     fits: list[FontFit] = []
@@ -596,6 +615,16 @@ def match_group(members: Sequence[Sequence[tuple]], weights: Sequence[float], fa
             cand.append(i)
     # cleanly measured members (some face draws them well) carry the shape information, wider ones more of it;
     # a word merged with the background or in another font would drag every face down alike
+    nn: dict[int, float] = {}
+    for lines, w in zip(members, weights):
+        if not lines:
+            continue
+        long_cov = max((ln[1] for ln in lines), key=lambda c: c.shape[1])
+        for pr, i in _neural(long_cov, allowed, k=NEURAL_GROUP_K):
+            nn[i] = nn.get(i, 0.0) + pr * float(w)
+    for i, _v in sorted(nn.items(), key=lambda kv: -kv[1])[:NEURAL_GROUP_K]:
+        if i not in cand:
+            cand.append(i)
     clean = [i for i in range(len(members)) if quality[i] >= 0.6] or list(range(len(members)))
     voters_idx = sorted(clean, key=lambda i: -quality[i] * math.sqrt(max(1.0, float(weights[i]))))[:voters]
     ranked = []

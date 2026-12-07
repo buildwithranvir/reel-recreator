@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from reelforge.paths import configure_model_cache  # noqa: E402
 
 setup_logging()
 configure_model_cache()
+os.environ["REELFORGE_CAPCUT_INSTALL"] = "0"  # never write into the real CapCut drafts folder from tests
 
 
 @pytest.fixture(scope="session")

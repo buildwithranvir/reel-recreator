@@ -12,6 +12,7 @@ const LABEL: Record<string, string> = {
   inpaint: "Text removal", timeline: "Timeline + exports",
 };
 const DOWNLOADS: [string, string][] = [
+  ["capcut_zip", "CapCut draft (capcut_draft.zip)"],
   ["filmcraft_project", "FilmCraft project (timeline.fcproj)"],
   ["filmcraft_xml", "FilmCraft XML (timeline_filmcraft.xml)"],
   ["premiere_xml", "Premiere XML (timeline.xml)"],
@@ -239,6 +240,8 @@ function Result({ job, health }: { job: Job; health: Health | null }) {
   const files = job.files ?? {};
   const fc = job.report?.filmcraft_status;
   const hasFc = !!files.filmcraft_project;
+  const cc = job.report?.capcut;
+  const [ccMsg, setCcMsg] = useState<string | null>(null);
   const fail = (e: unknown) => setMsg(e instanceof ApiError ? e.body : { code: "network", message: String(e), fix: "" });
 
   return (
@@ -318,6 +321,38 @@ function Result({ job, health }: { job: Job; health: Health | null }) {
         </div>
         <div className="mt-3 truncate font-mono text-[11px] text-neutral-600" title={job.out_dir ?? ""}>{job.out_dir}</div>
       </div>
+      {cc?.ok && (
+        <div className="card p-5" data-testid="capcut-card">
+          <div className="eyebrow">Also for CapCut</div>
+          <div className="mt-1.5 text-lg font-semibold text-white">CapCut draft</div>
+          <div className="font-mono text-[11px] text-neutral-500">{cc.name}</div>
+          <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+            <span className="chip"><b className="text-neutral-100">{cc.v1_clips}</b> shots</span>
+            {!!cc.text_layers && <span className="chip"><b className="text-ember-300">{cc.text_layers}</b> editable text layers</span>}
+            {!!cc.keyframes && <span className="chip"><b className="text-neutral-100">{cc.keyframes}</b> keyframes</span>}
+            {!!cc.audio_tracks && <span className="chip"><b className="text-neutral-100">{cc.audio_tracks}</b> audio tracks</span>}
+            <span className="chip"><Dot tone={cc.installed ? "ok" : "warn"} />{cc.installed ? "in CapCut's Projects" : "not installed"}</span>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {health?.capcut && (
+              <button
+                className="btn-primary"
+                data-testid="open-capcut"
+                onClick={() => {
+                  setMsg(null);
+                  api.openCapcut(job.id).then((r) => setCcMsg(`"${r.draft}" is in CapCut's Projects (restart CapCut if it was open).`)).catch(fail);
+                }}
+              >
+                Open in CapCut
+              </button>
+            )}
+            <a className={health?.capcut ? "btn" : "btn-primary"} data-testid="download-capcut" href={api.fileUrl(job.id, "capcut_zip", true)}>
+              Download CapCut draft
+            </a>
+          </div>
+          {ccMsg && <div className="mt-2 text-xs text-emerald-400">{ccMsg}</div>}
+        </div>
+      )}
       <ErrorBox error={msg} />
 
       {job.report && (

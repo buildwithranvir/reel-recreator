@@ -46,7 +46,14 @@ EXPORT_FILES = {
     "vocals": "stems/vocals.wav", "music": "stems/music.wav", "drums": "stems/drums.wav", "bass": "stems/bass.wav",
     "other": "stems/other.wav", "original": "stems/original.wav",
     "filmcraft_project": "exports/timeline.fcproj", "filmcraft_xml": "exports/timeline_filmcraft.xml",
+    "capcut_zip": "exports/capcut_draft.zip",
 }
+
+
+def _capcut_installed() -> bool:
+    from ..writers.capcut import capcut_drafts_root
+
+    return capcut_drafts_root() is not None
 
 
 @functools.lru_cache(maxsize=1)
@@ -103,7 +110,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         dev = detect_device()
         return {"version": __version__, "device": {"kind": dev.kind, "name": dev.name, "vram_gb": dev.vram_gb},
                 "has_gpu": dev.has_gpu, "premiere": [v for _p, v in find_premiere()],
-                "filmcraft": _filmcraft_installed(),
+                "filmcraft": _filmcraft_installed(), "capcut": _capcut_installed(),
                 "stages": stage_labels(), "out_root": str(out_root)}
 
     # ------------------------------------------------------------------ jobs
@@ -149,7 +156,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             if lay.report_json.is_file():
                 rep = json.loads(lay.report_json.read_text(encoding="utf-8"))
                 d["report"] = {k: rep.get(k) for k in ("reconstructed", "not_reconstructed", "cut_beat_summary",
-                                                       "premiere_import", "filmcraft_import", "filmcraft_status",
+                                                       "premiere_import", "filmcraft_import", "filmcraft_status", "capcut",
                                                        "timeline_notes", "stages", "layers")}
             d["files"] = {k: (lay.root / v).is_file() for k, v in EXPORT_FILES.items()}
         return d
@@ -234,6 +241,22 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         except FileNotFoundError as exc:
             raise ReelForgeError(str(exc), "Install FilmCraft from https://github.com/storytold/filmcraft.") from exc
         return {"ok": True}
+
+    @app.post("/api/jobs/{jid}/open-capcut")
+    def open_capcut(jid: str) -> dict[str, Any]:
+        """Install the job's CapCut draft (again) and start CapCut, where it is listed under Projects."""
+        from ..writers.capcut import capcut_drafts_root, install_capcut_draft, launch_capcut
+
+        drafts = sorted((layout_of(job_or_404(jid)).root / "exports" / "capcut").glob("*/draft_content.json"))
+        if not drafts:
+            raise ReelForgeError("No CapCut draft for this job.", "Press Save & regenerate in Review (or run the job again).")
+        if capcut_drafts_root() is None:
+            raise ReelForgeError("CapCut desktop not found.",
+                                 "Install CapCut desktop and open it once, or download the draft zip and unzip it into "
+                                 "CapCut's drafts folder.")
+        dest = install_capcut_draft(drafts[0].parent)
+        launch_capcut()
+        return {"ok": True, "draft": dest.name}
 
     # ------------------------------------------------------------------ review (UI v2)
     @app.get("/api/jobs/{jid}/review")

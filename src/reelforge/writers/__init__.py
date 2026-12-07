@@ -10,7 +10,7 @@ from ..timeline.model import Timeline
 log = logging.getLogger(__name__)
 
 
-def write_all(tl: Timeline, exports: Path, filmcraft: bool = True) -> dict[str, str]:
+def write_all(tl: Timeline, exports: Path, filmcraft: bool = True, capcut: bool = True) -> dict[str, str]:
     """Write every export. Returns {kind: path}; a failing secondary writer is logged and skipped."""
     from .fcpxml import write_fcpxml
     from .otio_writer import write_otio, write_otio_fcp7
@@ -48,7 +48,44 @@ def write_all(tl: Timeline, exports: Path, filmcraft: bool = True) -> dict[str, 
 
     if filmcraft:
         _write_filmcraft(tl, exports, out)
+    if capcut:
+        _write_capcut(tl, exports, out)
     return out
+
+
+def _write_capcut(tl: Timeline, exports: Path, out: dict[str, str]) -> None:
+    """CapCut desktop draft (exports/capcut/<name>/, zipped for download), installed into CapCut when it is here.
+    Set REELFORGE_CAPCUT_INSTALL=0 to only write it."""
+    import json
+    import os
+    import shutil
+
+    from .capcut import capcut_drafts_root, install_capcut_draft, write_capcut_draft
+
+    status = exports / "capcut_import.json"
+    out["capcut_status"] = str(status)
+    try:
+        r = write_capcut_draft(tl, exports)
+    except Exception as exc:
+        log.error("CapCut draft export failed: %s", exc)
+        status.write_text(json.dumps({"ok": False, "reason": str(exc)}, indent=2), encoding="utf-8")
+        return
+    out["capcut_draft"] = str(r.draft)
+    z = shutil.make_archive(str(exports / "capcut_draft"), "zip", root_dir=r.draft.parent, base_dir=r.draft.name)
+    out["capcut_zip"] = z
+    root = capcut_drafts_root()
+    if root is not None and os.environ.get("REELFORGE_CAPCUT_INSTALL", "1") != "0":
+        try:
+            r.installed = install_capcut_draft(r.draft, root)
+            out["capcut_installed"] = str(r.installed)
+        except Exception as exc:
+            r.warnings.append(f"install into CapCut failed: {exc}")
+            log.warning("CapCut install failed: %s", exc)
+    info = {"ok": True, "draft": str(r.draft), "name": r.name, "installed": str(r.installed or ""),
+            "v1_clips": r.v1_clips, "transitions": r.transitions, "text_layers": r.text_layers,
+            "keyframes": r.keyframes, "overlays": r.overlays, "insets": r.insets, "audio_tracks": r.audio_tracks,
+            "fonts": r.fonts, "warnings": r.warnings}
+    status.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def _write_filmcraft(tl: Timeline, exports: Path, out: dict[str, str]) -> None:

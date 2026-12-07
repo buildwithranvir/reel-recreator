@@ -49,6 +49,7 @@ export interface Job {
     premiere_import: string[];
     filmcraft_import?: string[];
     filmcraft_status?: FilmCraftStatus | null;
+    capcut?: CapCutStatus | null;
     timeline_notes: string[];
     layers?: LayersSummary | null;
   };
@@ -126,6 +127,7 @@ export interface Health {
   has_gpu: boolean;
   premiere: string[];
   filmcraft?: string | null;
+  capcut?: boolean;
   stages: { key: string; label: string }[];
   out_root: string;
 }
@@ -257,6 +259,8 @@ export const api = {
   remove: (id: string) => rf(`/api/jobs/${id}`, { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
   openFolder: (id: string) =>
     rf(`/api/jobs/${id}/open-folder`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
+  openCapcut: (id: string) =>
+    rf(`/api/jobs/${id}/open-capcut`, { method: "POST" }).then((r) => handle<{ ok: boolean; draft: string }>(r)),
   openFilmcraft: (id: string) =>
     rf(`/api/jobs/${id}/open-filmcraft`, { method: "POST" }).then((r) => handle<{ ok: boolean }>(r)),
   review: (id: string) => rf(`/api/jobs/${id}/review`).then((r) => handle<Review>(r)),
@@ -286,4 +290,20 @@ export function fmtTime(s: number | null | undefined): string {
 export function fmtDate(ts: number | null | undefined): string {
   if (!ts) return "-";
   return new Date(ts * 1000).toLocaleString();
+}
+
+export interface CapCutStatus {
+  ok: boolean;
+  reason?: string;
+  name?: string;
+  installed?: string;
+  v1_clips?: number;
+  transitions?: number;
+  text_layers?: number;
+  keyframes?: number;
+  overlays?: number;
+  insets?: number;
+  audio_tracks?: number;
+  warnings?: string[];
+  steps?: string[];
 }

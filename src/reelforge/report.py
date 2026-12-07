@@ -135,8 +135,34 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
         "premiere_import": PREMIERE_STEPS,
         "filmcraft_import": FILMCRAFT_STEPS if "filmcraft_project" in exports else [],
         "filmcraft_status": _filmcraft_status(exports),
+        "capcut": _capcut_status(exports),
         "layers": _layers_summary(tl),
     }
+
+
+def _capcut_status(exports: dict[str, str]) -> dict[str, Any]:
+    p = exports.get("capcut_status")
+    try:
+        st = json.loads(Path(p).read_text(encoding="utf-8")) if p else {}
+    except (OSError, ValueError):
+        st = {}
+    if st.get("ok"):
+        st["steps"] = CAPCUT_STEPS_INSTALLED if st.get("installed") else CAPCUT_STEPS_ZIP
+    return st
+
+
+CAPCUT_STEPS_INSTALLED = [
+    "Open CapCut desktop: the draft is listed under Projects (restart CapCut if it was open during the export).",
+    "Tracks: the main track holds the shots (transitions over the cuts), a hidden reference track holds the original "
+    "reel (click its eye to compare), then 'Inset video (masked)', 'Overlay' and 'Text' tracks and the audio stems.",
+    "Click a text clip to edit it: its font, colour, outline, shadow, spacing and keyframes are set.",
+]
+CAPCUT_STEPS_ZIP = [
+    "Unzip exports/capcut_draft.zip into CapCut's drafts folder (Windows: "
+    r"%LOCALAPPDATA%\CapCut\User Data\Projects\com.lveditor.draft; "
+    "macOS: ~/Movies/CapCut/User Data/Projects/com.lveditor.draft) and restart CapCut.",
+    "The draft points at the media in this job folder by absolute path: keep the job folder where it is.",
+]
 
 
 def _layers_summary(tl: Timeline) -> dict[str, Any]:
@@ -264,6 +290,14 @@ def render_md(r: dict[str, Any]) -> str:
     if notes:
         L.append("\n## Notes\n")
         L += [f"- {n}" for n in notes]
+    cc = r.get("capcut") or {}
+    if cc.get("ok"):
+        L.append("\n## Open in CapCut\n")
+        L += [f"{i}. {s}" for i, s in enumerate(cc.get("steps", []), 1)]
+        L.append(f"\nDraft '{cc.get('name')}': {cc.get('v1_clips')} shots, {cc.get('transitions')} transition(s), "
+                 f"{cc.get('text_layers')} text layers ({cc.get('keyframes')} keyframes), {cc.get('overlays')} overlays, "
+                 f"{cc.get('insets')} insets, {cc.get('audio_tracks')} audio tracks.")
+        L += [f"- warning: {w}" for w in cc.get("warnings") or []]
     fc = r.get("filmcraft_status") or {}
     if r.get("filmcraft_import"):
         L.append("\n## Open in FilmCraft\n")

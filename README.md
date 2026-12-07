@@ -1,7 +1,8 @@
 # ReelForge
 
 Turn a reel you have already downloaded (an `.mp4`, `.mov`, `.mkv` or `.webm` file) into an **editable
-[FilmCraft](https://github.com/storytold/filmcraft) project** (`.fcproj`) **and Adobe Premiere Pro sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
+[FilmCraft](https://github.com/storytold/filmcraft) project** (`.fcproj`), **CapCut desktop draft and Adobe Premiere Pro
+sequence**: shots split at the detected cuts, transitions, separated music and vocal stems, beat
 markers, captions and a transcript, and the reel's layers rebuilt: **on-screen text as editable text layers** in
 the matched font, colours, outline, shadow and box, with its animation keyframed; stickers and logos as cut-out
 overlays; picture-in-picture insets as masked clips; freeze frames and flashes as markers. Everything runs locally on your machine. ReelForge does not download anything
@@ -18,6 +19,7 @@ was rebuilt, how, and how far to trust it.
 | Path | What |
 |---|---|
 | `exports/timeline.fcproj` | **FilmCraft project**, built and checked by FilmCraft's own engine (`filmcraft-cli`). Same tracks as below, plus the rebuilt layers: one editable text layer per on-screen text ("Text N" tracks), "Overlay" (stickers/logos) and "Inset video (masked)". A "Speech transcript" caption track, and any on-screen text that could not be rebuilt on a hidden caption track for reference. Written when FilmCraft is installed; `exports/filmcraft_import.json` records what FilmCraft reported. |
+| `exports/capcut/<name>/` | **CapCut desktop draft** (also zipped as `exports/capcut_draft.zip`). Listed in CapCut's Projects automatically when CapCut desktop is installed. Same edit: shots on the main track with transitions, the original reel on a hidden reference track, "Inset video (masked)", "Overlay" and "Text" tracks, music / vocals / original audio. Text layers carry the matched font file, colours, outline, shadow, box, spacing and keyframes. `exports/capcut_import.json` records what was written. |
 | `exports/timeline.xml` | **Premiere Pro sequence** (FCP7 XML). V1 = shots, V2 = disabled full-reel reference, A1 = music, A2 = vocals, A3 = disabled original audio. Clips are named `S03 \| hard \| 0.97 \| TN+SD` (shot, boundary type, confidence, detectors) and coloured by confidence. |
 | `exports/timeline_otio.xml` | Same sequence, written by OpenTimelineIO's FCP7 adapter. Use it if `timeline.xml` fails to import. |
 | `exports/captions.srt` | On-screen text found by OCR, as captions |
@@ -164,6 +166,23 @@ ReelForge looks for `filmcraft-cli` on `PATH`, in `C:\Program Files\ArtCraft\Fil
 `REELFORGE_FILMCRAFT_CLI`. Without FilmCraft, everything else is still written, and FilmCraft can import
 `exports/timeline.xml` directly. Review → **Save & regenerate** rebuilds the `.fcproj` too.
 
+## Open the result in CapCut
+
+1. Open CapCut desktop: the reel is listed under **Projects** as "ReelForge <reel>" (restart CapCut if it was open
+   while the job finished). In the web UI, **Open in CapCut** puts it there again and starts CapCut;
+   `reelforge capcut out/<reel_id>` does the same from the command line.
+2. The main track holds the shots, cut at the detected edits with the transitions over them. Above it, the original
+   reel sits on a hidden track (click its eye to compare), then "Inset video (masked)", "Overlay" and "Text" tracks,
+   and the music, vocal and original audio tracks (the original at volume 0 when the stems are there).
+3. Click a text clip to edit it. Its font (the matched font file), colour, outline, shadow, background, letter and line
+   spacing are set, and its position, scale, rotation and opacity keyframes reproduce the reel's animation.
+4. On another computer, unzip `exports/capcut_draft.zip` into CapCut's drafts folder (Windows:
+   `%LOCALAPPDATA%\CapCut\User Data\Projects\com.lveditor.draft`, macOS:
+   `~/Movies/CapCut/User Data/Projects/com.lveditor.draft`). Media is linked by absolute path: relink if it moved.
+
+Text size and spacing units were measured against CapCut 9.9's own renderer. Set `REELFORGE_CAPCUT_INSTALL=0` to
+write the draft without listing it in CapCut.
+
 ## Open the result in Premiere Pro
 
 1. **File → Import…** → `exports/timeline.xml`. A bin with the sequence and its media appears.
@@ -202,7 +221,8 @@ them.
 ## Limitations
 
 - V1 points at the flattened reel. Effects, transitions, text and colour grading baked into those pixels stay there.
-- Styled, editable Premiere titles cannot be written in FCP7 XML: editable text layers are FilmCraft only.
+- Styled, editable Premiere titles cannot be written in FCP7 XML: editable text layers are in the FilmCraft project
+  and the CapCut draft.
 - Fonts are matched against Google Fonts, the free font library, the fonts on this PC and your custom folder. A
   paid font that is in none of them (e.g. Helvetica, Proxima Nova, the platform's own caption font) gets the
   closest face available (Helvetica captions come back as Inter Tight / Arial); the report lists the
