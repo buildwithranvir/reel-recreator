@@ -1184,21 +1184,36 @@ def _drop_stray_boxes(layers: list[TextLayer]) -> None:
 def _vivid(colour: str) -> float:
     """How strong a colour is, 0 (grey) .. 1."""
     c = hex_to_rgb(colour)
-    return float((c.max() - c.min()) / 255.0)
+    return float((c.max() - c.min()) / c.max()) if c.max() > 60 else 0.0
+
+
+def _bright(colour: str) -> str:
+    """A saturated text colour as designed: thin letters over a dark picture read darker than they are."""
+    c = hex_to_rgb(colour)
+    return rgb_to_hex(np.clip(c * 250.0 / max(1.0, float(c.max())), 0, 255))
 
 
 def _glow_not_outline(layers: list[TextLayer]) -> None:
     """A dim, greyed version of a light text's own colour around it is a glow over the dark picture, not an outline."""
+    glows: dict[str, float] = {}
+
+    def glow(L: TextLayer, k: float) -> None:
+        L.shadow, L.shadow_distance, L.shadow_angle = L.fill, 0.0, 135.0
+        L.shadow_opacity, L.shadow_blur = round(100 * min(0.8, k + 0.15), 1), round(1.5 * L.stroke_width, 1)
+        L.stroke, L.stroke_width = None, 0.0
+        L.notes.append("Soft glow in the text's own colour.")
+
     for L in layers:
         if not L.stroke or L.shadow:
             continue
         f, o = hex_to_rgb(L.fill), hex_to_rgb(L.stroke)
         k = float(o.max() / max(1.0, f.max()))
         if f.max() > 200 and 0.2 < k < 0.75 and np.abs(o - f * k).max() < 28:
-            L.shadow, L.shadow_distance, L.shadow_angle = L.fill, 0.0, 135.0
-            L.shadow_opacity, L.shadow_blur = round(100 * min(0.8, k + 0.15), 1), round(1.5 * L.stroke_width, 1)
-            L.stroke, L.stroke_width = None, 0.0
-            L.notes.append("Soft glow in the text's own colour.")
+            glows[L.stroke] = k
+            glow(L, k)
+    for L in layers:  # a word in another colour that took its style from glowing ones
+        if L.stroke in glows and not L.shadow:
+            glow(L, glows[L.stroke])
 
 
 FADE_SLACK = 0.3  # seconds a caption may fade beyond the time it could be read
@@ -1223,7 +1238,9 @@ def _tidy_timing(layers: list[TextLayer], events: Sequence[TextEvent], fps: floa
             continue
         a, b = max(t.start, ev.start - FADE_SLACK), min(t.end, ev.end + FADE_SLACK)
         for o in caps:
-            if o.id == ev.id or o.bbox.iou(ev.bbox) < 0.1:
+            lh = min(o.bbox.h / max(o.lines, 1), ev.bbox.h / max(ev.lines, 1))
+            if (o.id == ev.id or o.bbox.iou(ev.bbox) < 0.1  # the line below touches this one but does not replace it
+                    or abs((o.bbox.y + o.bbox.h / 2) - (ev.bbox.y + ev.bbox.h / 2)) > 0.6 * lh):
                 continue
             if o.start >= ev.start + 1.5 / fps:
                 b = min(b, max(ev.start + 2 / fps, o.start))
@@ -1474,7 +1491,7 @@ def _infer_from_tracks(layers: list[TextLayer], events: list[TextEvent], groups:
             if at_home and ev.lines == 1 and abs(py - base) < 0.35 * tpl.size:
                 py, k = base, 1.0
             new = tpl.model_copy(deep=True, update={
-                "fill": ev.color if blended or _vivid(ev.color) > _vivid(tpl.fill) + 0.4 else tpl.fill,
+                "fill": (ev.color if blended else _bright(ev.color) if _vivid(ev.color) > _vivid(tpl.fill) + 0.4 else tpl.fill),
                 "size": round(tpl.size * k, 2), "line_gap": round(tpl.line_gap * k, 2),
                 "event_id": ev.id, "part": None, "text": text, "start": round(ev.start, 4), "end": round(ev.end, 4),
                 "position": (round(px, 2), round(py, 2)), "keys": [], "animation": "static", "frames": frames,

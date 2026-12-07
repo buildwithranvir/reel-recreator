@@ -64,3 +64,17 @@ def test_similar_song_lines_stay_apart():
     lines = [_ev(1, "but you gotta survive", 0, 1), _ev(2, "Cause you gotta survive", 1, 2)]
     assert len(_merge_runs(lines, 30)) == 2
     assert len(_merge_runs([_ev(1, "become", 0, 1), _ev(2, "becone", 1, 2)], 30)) == 1
+
+
+def test_glow_is_not_an_outline():
+    from reelforge.analyzers.textstyle import _glow_not_outline
+    from reelforge.models import FontGuess, TextLayer
+
+    def layer(fill, stroke):
+        return TextLayer(event_id="a", kind="caption", text="x", start=0, end=1, font=FontGuess(family="F", style="R"),
+                         size=50, fill=fill, stroke=stroke, stroke_width=6, position=(1, 1))
+
+    white, red, outlined = layer("#FFF9FD", "#59575D"), layer("#FA1818", "#59575D"), layer("#FFFFFF", "#000000")
+    _glow_not_outline([white, red, outlined])
+    assert white.stroke is None and white.shadow == "#FFF9FD" and red.stroke is None and red.shadow == "#FA1818"
+    assert outlined.stroke == "#000000"

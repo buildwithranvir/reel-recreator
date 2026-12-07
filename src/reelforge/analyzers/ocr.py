@@ -338,6 +338,8 @@ def _events_from_tracks(tracks: list[_Track], step: float, small: np.ndarray, pr
         win = max(votes, key=votes.__getitem__)
         spellings = [d.text for _si, d in t.dets if _key(d.text) == win]
         text = max(set(spellings), key=lambda s: (len(s.split()), spellings.count(s)))  # keep word spaces
+        # the box of that reading: a line revealed word by word is narrower in its first readings
+        best = max((d for _si, d in t.dets if _key(d.text) == win), key=lambda d: d.conf)
         box = best.box
         f_first = int(round(t.first * step))
         f_last = int(round(t.last * step))

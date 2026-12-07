@@ -438,7 +438,7 @@ def _nm(label: str, k: int, n: int) -> str:
 
 def _frame_span(a: float, b: float, fps: float) -> tuple[int, int]:
     fa = int(round(a * fps))
-    return fa, max(fa + 1, int(math.ceil(b * fps - 1e-6)))
+    return fa, max(fa + 1, int(round(b * fps)))  # times are rounded to ms: ceil would spill into the next word
 
 
 def _allocate(spans: list[tuple[float, float]], fps: float) -> list[int]:
