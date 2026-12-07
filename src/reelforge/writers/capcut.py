@@ -19,6 +19,7 @@ CapCut's text units are calibrated against its own renderer (see CAL_* below and
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -35,23 +36,26 @@ from ..timeline.model import Clip, Timeline
 
 log = logging.getLogger(__name__)
 
-# ---- CapCut text units, measured in CapCut 9.9 (draft from .scratch/cc_cal.py, Inter Tight Bold, 1080x1920):
-# size 10 / 20 -> cap height 40.5 / 81.1 px -> em 55.7 / 111.4 px. The text box is centred on the clip
-# transform; it spans hhea ascent..descent around the baselines. letter_spacing and line_spacing are in em
-# (0.5 -> +0.53 / +0.54 em); line_spacing 0 keeps the font's own line pitch. Stroke width 0.1 -> ~6.3 px at em 55.7.
-CAL_PX_PER_SIZE = 5.57  # em pixels per unit of "size", on a canvas whose short side is CAL_REF_SHORT
-CAL_REF_SHORT = 1080
-CAL_STROKE_PER_EM = 0.9  # stroke "width" per (outline px / em px)
-CAL_LETTER_PER_EM = 1.0
-CAL_LINE_PER_EM = 1.0
+# ---- CapCut text units, measured in CapCut 9.9 with test cards on 1280x720 and 1080x1920 canvases (Inter Tight Bold):
+#   size            em pixels = size * CAL_SIZE * canvas WIDTH (not height or the short side)
+#   everything else is in units of the font's line height LH (hhea ascent + descent):
+#   letter_spacing, line_spacing   1.0 = 1 LH; line_spacing 0 = the font's own pitch
+#   stroke width    1.0 = 1 LH of outline outside the glyph (CapCut caps it near 0.175)
+#   shadow distance 100 = 1 LH; angle -45 = down-right, -90 = down
+#   background      the box reaches 0.2 LH + 0.97 LH * background_width / _height beyond the line box
+#   opacity         material global_alpha; keyframes KFTypeGlobalAlpha (KFTypeAlpha and clip.alpha do nothing on text)
+# The text box (line box, ascent..descent) is centred on the clip transform.
+CAL_SIZE = 0.0048
+CAL_BOX_BASE, CAL_BOX_UNIT = 0.2, 0.97
+CAL_STROKE_MAX = 0.175
 
 TRANSITIONS = {"cross_dissolve": "叠化", "dip_black": "闪黑", "dip_white": "闪白"}
 FIT_FONT_SIZE = (1.0, 300.0)  # CapCut's size range
 
 
-def px_per_size(canvas_w: int, canvas_h: int) -> float:
-    """Canvas pixels of em per CapCut size unit (measured on 9:16; assumed to follow the canvas' short side)."""
-    return CAL_PX_PER_SIZE * min(canvas_w, canvas_h) / CAL_REF_SHORT
+def px_per_size(canvas_w: int) -> float:
+    """Canvas pixels of em per CapCut size unit."""
+    return CAL_SIZE * canvas_w
 
 
 @dataclass
@@ -101,21 +105,42 @@ def capcut_running() -> bool:
         return False
 
 
-def install_capcut_draft(draft: Path, root: Optional[Path] = None, replace: bool = True) -> Path:
-    """Copy a draft folder into CapCut's drafts root and register it in root_meta_info.json."""
+MARKER = "reelforge.json"  # hash of the draft as we wrote it: a draft that still matches was never edited
+
+
+def _digest(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def _untouched(dest: Path) -> bool:
+    """True only when dest is a draft of ours that CapCut has not saved since."""
+    try:
+        want = json.loads((dest / MARKER).read_text(encoding="utf-8"))["sha256"]
+        return want == _digest(dest / "draft_content.json")
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def install_capcut_draft(draft: Path, root: Optional[Path] = None) -> Path:
+    """Copy a draft folder into CapCut's drafts root and register it in root_meta_info.json. An earlier copy is
+    replaced only if it was never opened and saved in CapCut; otherwise the new one gets a numbered name, so edits
+    are never lost."""
     root = root or capcut_drafts_root()
     if root is None:
         raise FileNotFoundError("CapCut drafts folder not found (is CapCut desktop installed and opened once?)")
-    dest = root / draft.name
+    dest, n = root / draft.name, 2
+    while dest.exists() and not _untouched(dest):
+        dest = root / f"{draft.name} ({n})"
+        n += 1
     if dest.exists():
-        if not replace:
-            raise FileExistsError(f"CapCut already has a draft named {draft.name}")
         shutil.rmtree(dest)
     shutil.copytree(draft, dest)
+    (dest / MARKER).write_text(json.dumps({"sha256": _digest(dest / "draft_content.json")}), encoding="utf-8")
     meta_p = dest / "draft_meta_info.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8"))
     fold = dest.as_posix()
-    meta.update({"draft_fold_path": fold, "draft_root_path": str(root)})
+    meta.update({"draft_fold_path": fold, "draft_root_path": str(root), "draft_name": dest.name,
+                 "draft_id": str(uuid.uuid4()).upper()})
     meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     _register(root, dest, meta)
     if capcut_running():
@@ -125,10 +150,9 @@ def install_capcut_draft(draft: Path, root: Optional[Path] = None, replace: bool
 
 def _register(root: Path, dest: Path, meta: dict) -> None:
     p = root / "root_meta_info.json"
-    try:
-        data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
-    except (OSError, ValueError):
-        data = {}
+    data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}  # unreadable: raise, never overwrite it
+    if p.is_file():
+        shutil.copy2(p, p.with_name("root_meta_info.reelforge-backup.json"))
     data.setdefault("root_path", root.as_posix())
     store = [d for d in data.get("all_draft_store", []) if d.get("draft_fold_path") != dest.as_posix()
              and d.get("draft_id") != meta["draft_id"]]
@@ -399,11 +423,27 @@ def _clip_motion(seg, c: Clip, fps: float, W: int, H: int, KP) -> None:
             seg.add_keyframe(KP.rotation, t, float(k["rotation"]))
 
 
+def _global_alpha(seg, off: int, value: float) -> None:
+    """Opacity keyframe for a text clip (pyCapCut only knows the video one, which text ignores)."""
+    from pycapcut.keyframe import KeyframeList, KeyframeProperty
+
+    for kl in seg.common_keyframes:
+        if getattr(kl, "reelforge_alpha", False):
+            kl.add_keyframe(off, value)
+            return
+    kl = KeyframeList(KeyframeProperty.alpha)
+    kl.reelforge_alpha = True
+    export = kl.export_json
+    kl.export_json = lambda: dict(export(), property_type="KFTypeGlobalAlpha")
+    kl.add_keyframe(off, value)
+    seg.common_keyframes.append(kl)
+
+
 def _text_segment(t: TextLayer, fps: float, W: int, H: int, TextSegment, TextStyle, ClipSettings, KP, Timerange):
     """(segment, material patch, keyframe count) for one rebuilt text layer."""
     a, b = _frame_span(t.start, t.end, fps)
     text = t.text.upper() if t.caps else t.text
-    ppu = px_per_size(W, H)
+    ppu = px_per_size(W)
     size = min(max(t.size / ppu, FIT_FONT_SIZE[0]), FIT_FONT_SIZE[1])
     dx, dy, _bw, _bh = _font_box(t)
     cx, cy = t.position[0] + dx, t.position[1] + dy
@@ -437,35 +477,40 @@ def _text_segment(t: TextLayer, fps: float, W: int, H: int, TextSegment, TextSty
             if "rot" in moving:
                 seg.add_keyframe(KP.rotation, off, k.rotation)
             if "alpha" in moving:
-                seg.add_keyframe(KP.alpha, off, k.opacity / 100.0)
+                _global_alpha(seg, off, k.opacity / 100.0)
             nk += 1
-    em = max(1.0, t.size)
-    patch: dict = {"font_path": t.font.path, "font_name": t.font.family, "font_title": t.font.family,
-                   "letter_spacing": round(t.tracking / 1000.0 * CAL_LETTER_PER_EM, 4)}
-    lines = text.split("\n")
-    if len(lines) > 1 and t.line_gap > 0:
-        from .filmcraft import _font_metrics
+    from .filmcraft import _font_metrics
 
-        m = _font_metrics(t.font.path, t.size, lines) if t.font.path else None
-        if m:
-            patch["line_spacing"] = round((t.line_gap - m["pitch"]) / em * CAL_LINE_PER_EM, 4)
+    lines = text.split(chr(10))
+    m = _font_metrics(t.font.path, t.size, lines) if t.font.path else None
+    lh = max(1.0, (m["ascent"] + m["descent"]) if m else 1.2 * t.size)
+    patch: dict = {"font_path": t.font.path, "font_name": t.font.family, "font_title": t.font.family,
+                   "letter_spacing": round(t.tracking / 1000.0 * t.size / lh, 4)}
+    if len(lines) > 1 and t.line_gap > 0:
+        patch["line_spacing"] = round((t.line_gap - lh) / lh, 4)
+    if len(keys) == 1 or (len(keys) >= 2 and len({k.opacity for k in keys}) == 1):
+        if keys[0].opacity < 99.5:
+            patch["global_alpha"] = round(keys[0].opacity / 100.0, 3)
     style_patch: dict = {}
     if t.stroke and t.stroke_width > 0:
         style_patch["strokes"] = [{"content": {"solid": {"alpha": 1.0, "color": list(_hex_rgb(t.stroke))}},
-                                   "width": round(t.stroke_width / em * CAL_STROKE_PER_EM, 4)}]
-    if t.shadow and t.shadow_distance > 0:
+                                   "width": round(min(CAL_STROKE_MAX, t.stroke_width / lh), 4)}]
+    if t.shadow and (t.shadow_distance > 0 or t.shadow_blur > 0):
         # CapCut: angle counter-clockwise from +x (-45 = down-right); Premiere/FilmCraft: 135 = down-right
-        style_patch["shadows"] = [{"diffuse": round(min(1.0, t.shadow_blur / em), 4),
-                                   "alpha": round(t.shadow_opacity / 100.0, 3), "distance": round(t.shadow_distance / em * 100 / 6, 3),
+        style_patch["shadows"] = [{"diffuse": round(min(1.0, 0.4 * t.shadow_blur / lh), 4),
+                                   "alpha": round(t.shadow_opacity / 100.0, 3),
+                                   "distance": round(100.0 * t.shadow_distance / lh, 3),
                                    "content": {"solid": {"color": list(_hex_rgb(t.shadow))}},
                                    "angle": round(((-(t.shadow_angle - 90.0)) + 180) % 360 - 180, 1)}]
     patch["_style"] = style_patch
     if t.background:
+        pad = t.background_padding  # measured around the ink; CapCut pads the line box
+        pad_y = pad + ((m["ink_top"] - m["ascent"] + m["ink_bottom"] - m["descent"]) / 2 if m else -0.2 * t.size)
+        unit = lambda px: round(min(1.0, max(0.0, (px / lh - CAL_BOX_BASE) / CAL_BOX_UNIT)), 3)  # noqa: E731
         patch.update({"background_style": 1, "background_color": t.background,
                       "background_alpha": round(t.background_opacity / 100.0, 3),
-                      "background_round_radius": round(min(1.0, t.background_radius / em), 3),
-                      "background_height": round(0.14 + t.background_padding / em * 0.5, 3),
-                      "background_width": round(0.14 + t.background_padding / em * 0.5, 3),
+                      "background_round_radius": round(min(1.0, t.background_radius / (_bh / 2 + max(0.0, pad_y))), 3),
+                      "background_height": unit(pad_y), "background_width": unit(pad),
                       "background_horizontal_offset": 0.0, "background_vertical_offset": 0.0})
     return seg, patch, nk
 

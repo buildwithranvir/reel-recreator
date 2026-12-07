@@ -30,6 +30,7 @@ dependencies = [
     "huggingface-hub==2.6.0",
     "fonttools==4.69.1",
     "pycapcut==0.0.4",
+    "rapidocr==3.10.0",
 ]
 
 [project.optional-dependencies]

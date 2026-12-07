@@ -1034,7 +1034,8 @@ def finish_layer(tr: _Track, rest_f: int, meas: _Meas, fits: list, fps: float, W
         if moving[4]:  # faint ends of a fade are below what can be measured: extend the ramps to 0 %
             for a, b, at_start in ((0, 1, True), (-1, -2, False)):
                 if len(keys) >= 2 and 0 < keys[a].opacity < 50 and keys[b].opacity > keys[a].opacity:
-                    dt = (keys[b].t - keys[a].t) * keys[a].opacity / (keys[b].opacity - keys[a].opacity)
+                    dt = abs(keys[b].t - keys[a].t) * keys[a].opacity / (keys[b].opacity - keys[a].opacity)
+                    dt = min(dt, 0.25)
                     t0 = max(0.0, keys[a].t - dt) if at_start else keys[a].t + dt
                     k0 = keys[a].model_copy(update={"t": round(float(t0), 4), "opacity": 0.0})
                     keys = [k0, *keys] if at_start else [*keys, k0]
@@ -1077,6 +1078,76 @@ def finish_layer(tr: _Track, rest_f: int, meas: _Meas, fits: list, fps: float, W
         background_radius=bg["radius"] if bg else 0.0, position=(round(float(px), 2), round(float(py), 2)),
         keys=keys, animation=animation, frames=frames, font_confidence=round(font_conf, 3),
         confidence=round(float(np.clip(ev.confidence * (0.5 + 0.5 * font_conf), 0, 1)), 3), notes=notes)
+
+
+def _drop_stray_boxes(layers: list[TextLayer]) -> None:
+    """A box behind one or two captions of a reel full of them is a flash or a dark shirt, not a design."""
+    caps = [L for L in layers if L.kind == "caption"]
+    boxed = [L for L in caps if L.background]
+    if len(caps) >= 6 and len(boxed) < 0.25 * len(caps):
+        for L in boxed:
+            L.background, L.background_padding, L.background_radius = None, 0.0, 0.0
+
+
+def _vivid(colour: str) -> float:
+    """How strong a colour is, 0 (grey) .. 1."""
+    c = hex_to_rgb(colour)
+    return float((c.max() - c.min()) / 255.0)
+
+
+def _glow_not_outline(layers: list[TextLayer]) -> None:
+    """A dim, greyed version of a light text's own colour around it is a glow over the dark picture, not an outline."""
+    for L in layers:
+        if not L.stroke or L.shadow:
+            continue
+        f, o = hex_to_rgb(L.fill), hex_to_rgb(L.stroke)
+        k = float(o.max() / max(1.0, f.max()))
+        if f.max() > 200 and 0.2 < k < 0.75 and np.abs(o - f * k).max() < 28:
+            L.shadow, L.shadow_distance, L.shadow_angle = L.fill, 0.0, 135.0
+            L.shadow_opacity, L.shadow_blur = round(100 * min(0.8, k + 0.15), 1), round(1.5 * L.stroke_width, 1)
+            L.stroke, L.stroke_width = None, 0.0
+            L.notes.append("Soft glow in the text's own colour.")
+
+
+FADE_SLACK = 0.3  # seconds a caption may fade beyond the time it could be read
+
+
+def _one_hump(v: list[float], tol: float = 8.0) -> bool:
+    """A believable opacity curve: rises to (nearly) full once, then falls."""
+    top = int(np.argmax(v))
+    return (max(v) >= 90 and all(b >= a - tol for a, b in zip(v[:top], v[1:top + 1]))
+            and all(b <= a + tol for a, b in zip(v[top:], v[top + 1:])))
+
+
+def _tidy_timing(layers: list[TextLayer], events: Sequence[TextEvent], fps: float) -> None:
+    """Hold each caption to the time it was read on screen: plus a short fade, and never into the caption that takes
+    its place. Keyframes outside that time, and opacity curves that flicker (the next word measured as this one
+    fading), are dropped."""
+    by_id = {e.id: e for e in events}
+    caps = [e for e in events if e.kind == "caption"]
+    for t in layers:
+        ev = by_id.get(t.event_id)
+        if ev is None or ev.kind != "caption":
+            continue
+        a, b = max(t.start, ev.start - FADE_SLACK), min(t.end, ev.end + FADE_SLACK)
+        for o in caps:
+            if o.id == ev.id or o.bbox.iou(ev.bbox) < 0.1:
+                continue
+            if o.start >= ev.start + 1.5 / fps:
+                b = min(b, max(ev.start + 2 / fps, o.start))
+            elif o.start < ev.start - 1.5 / fps:
+                a = max(a, min(ev.start, o.end))
+        if b - a < 1 / fps:
+            a, b = ev.start, max(ev.end, ev.start + 1 / fps)
+        t.start, t.end = round(a, 4), round(b, 4)
+        keys = sorted((k for k in t.keys if a - 1e-6 <= k.t <= b + 1e-6), key=lambda k: k.t)
+        if keys and not _one_hump([k.opacity for k in keys]):
+            keys = [k.model_copy(update={"opacity": 100.0}) for k in keys]
+            t.animation = "+".join(x for x in t.animation.split("+") if x != "fade") or "static"
+        if len(keys) < 2:
+            keys = []
+            t.animation = "reveal" if "reveal" in t.animation else "static"
+        t.keys = keys
 
 
 # ----------------------------------------------------------------------------- main
@@ -1266,12 +1337,19 @@ def _infer_from_tracks(layers: list[TextLayer], events: list[TextEvent], groups:
         boxes = [by_ev[L.event_id].bbox for L in good if L.event_id in by_ev]
         h_med = float(np.median([b.h for b in boxes]))
         y0, y1 = min(b.y for b in boxes) - 0.5 * h_med, max(b.y + b.h for b in boxes) + 0.5 * h_med
+        cx_med = float(np.median([b.x + b.w / 2 for b in boxes]))
+        cy_med = float(np.median([b.y + b.h / 2 for b in boxes]))
+        base = float(np.median([L.position[1] for L in good]))  # words shown one at a time share a baseline
+        home = [e for e in events if e.kind == "caption" and abs(e.bbox.x + e.bbox.w / 2 - cx_med) < 0.05
+                and abs(e.bbox.y + e.bbox.h / 2 - cy_med) < 0.05]
+        off = [e for e in home if np.linalg.norm(hex_to_rgb(e.color) - hex_to_rgb(good[0].fill)) > 60]
+        blended = len(off) >= 0.4 * max(1, len(home))  # text blended with the picture has no one colour
         have = {L.event_id: L for L in out}
         for ev in events:
             if ev.kind != "caption":
                 continue
             old = have.get(ev.id)
-            if old is not None and (old.font.score >= 0.45 or old.part is not None):
+            if old is not None and (old.font.score >= 0.6 or old.part is not None):
                 continue
             b = ev.bbox
             if not (y0 <= b.y + b.h / 2 <= y1 and 0.6 * h_med <= b.h / max(ev.lines, 1) <= 1.6 * h_med):
@@ -1280,9 +1358,16 @@ def _infer_from_tracks(layers: list[TextLayer], events: list[TextEvent], groups:
                    for o in (by_ev[L.event_id] for L in good if L.event_id in by_ev)):
                 continue  # a measured word is already there at that time
             text = _speech_match(ev.text.replace(chr(10), " "), _speech_words(transcript, ev.start, ev.end))
-            if text is None:
+            at_home = abs(b.x + b.w / 2 - cx_med) < 0.05 and abs(b.y + b.h / 2 - cy_med) < 0.05
+            if old is not None and old.font.score >= 0.45 and not at_home:
                 continue
-            tpl = min(good, key=lambda L: min(abs(L.start - ev.end), abs(ev.start - L.end)))
+            if text is None and not at_home:
+                continue
+            text = ev.text
+            # a word of the usual size: one caught mid-pop would pass on its size
+            sz = float(np.median([L.size for L in good]))
+            usual = [L for L in good if abs(L.size / sz - 1) < 0.12] or good
+            tpl = min(usual, key=lambda L: min(abs(L.start - ev.end), abs(ev.start - L.end)))
             tb = by_ev[tpl.event_id].bbox
             ax = {"left": 0.0, "center": 0.5, "right": 1.0}[tpl.align]
             # the template's alignment point relative to its OCR box, carried over to this word's OCR box
@@ -1294,13 +1379,16 @@ def _infer_from_tracks(layers: list[TextLayer], events: list[TextEvent], groups:
             # a word set smaller / larger than its neighbours: its OCR box height says by how much
             k = float(np.clip((b.h / max(ev.lines, 1)) / max(1e-6, tb.h / max(by_ev[tpl.event_id].lines, 1)), 0.7, 1.3))
             k = 1.0 if abs(k - 1) < 0.08 else k
+            if at_home and ev.lines == 1 and abs(py - base) < 0.35 * tpl.size:
+                py, k = base, 1.0
             new = tpl.model_copy(deep=True, update={
+                "fill": ev.color if blended or _vivid(ev.color) > _vivid(tpl.fill) + 0.4 else tpl.fill,
                 "size": round(tpl.size * k, 2), "line_gap": round(tpl.line_gap * k, 2),
                 "event_id": ev.id, "part": None, "text": text, "start": round(ev.start, 4), "end": round(ev.end, 4),
                 "position": (round(px, 2), round(py, 2)), "keys": [], "animation": "static", "frames": frames,
                 "font_confidence": round(tpl.font_confidence * 0.7, 3),
                 "confidence": round(min(ev.confidence, tpl.confidence) * 0.8, 3),
-                "notes": [f"Too faint against the background to measure: style taken from its caption track "
+                "notes": [f"Too faint or too blended with the picture to measure: style taken from its caption track "
                           f"(like '{tpl.text}'), placed on the text the OCR found."]})
             out = [L for L in out if L.event_id != ev.id] + [new]
             have[ev.id] = new
@@ -1502,7 +1590,7 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
         log.debug("text %s: fill %s, rest frame %d, more %s", tr.ev.id, rgb_to_hex(tr.fill), rf, extra.get(tr.ev.id))
         try:
             m = measure_layer(tr, rf, frames[rf], more=[frames[f] for f in extra.get(tr.ev.id, []) if f in frames],
-                              speech=_speech_words(transcript, tr.ev.start, tr.ev.end))
+                              speech=())  # analyzers.captions has settled the words
         except Exception as exc:  # one bad text must not lose the others
             log.warning("measuring text %s failed: %s", tr.ev.id, exc, exc_info=True)
             m = None
@@ -1538,6 +1626,23 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
                                       for af in alts[:3]) if a_]
             fits_for[i] = [f, *alt_fits]
 
+    # where each well-fitted track's words sit: a word there that measures badly (blended with the picture, behind a
+    # hand) is in the track's font, so every face need not be tried on it
+    places = []
+    for gi, ids in enumerate(groups):
+        ok = [by_id[i].ev.bbox for i in ids if i in fits_for and fits_for[i][0].score >= 0.6]
+        if gi in track_face and len(ok) >= 3:
+            places.append((gi, float(np.median([b.x + b.w / 2 for b in ok])), float(np.median([b.y + b.h / 2 for b in ok])),
+                           float(np.median([b.h for b in ok]))))
+
+    def track_at(ev: TextEvent) -> Optional[int]:
+        b = ev.bbox
+        for gi, cx, cy, h in places:
+            if (ev.kind == "caption" and abs(b.x + b.w / 2 - cx) < 0.05 and abs(b.y + b.h / 2 - cy) < 0.05
+                    and 0.65 < b.h / max(ev.lines, 1) / h < 1.5):
+                return gi
+        return None
+
     # 3. texts outside a track, or that the track's face does not draw well: identified on their own
     layers: list[TextLayer] = []
     for j, tr in enumerate(tracks):
@@ -1546,7 +1651,11 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
             continue
         note = ""
         fits = fits_for.get(i)
-        if fits is None or fits[0].score < 0.6:
+        home = track_at(tr.ev)
+        if (fits is None or fits[0].score < 0.6) and home is not None:
+            f = fontmatch.best_spelling_fit(track_face[home], meas[i].match_lines(), idx=idx)
+            fits = [f] if f is not None else fits
+        elif fits is None or fits[0].score < 0.6:
             own = fontmatch.match(meas[i].match_lines(), faces=faces, context=meas[i].context())
             if own and (fits is None or own[0].score > fits[0].score + 0.12):
                 if fits is not None:
@@ -1555,7 +1664,8 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
                 fits = own
         if not fits:
             continue
-        parts = _split_by_font(meas[i], fits, faces, track_face.get(group_of.get(i, -1)), idx)
+        parts = None if home is not None else _split_by_font(
+            meas[i], fits, faces, track_face.get(group_of.get(i, -1)), idx)
         if parts:
             log.info("text %s: lines use different fonts (%s): one layer per line", i,
                      ", ".join(f"{pf[0].face.family} {pf[0].face.style} {pf[0].score:.2f}" for _pm, pf in parts))
@@ -1585,6 +1695,9 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
     # 5. caption words too faint to measure (white on a bright sky) take their track's look
     if transcript is not None:
         layers = _infer_from_tracks(layers, events, groups, track_face, transcript, fps, W, H)
+    _drop_stray_boxes(layers)
+    _tidy_timing(layers, events, fps)
+    _glow_not_outline(layers)
     for layer in layers:
         log.info("text %s %r: %s %s %.0fpx, fill %s%s%s%s, %s (%d keys), font fit %.2f", layer.event_id,
                  layer.text[:24], layer.font.family, layer.font.style, layer.size, layer.fill,

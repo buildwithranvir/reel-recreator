@@ -44,7 +44,7 @@ def timeline(analysis, tmp_path):  # noqa: F811
         event_id="ocr000", kind="caption", text="HELLO\nworld", start=0.5, end=2.0,
         font=FontGuess(family="Arial", style="Bold", path=font, score=0.9), size=80.0, tracking=50.0, line_gap=100.0,
         align="center", fill="#FFEE00", stroke="#000000", stroke_width=6.0, position=(540.0, 1400.0),
-        keys=[TextKey(t=0.5, x=540.0, y=1500.0, scale=60.0), TextKey(t=0.8, x=540.0, y=1400.0, scale=100.0)],
+        keys=[TextKey(t=0.5, x=540.0, y=1500.0, scale=60.0, opacity=0.0), TextKey(t=0.8, x=540.0, y=1400.0, scale=100.0)],
         animation="pop", confidence=0.9)]
     return tl
 
@@ -75,14 +75,15 @@ def test_capcut_draft(timeline, tmp_path):
     assert body["text"] == "HELLO\nworld"
     assert st["font"]["path"] == timeline.text_layers[0].font.path and text["font_path"] == st["font"]["path"]
     assert st["fill"]["content"]["solid"]["color"] == pytest.approx([1.0, 0xEE / 255, 0.0])
-    assert st["size"] == pytest.approx(80.0 / cc.px_per_size(1080, 1920))
+    assert st["size"] == pytest.approx(80.0 / cc.px_per_size(1080))
     assert st["strokes"] and text["check_flag"] & 8
-    assert text["letter_spacing"] == pytest.approx(0.05)
+    assert 0.03 < text["letter_spacing"] < 0.05  # 50/1000 em in line heights
     seg = next(s for t in content["tracks"] if t["type"] == "text" for s in t["segments"])
     assert seg["target_timerange"]["start"] == 500_000
     kf = {k["property_type"]: k["keyframe_list"] for k in seg["common_keyframes"]}
     assert "KFTypeScaleX" in kf and len(kf["KFTypeScaleX"]) == 2
     assert kf["KFTypeScaleX"][0]["values"][0] == pytest.approx(0.6)
+    assert [k["values"][0] for k in kf["KFTypeGlobalAlpha"]] == [0.0, 1.0] and "KFTypeAlpha" not in kf
     # rest position: box centre below the baseline anchor, y up, half-canvas units
     assert -1 < seg["clip"]["transform"]["y"] < -0.3
 
@@ -97,3 +98,20 @@ def test_capcut_install_registers(timeline, tmp_path):
     cc.install_capcut_draft(r.draft, root)  # again: replaced, not duplicated
     reg = json.loads((root / "root_meta_info.json").read_text(encoding="utf-8"))
     assert len(reg["all_draft_store"]) == 1
+
+
+def test_capcut_install_keeps_edits(timeline, tmp_path):
+    r = cc.write_capcut_draft(timeline, tmp_path / "exports")
+    root = tmp_path / "drafts"
+    root.mkdir()
+    first = cc.install_capcut_draft(r.draft, root)
+    edited = first / "draft_content.json"
+    edited.write_text(edited.read_text(encoding="utf-8") + " ", encoding="utf-8")  # saved by CapCut
+    second = cc.install_capcut_draft(r.draft, root)
+    assert second != first and edited.read_text(encoding="utf-8").endswith(" ")
+    reg = json.loads((root / "root_meta_info.json").read_text(encoding="utf-8"))
+    assert {d["draft_name"] for d in reg["all_draft_store"]} == {first.name, second.name}
+    (root / "root_meta_info.json").write_text("not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        cc.install_capcut_draft(r.draft, root)
+    assert (root / "root_meta_info.json").read_text(encoding="utf-8") == "not json"

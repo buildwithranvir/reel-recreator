@@ -11,8 +11,8 @@ Pipeline:
   5. Font size ≈ box height / number of lines (in source pixels).
   6. Persistent text (handles, watermarks): on screen for ≥ 60% of the reel, or ≥ 35% and small and near an edge.
   7. Caption pass: word-by-word captions change faster than the sampling (a word can last 0.2 s). The band(s)
-     where captions appear are read again at full resolution on every frame where the caption-coloured pixels
-     there change (and at least every few frames), and tracked frame by frame. Where nothing is read, the part of
+     where captions appear are read again at full resolution on every frame where the pixels
+     there change (and at least every 3 frames), and tracked frame by frame. Where nothing is read, the part of
      the band where captions sit is read again at 2x (faint text, e.g. white on a bright sky). These events
      replace the sampled caption events in those bands, with frame-exact timing.
 """
@@ -392,11 +392,11 @@ def _caption_bands(events: list[TextEvent]) -> list[tuple[float, float]]:
             bands[-1][1] = max(bands[-1][1], y1)
         else:
             bands.append([y0, y1])
-    return [(a, b) for a, b in bands if b - a < 0.45]  # captions everywhere: no band to focus on
+    return [(a, b) for a, b in bands]
 
 
 def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engine: OCRFn,
-                 progress: Progress = None, max_gap: int = 6) -> tuple[list[TextEvent], dict]:
+                 progress: Progress = None, max_gap: int = 3) -> tuple[list[TextEvent], dict]:
     """Re-read the caption bands at every change (see module docstring, step 7)."""
     import cv2
 
@@ -404,8 +404,6 @@ def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engin
     if not bands:
         return events, {"bands": 0, "reads": 0}
     W, H, fps = probe.width, probe.height, probe.fps
-    colours = [np.array([int(e.color[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
-               for e in events if e.kind == "caption" and e.color.startswith("#")]
     pix = [(int(a * H), int(np.ceil(b * H))) for a, b in bands]
     # where in each band the captions sit (x range, frame pixels): faint words are re-read there zoomed
     xr = []
@@ -427,13 +425,12 @@ def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engin
             band = img[y0:y1]
             small_b = cv2.resize(band, (max(8, band.shape[1] // 4), max(4, band.shape[0] // 4)),
                                  interpolation=cv2.INTER_AREA).astype(np.float32)
-            if colours:  # caption-coloured pixels: their layout changes when the words change
-                d = np.min([np.linalg.norm(small_b - c[None, None, :], axis=2) for c in colours], axis=0)
-                sig = d < 60
-            else:
-                sig = cv2.Canny(small_b.astype(np.uint8), 80, 160) > 0
+            # read again on any visible change where the captions sit: words last as little as 3 frames, and text
+            # blended with the picture has no colour of its own to watch
+            cx0, cx1 = xr[bi]
+            sig = small_b[:, cx0 // 4:max(cx0 // 4 + 2, cx1 // 4)]
             prev = last_sig[bi]
-            changed = prev is None or np.logical_xor(sig, prev).mean() > 0.004
+            changed = prev is None or float(np.abs(sig - prev).mean()) > 0.8
             if changed or fi - last_read[bi] >= max_gap:
                 found = [d_ for d_ in engine(band) if d_.conf >= MIN_CONF and d_.text.strip()]
                 reads += 1
@@ -473,7 +470,7 @@ def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engin
 
 def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, language: str = "en",
                 progress: Progress = None, engine: Optional[OCRFn] = None, engine_name: str = "",
-                caption_pass_on: bool = True) -> OCRResult:
+                caption_pass_on: bool = True, transcript=None) -> OCRResult:
     sample_fps = 2.0 if mode == "fast" else 5.0
     fps = probe.fps
     notes: list[str] = []
@@ -504,6 +501,13 @@ def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, la
 
     events = _events_from_tracks(tracks, step, small, probe, fps)
     events = _drop_fragments(events)
+    from . import captions as cap
+
+    scene: list[TextEvent] = []
+    if transcript is not None:  # scene text (signs, screens) must not widen the caption bands
+        for k, e in enumerate(events):
+            e.id = f"s{k:04d}"
+        events, scene, _anchors = cap.sort_events(events, cap._words(transcript))
     if caption_pass_on and any(e.kind == "caption" for e in events):
         report(progress, 0.85, "caption pass: reading every caption change")
         events, st = caption_pass(Path(video), probe, events, engine, progress)
@@ -512,10 +516,17 @@ def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, la
             notes.append(f"Caption pass: {st['bands']} caption band(s) re-read {st['reads']} times over {st['frames']} "
                          f"frames (every change; {st['zoomed']} zoomed re-reads where faint text was missed); "
                          f"{st['dense']} caption events replace {st['replaced']} sampled ones.")
+    if transcript is not None and events:
+        for k, e in enumerate(events):
+            e.id = f"r{k:04d}"
+        report(progress, 0.96, "sorting captions from scene text")
+        events, sc2, note = cap.refine(events, transcript, Path(video), probe, engine)
+        scene += sc2
+        notes.append(note)
     for k, e in enumerate(sorted(events, key=lambda e: (e.start, e.bbox.y))):
         e.id = f"ocr{k:03d}"
     events.sort(key=lambda e: (e.start, e.bbox.y))
     notes.append(f"Sampled at {sample_fps:g} fps; edges refined to the frame by pixel change inside each box. "
                  "Font size is the measured line height, not a font point size.")
     report(progress, 1.0, f"{len(events)} text events")
-    return OCRResult(engine=engine_name, sample_fps=sample_fps, events=events, notes=notes)
+    return OCRResult(engine=engine_name, sample_fps=sample_fps, events=events, scene=scene, notes=notes)

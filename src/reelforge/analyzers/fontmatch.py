@@ -20,6 +20,7 @@ from __future__ import annotations
 import difflib
 import logging
 import math
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Optional, Sequence
@@ -32,6 +33,7 @@ log = logging.getLogger(__name__)
 
 HN = 24  # coarse comparison height (px)
 COARSE_TOP = 40
+EXTRA_SPELL_FACES = 16
 FAMILY_EXPAND = 12  # shortlisted families whose every face is refined
 FINALISTS = 8
 SS = 4  # supersampling of exact renders
@@ -379,11 +381,24 @@ def _com(a: np.ndarray) -> tuple[float, float]:
 
 # ----------------------------------------------------------------------------- top level
 
+# faces that draw blocks, bars, scribbles or icons instead of letters: they "fit" any smudge
+NOT_LETTERS = re.compile(r"^(redacted|flow (block|circular|rounded)|libre barcode|adobe blank|wavefont|linefont|"
+                         r"yarndings|noto (color )?emoji|noto music|.*(icons?|symbols?|emoji|dingbats))|"
+                         r"^(webdings|wingdings|marlett|segoe mdl2|segoe fluent|holomdl2|mt extra|bookshelf symbol|microsoft himalaya|microsoft yi baiti|mongolian baiti|p?mingliu|n?simsun)", re.I)
+
+
 def _allowed(idx: fontindex.GlyphIndex, faces) -> Optional[np.ndarray]:
+    """Mask of the faces to try: `faces` (default: all) without those that do not draw letters."""
+    ok = _letters_mask(tuple(f.family for f in idx.faces))
     if faces is None:
-        return None
+        return ok
     paths = {f.path for f in faces}
-    return np.array([f.path in paths for f in idx.faces], bool)
+    return ok & np.array([f.path in paths for f in idx.faces])
+
+
+@lru_cache(maxsize=2)
+def _letters_mask(families: tuple[str, ...]) -> np.ndarray:
+    return np.array([not NOT_LETTERS.search(f) for f in families])
 
 
 def _block_score(fit: FontFit, lines: Sequence[tuple], i_long: int) -> float:
@@ -455,10 +470,10 @@ def match(lines: Sequence[tuple], faces=None, top: int = 6,
     cov_long = lines[i_long][1]
     fits: list[FontFit] = []
     extra_spells = spells_all[3:]
-    for fi in cand:
-        face = idx.faces[fi]
-        fit = None
-        for spell in [spell_of[fi]] + [sp for sp in extra_spells if idx.covers(fi, sp)]:
+
+    def fit_face(fi: int, spells: Sequence[str]) -> Optional[FontFit]:
+        face, fit = idx.faces[fi], None
+        for spell in spells:
             img, _o, _a = idx.compose(fi, spell)
             if img is None:
                 continue
@@ -468,10 +483,18 @@ def match(lines: Sequence[tuple], faces=None, top: int = 6,
             f1 = fine_fit(face, spell, cov_long, size0, trk0, wgt=w_long)
             if fit is None or f1.score > fit.score:
                 fit = f1
-        if fit is None:
-            continue
-        if len(lines) > 1:
+        if fit is not None and len(lines) > 1:
             fit.score = _block_score(fit, lines, i_long)
+        return fit
+
+    first = [(f, fi) for fi in cand if (f := fit_face(fi, [spell_of[fi]])) is not None]
+    first.sort(key=lambda q: -q[0].score)
+    # the other spellings only on the faces that draw the first one best
+    for n, (fit, fi) in enumerate(first):
+        if n < EXTRA_SPELL_FACES and extra_spells:
+            alt = fit_face(fi, [sp for sp in extra_spells if idx.covers(fi, sp)])
+            if alt is not None and alt.score > fit.score:
+                fit = alt
         fits.append(fit)
     # 3. finalists: precise grid fit (size, spacing, sub-pixel phase, blur) on the longest line
     fits.sort(key=lambda f: -f.score)

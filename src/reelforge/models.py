@@ -163,6 +163,7 @@ class OCRResult(Base):
     engine: str
     sample_fps: float
     events: list[TextEvent]
+    scene: list[TextEvent] = Field(default_factory=list)  # text in the footage itself (signs, screens): not rebuilt
     notes: list[str] = Field(default_factory=list)
 
 

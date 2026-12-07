@@ -316,7 +316,7 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
             _save(layout, "transcript", transcript)
 
     lang = transcript.language if transcript and transcript.language_probability > 0.5 else "en"
-    ocr = ctx.run("ocr", lambda: ocr_mod.detect_text(source, pr, dev, mode, language=lang,
+    ocr = ctx.run("ocr", lambda: ocr_mod.detect_text(source, pr, dev, mode, language=lang, transcript=transcript,
                                                       progress=ctx.progress_for("ocr")), summarize=_sum_ocr)
     _save(layout, "ocr", ocr)
 

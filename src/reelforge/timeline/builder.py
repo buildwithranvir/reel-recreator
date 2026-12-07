@@ -41,7 +41,8 @@ class Analysis:
 
 
 CAPTION_MIN_CONF = 0.5  # weaker OCR events stay in text_events.json and the review screen, not in captions.srt
-TEXT_LAYER_MIN_FONT = 0.45  # glyph-shape match (IoU) below this: the font is a guess; keep the text as a marker
+TEXT_LAYER_SHORT_FONT = 0.6  # two or three letters fit many faces: a weak match is usually a misread scrap
+TEXT_LAYER_MIN_FONT = 0.5  # glyph-shape match (IoU) below this: the font is a guess; keep the text as a marker
 TEXT_LAYER_MIN_CONF = 0.35
 TEXT_LAYER_MIN_PX = 18.0  # smaller text (signs, timestamps, tiny print in the scene) is rebuilt only on a strong match
 TEXT_LAYER_SMALL_FONT = 0.8
@@ -49,6 +50,9 @@ TEXT_LAYER_SMALL_FONT = 0.8
 
 def text_layer_ok(tl: TextLayer) -> bool:
     if tl.size < TEXT_LAYER_MIN_PX and tl.font.score < TEXT_LAYER_SMALL_FONT:
+        return False
+    letters = sum(c.isalnum() for c in tl.text)
+    if letters <= 3 and tl.font.score < TEXT_LAYER_SHORT_FONT:
         return False
     return tl.font.score >= TEXT_LAYER_MIN_FONT and tl.confidence >= TEXT_LAYER_MIN_CONF
 
