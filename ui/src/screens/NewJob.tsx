@@ -159,7 +159,7 @@ export default function NewJob({ health }: { health: Health | null }) {
           title="Remove the original text"
           desc={
             gpu
-              ? "Paints the burned-in text and stickers out of the footage (ProPainter, GPU, non-commercial licence) so the rebuilt layers can be moved and edited. Takes a few minutes per reel. Auto = in full mode, when layers were rebuilt."
+              ? "Paints the burned-in text and stickers out of the footage (ProPainter, GPU, non-commercial licence) so the rebuilt layers can be moved and edited. Takes a few minutes per reel. Auto = whenever text layers were rebuilt."
               : "Needs a CUDA GPU (none detected): the rebuilt layers sit on top of the original text."
           }
         >

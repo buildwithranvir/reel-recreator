@@ -324,9 +324,22 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
     if opts.text_layers and ocr and ocr.events:
         from .analyzers import textstyle as ts_mod
 
-        textstyle = ctx.run("textstyle", lambda: ts_mod.analyze_text_styles(source, pr, ocr, ctx.progress_for("textstyle")),
+        textstyle = ctx.run("textstyle", lambda: ts_mod.analyze_text_styles(source, pr, ocr, ctx.progress_for("textstyle"),
+                                                                            transcript=transcript),
                             summarize=_sum_textstyle)
         _save(layout, "textstyle", textstyle)
+        if textstyle and textstyle.layers:  # the editor needs the matched fonts installed to draw them
+            try:
+                from . import fontlib
+
+                faces = {(l.font.family, l.font.style): fontlib.FontFace(
+                    l.font.family, l.font.style, l.font.path, l.font.source, l.font.legacy_family,
+                    l.font.legacy_style) for l in textstyle.layers if l.font.path}
+                new = fontlib.ensure_installed(list(faces.values()))
+                if new:
+                    log.info("installed %d matched font(s) for this user: %s", len(new), ", ".join(new))
+            except Exception as exc:  # a font that will not install leaves the editor's fallback font
+                log.warning("could not install matched fonts: %s", exc)
     else:
         ctx.skip("textstyle", "no on-screen text" if opts.text_layers else "text layers off")
 
@@ -360,11 +373,11 @@ def run_pipeline(opts: RunOptions, on_event: Optional[EventFn] = None,
     if want_inpaint is None:  # auto
         from . import inpaint as inpaint_mod
 
-        # it is the slowest stage by far (minutes per reel): automatic in full mode only
-        want_inpaint = rebuilt and opts.mode == "full" and dev.has_gpu and inpaint_mod.propainter_cached()
+        # the rebuilt text layers replace the burned-in text, so it is painted out whenever layers were rebuilt
+        # (the slowest stage: minutes per reel; `--no-inpaint` / "Off" skips it)
+        want_inpaint = rebuilt and dev.has_gpu and inpaint_mod.propainter_cached()
         if not want_inpaint:
             why = ("nothing rebuilt as layers" if not rebuilt else
-                   "fast mode (turn it on to remove the original text)" if opts.mode != "full" else
                    "no CUDA GPU" if not dev.has_gpu else
                    "ProPainter not downloaded (`reelforge models download --with-inpaint`)")
             ctx.skip("inpaint", f"auto: {why}; the original text stays in the footage under the layers")

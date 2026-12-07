@@ -10,6 +10,11 @@ Pipeline:
      the other is text; its median RGB is the dominant text colour.
   5. Font size ≈ box height / number of lines (in source pixels).
   6. Persistent text (handles, watermarks): on screen for ≥ 60% of the reel, or ≥ 35% and small and near an edge.
+  7. Caption pass: word-by-word captions change faster than the sampling (a word can last 0.2 s). The band(s)
+     where captions appear are read again at full resolution on every frame where the caption-coloured pixels
+     there change (and at least every few frames), and tracked frame by frame. Where nothing is read, the part of
+     the band where captions sit is read again at 2x (faint text, e.g. white on a bright sky). These events
+     replace the sampled caption events in those bands, with frame-exact timing.
 """
 
 from __future__ import annotations
@@ -316,8 +321,159 @@ def _drop_fragments(events: list[TextEvent]) -> list[TextEvent]:
     return keep
 
 
+def _events_from_tracks(tracks: list[_Track], step: float, small: np.ndarray, probe: ProbeResult, fps: float,
+                        prefix: str = "ocr") -> list[TextEvent]:
+    """One text event per track: voted text, frame-refined start/end, colour, size, kind."""
+    n_frames = len(small)
+    events: list[TextEvent] = []
+    for k, t in enumerate(sorted(tracks, key=lambda t: t.first)):
+        if len(t.dets) < 1:
+            continue
+        _best_si, best = max(t.dets, key=lambda sd: sd[1].conf)
+        votes: dict[str, float] = {}
+        for _si, d in t.dets:  # vote on the space-insensitive reading, weighted by confidence
+            votes[_key(d.text)] = votes.get(_key(d.text), 0.0) + d.conf
+        win = max(votes, key=votes.__getitem__)
+        spellings = [d.text for _si, d in t.dets if _key(d.text) == win]
+        text = max(set(spellings), key=lambda s: (len(s.split()), spellings.count(s)))  # keep word spaces
+        box = best.box
+        f_first = int(round(t.first * step))
+        f_last = int(round(t.last * step))
+        start_f = _refine_edge(small, box, f_first - int(np.ceil(step)), f_first)
+        end_f = _refine_edge(small, box, f_last, min(n_frames - 1, f_last + int(np.ceil(step))))
+        start, end = start_f / fps, max(start_f + 1, end_f) / fps
+        colors = [d.color for _si, d in t.dets if d.color]
+        color = max(set(colors), key=colors.count) if colors else (best.color or "#FFFFFF")
+        lines = best.lines
+        font_px = box.h * probe.height / max(lines, 1)
+        kind = _classify(start, end, box, probe.duration)
+        conf = float(np.mean([d.conf for _si, d in t.dets])) * min(1.0, 0.6 + 0.2 * len(t.dets))
+        events.append(TextEvent(id=f"{prefix}{k:03d}", text=text, start=round(start, 3), end=round(end, 3), bbox=box,
+                                color=color, font_px=round(font_px, 1), lines=lines, kind=kind,  # type: ignore
+                                confidence=round(min(conf, 1.0), 3), samples=len(t.dets)))
+    return events
+
+
+def _merge_runs(events: list[TextEvent], fps: float) -> list[TextEvent]:
+    """Join back-to-back events at the same place whose texts are one word read differently while it animates
+    (a pop / scale makes the OCR read "ome" between two "become")."""
+    evs = sorted(events, key=lambda e: e.start)
+    out: list[TextEvent] = []
+    for e in evs:
+        host = None
+        for o in reversed(out[-4:]):
+            if e.start - o.end > 1.5 / fps or e.bbox.iou(o.bbox) < 0.2 and _inside(e.bbox, o.bbox) < 0.6:
+                continue
+            a, b = _key(o.text), _key(e.text)
+            if a == b or a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.75:
+                host = o
+                break
+        if host is None:
+            out.append(e)
+            continue
+        best = host if (host.confidence * host.samples >= e.confidence * e.samples
+                        and len(_key(host.text)) >= len(_key(e.text))) else e
+        out[out.index(host)] = best.model_copy(update={
+            "start": min(host.start, e.start), "end": max(host.end, e.end), "samples": host.samples + e.samples,
+            "confidence": max(host.confidence, e.confidence)})
+    return out
+
+
+ZOOM_MIN_CONF = 0.8  # a zoomed re-read of a band where nothing was found must be sure
+
+
+def _caption_bands(events: list[TextEvent]) -> list[tuple[float, float]]:
+    """Vertical bands (y0, y1 as fractions of the height) where captions appear, padded by a line height."""
+    bands: list[list[float]] = []
+    for e in sorted((e for e in events if e.kind == "caption"), key=lambda e: e.bbox.y):
+        lh = e.bbox.h / max(e.lines, 1)
+        y0, y1 = max(0.0, e.bbox.y - 1.2 * lh), min(1.0, e.bbox.y + e.bbox.h + 1.2 * lh)
+        if bands and y0 <= bands[-1][1]:
+            bands[-1][1] = max(bands[-1][1], y1)
+        else:
+            bands.append([y0, y1])
+    return [(a, b) for a, b in bands if b - a < 0.45]  # captions everywhere: no band to focus on
+
+
+def caption_pass(video: Path, probe: ProbeResult, events: list[TextEvent], engine: OCRFn,
+                 progress: Progress = None, max_gap: int = 6) -> tuple[list[TextEvent], dict]:
+    """Re-read the caption bands at every change (see module docstring, step 7)."""
+    import cv2
+
+    bands = _caption_bands(events)
+    if not bands:
+        return events, {"bands": 0, "reads": 0}
+    W, H, fps = probe.width, probe.height, probe.fps
+    colours = [np.array([int(e.color[i:i + 2], 16) for i in (1, 3, 5)], np.float32)
+               for e in events if e.kind == "caption" and e.color.startswith("#")]
+    pix = [(int(a * H), int(np.ceil(b * H))) for a, b in bands]
+    # where in each band the captions sit (x range, frame pixels): faint words are re-read there zoomed
+    xr = []
+    for a, b in bands:
+        xs = [(e.bbox.x, e.bbox.x + e.bbox.w) for e in events
+              if e.kind == "caption" and a - 0.01 <= e.bbox.y and e.bbox.y + e.bbox.h <= b + 0.01]
+        x0 = max(0.0, min(x for x, _ in xs) - 0.08) if xs else 0.0
+        x1 = min(1.0, max(x for _, x in xs) + 0.08) if xs else 1.0
+        xr.append((int(x0 * W), int(np.ceil(x1 * W))))
+    per_frame: list[list[Detection]] = []
+    last_sig: list[Optional[np.ndarray]] = [None] * len(bands)
+    last_dets: list[list[Detection]] = [[] for _ in bands]
+    last_read = [-10 ** 9] * len(bands)
+    reads = zoomed = 0
+    n_est = max(1, probe.frame_count)
+    for fi, img in enumerate(iter_frames(Path(video), W, H)):
+        dets_f: list[Detection] = []
+        for bi, (y0, y1) in enumerate(pix):
+            band = img[y0:y1]
+            small_b = cv2.resize(band, (max(8, band.shape[1] // 4), max(4, band.shape[0] // 4)),
+                                 interpolation=cv2.INTER_AREA).astype(np.float32)
+            if colours:  # caption-coloured pixels: their layout changes when the words change
+                d = np.min([np.linalg.norm(small_b - c[None, None, :], axis=2) for c in colours], axis=0)
+                sig = d < 60
+            else:
+                sig = cv2.Canny(small_b.astype(np.uint8), 80, 160) > 0
+            prev = last_sig[bi]
+            changed = prev is None or np.logical_xor(sig, prev).mean() > 0.004
+            if changed or fi - last_read[bi] >= max_gap:
+                found = [d_ for d_ in engine(band) if d_.conf >= MIN_CONF and d_.text.strip()]
+                reads += 1
+                bh = (y1 - y0) / H
+                for d_ in found:  # band coordinates -> frame fractions
+                    d_.box = BBox(x=d_.box.x, y=y0 / H + d_.box.y * bh, w=d_.box.w, h=d_.box.h * bh)
+                if not found:  # faint text (white on a bright sky) is missed at this scale: zoom in on the captions
+                    cx0, cx1 = xr[bi]
+                    sub = band[:, cx0:cx1]
+                    if sub.size:
+                        z = cv2.resize(sub, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+                        found = [d_ for d_ in engine(z) if d_.conf >= ZOOM_MIN_CONF and d_.text.strip()]
+                        zoomed += 1
+                        cw = (cx1 - cx0) / W
+                        for d_ in found:
+                            d_.box = BBox(x=cx0 / W + d_.box.x * cw, y=y0 / H + d_.box.y * bh, w=d_.box.w * cw,
+                                          h=d_.box.h * bh)
+                merged = _merge_lines(_merge_words(found))
+                for d_ in merged:
+                    d_.color = dominant_text_color(img, d_.box)
+                last_dets[bi], last_sig[bi], last_read[bi] = merged, sig, fi
+            dets_f.extend(last_dets[bi])
+        per_frame.append(dets_f)
+        if fi % 10 == 0:
+            report(progress, 0.85 + 0.1 * min(1.0, fi / n_est), f"caption pass: frame {fi}/{n_est}")
+    tracks = track_detections(per_frame)
+    sw, sh = scaled_size(W, H, 240)
+    small = load_frames(Path(video), sw, sh, gray=True)
+    dense = _events_from_tracks(tracks, 1.0, small, probe, fps, prefix="cap")
+    in_band = lambda e: any(a - 0.01 <= e.bbox.y and e.bbox.y + e.bbox.h <= b + 0.01 for a, b in bands)  # noqa: E731
+    dense = _merge_runs([e for e in dense if e.kind == "caption" and in_band(e)], fps)
+    keep = [e for e in events if not (e.kind == "caption" and in_band(e))]
+    out = keep + dense
+    return out, {"bands": len(bands), "reads": reads, "zoomed": zoomed, "frames": len(per_frame), "dense": len(dense),
+                 "replaced": len(events) - len(keep)}
+
+
 def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, language: str = "en",
-                progress: Progress = None, engine: Optional[OCRFn] = None, engine_name: str = "") -> OCRResult:
+                progress: Progress = None, engine: Optional[OCRFn] = None, engine_name: str = "",
+                caption_pass_on: bool = True) -> OCRResult:
     sample_fps = 2.0 if mode == "fast" else 5.0
     fps = probe.fps
     notes: list[str] = []
@@ -346,35 +502,20 @@ def detect_text(video: Path, probe: ProbeResult, dev: DeviceInfo, mode: Mode, la
     n_frames = len(small)
     step = fps / sample_fps  # source frames per sample
 
-    events: list[TextEvent] = []
-    for k, t in enumerate(sorted(tracks, key=lambda t: t.first)):
-        if len(t.dets) < 1:
-            continue
-        _best_si, best = max(t.dets, key=lambda sd: sd[1].conf)
-        votes: dict[str, float] = {}
-        for _si, d in t.dets:  # vote on the space-insensitive reading, weighted by confidence
-            votes[_key(d.text)] = votes.get(_key(d.text), 0.0) + d.conf
-        win = max(votes, key=votes.__getitem__)
-        spellings = [d.text for _si, d in t.dets if _key(d.text) == win]
-        text = max(set(spellings), key=lambda s: (len(s.split()), spellings.count(s)))  # keep word spaces
-        box = best.box
-        f_first = int(round(t.first * step))
-        f_last = int(round(t.last * step))
-        start_f = _refine_edge(small, box, f_first - int(np.ceil(step)), f_first)
-        end_f = _refine_edge(small, box, f_last, min(n_frames - 1, f_last + int(np.ceil(step))))
-        start, end = start_f / fps, max(start_f + 1, end_f) / fps
-        colors = [d.color for _si, d in t.dets if d.color]
-        color = max(set(colors), key=colors.count) if colors else (best.color or "#FFFFFF")
-        lines = best.lines
-        font_px = box.h * probe.height / max(lines, 1)
-        kind = _classify(start, end, box, probe.duration)
-        conf = float(np.mean([d.conf for _si, d in t.dets])) * min(1.0, 0.6 + 0.2 * len(t.dets))
-        events.append(TextEvent(id=f"ocr{k:03d}", text=text, start=round(start, 3), end=round(end, 3), bbox=box,
-                                color=color, font_px=round(font_px, 1), lines=lines, kind=kind,  # type: ignore
-                                confidence=round(min(conf, 1.0), 3), samples=len(t.dets)))
+    events = _events_from_tracks(tracks, step, small, probe, fps)
     events = _drop_fragments(events)
+    if caption_pass_on and any(e.kind == "caption" for e in events):
+        report(progress, 0.85, "caption pass: reading every caption change")
+        events, st = caption_pass(Path(video), probe, events, engine, progress)
+        events = _drop_fragments(events)
+        if st.get("bands"):
+            notes.append(f"Caption pass: {st['bands']} caption band(s) re-read {st['reads']} times over {st['frames']} "
+                         f"frames (every change; {st['zoomed']} zoomed re-reads where faint text was missed); "
+                         f"{st['dense']} caption events replace {st['replaced']} sampled ones.")
+    for k, e in enumerate(sorted(events, key=lambda e: (e.start, e.bbox.y))):
+        e.id = f"ocr{k:03d}"
     events.sort(key=lambda e: (e.start, e.bbox.y))
     notes.append(f"Sampled at {sample_fps:g} fps; edges refined to the frame by pixel change inside each box. "
-                 "Font size is the measured line height, not a font point size; font face is not identified.")
+                 "Font size is the measured line height, not a font point size.")
     report(progress, 1.0, f"{len(events)} text events")
     return OCRResult(engine=engine_name, sample_fps=sample_fps, events=events, notes=notes)

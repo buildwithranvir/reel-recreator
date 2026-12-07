@@ -167,11 +167,15 @@ def run_checks() -> list[Check]:
     try:
         from . import fontlib
 
-        n_inst, n_faces = fontlib.installed_library_count(), len(fontlib.candidates())
-        checks.append(Check("Font library", "pass" if n_inst else "warn",
-                            f"{n_inst} library fonts installed, {n_faces} faces for text matching",
-                            "" if n_inst else "Editable text layers need the free reel fonts: "
-                                              "`uv run reelforge fonts install` (this user only, no admin)."))
+        faces = fontlib.candidates()
+        n_inst, n_faces = fontlib.installed_library_count(), len(faces)
+        n_google = sum(f.source == "google" for f in faces)
+        ok = n_inst and n_google
+        checks.append(Check("Font library", "pass" if ok else "warn",
+                            f"{n_inst} library fonts installed, {n_faces} faces for text matching "
+                            f"({n_google} Google Fonts)",
+                            "" if ok else "Font identification needs the reel fonts and the Google Fonts library: "
+                                          "`uv run reelforge fonts install` (this user only, no admin)."))
     except Exception as exc:  # noqa: BLE001 - a doctor check must not crash the report
         checks.append(Check("Font library", "warn", f"could not inspect: {exc}"))
 

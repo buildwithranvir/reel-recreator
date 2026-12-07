@@ -141,7 +141,7 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
 
 def _layers_summary(tl: Timeline) -> dict[str, Any]:
     return {
-        "text": [{"id": t.event_id, "text": t.text, "start": t.start, "end": t.end,
+        "text": [{"id": t.event_id if t.part is None else f"{t.event_id}.{t.part + 1}", "text": t.text, "start": t.start, "end": t.end,
                   "font": f"{t.font.family} {t.font.style}", "font_match": t.font.score, "source": t.font.source,
                   "alternatives": [f"{g.family} {g.style}" for g in t.alternatives[:3]], "size": t.size,
                   "align": t.align, "fill": t.fill, "stroke": t.stroke, "stroke_width": t.stroke_width,

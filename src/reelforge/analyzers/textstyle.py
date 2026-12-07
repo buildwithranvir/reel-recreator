@@ -28,14 +28,15 @@ import math
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 import numpy as np
 
-from .. import fontlib
+from .. import fontindex, fontlib
 from ..frames import grab_frames, iter_frames
 from ..models import FontGuess, OCRResult, ProbeResult, TextEvent, TextKey, TextLayer, TextStyleResult
 from . import Progress, report
+from . import fontmatch
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +51,9 @@ TOL_OPACITY = 8.0  # percent
 
 
 # ----------------------------------------------------------------------------- small helpers
+
+HINT_BONUS = 0.2  # fill colour: weight of the OCR's own colour estimate
+
 
 def hex_to_rgb(h: str) -> np.ndarray:
     h = h.lstrip("#")
@@ -162,36 +166,46 @@ def _hole_ratio(mask: np.ndarray) -> float:
     return float(holes.sum() / max(1, mask.sum()))
 
 
-def fill_and_stroke(crop: np.ndarray, text: str, line_h: float,
-                    hint: Optional[np.ndarray] = None) -> tuple[np.ndarray, Optional[np.ndarray]]:
+def _popular_faces() -> np.ndarray:
+    """Index faces used to pick the fill colour quickly: the most used families plus common system fonts."""
+    idx = fontindex.ensure_index()
+    return np.array([f.rank <= 150 or f.source in ("library", "custom") or f.family in fontlib.SYSTEM_FAMILIES
+                     for f in idx.faces], bool)
+
+
+def fill_and_stroke(crop: np.ndarray, text: str, line_h: float, hint: Optional[np.ndarray] = None,
+                    with_score: bool = False):
     """Pick the text's fill colour (and outline colour) from the colours present around the OCR box.
 
-    Candidates are k-means colour centres. A fill colour enclosed by an outline is recognised because the
-    ring just outside its glyphs is almost entirely one other candidate colour. Otherwise the candidate whose
-    glyph-sized components best match the number of characters wins."""
+    Candidates are k-means colour centres (+ the OCR's colour). Each candidate's glyph-sized components must look
+    like letters (about one component per character, not a flat area, not enclosing everything). Among those, the
+    fill is the colour whose shape a real font explains best (coarse font fit over the most used faces): a dark
+    T-shirt or a bright sky behind the text forms blobs, not letters. An outline is a ring of one other colour
+    hugging the glyphs, whose colour does not simply continue further out (that would be background).
+
+    Returns (fill, outline or None), plus the winning shape score when `with_score`."""
     import cv2
 
     px = crop.reshape(-1, 3).astype(np.float32)
     if len(px) > 40000:
         px = px[np.random.default_rng(0).choice(len(px), 40000, replace=False)]
     k = 8
-    _c, _l, centers = cv2.kmeans(px, k, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5), 3,
-                                 cv2.KMEANS_PP_CENTERS)
+    # deterministic start (luminance octiles): k-means++ seeding differs between runs, and a slightly different
+    # fill colour changes the glyph mask and so the font that fits best
+    lum = px @ np.array([0.299, 0.587, 0.114], np.float32)
+    labels0 = np.minimum(k - 1, (np.argsort(np.argsort(lum, kind="stable"), kind="stable") * k) // len(px))
+    _c, _l, centers = cv2.kmeans(px, k, labels0.astype(np.int32).reshape(-1, 1),
+                                 (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5), 1,
+                                 cv2.KMEANS_USE_INITIAL_LABELS)
     cands = [c for c in centers]
     if hint is not None:
         cands.append(hint.astype(np.float32))
     nchar = max(1, sum(ch.isalnum() for ch in text))
     nl = text.count(chr(10)) + 1
-    masks = [_glyph_sized(_main_cluster(glyph_mask(crop, c, line_h, 55), line_h, nl), line_h) for c in cands]
-    best = None  # (frac, i, ring colour)
-    for i, mi in enumerate(masks):
-        if mi.sum() < 15:
-            continue
-        n_i = cv2.connectedComponents(mi.astype(np.uint8))[0] - 1
-        if not 0.4 * nchar <= n_i <= 2.5 * nchar:
-            continue
-        if _hole_ratio(mi) > 0.9:  # an outline encloses the letters; letters only enclose small counters
-            continue
+    raws = [glyph_mask(crop, c, line_h, 55) for c in cands]
+    masks = [_glyph_sized(_main_cluster(r, line_h, nl), line_h) for r in raws]
+
+    def ring_colour(mi: np.ndarray, ci: np.ndarray) -> Optional[np.ndarray]:
         m8 = mi.astype(np.uint8)
         for a, b in ((1, 2), (2, 3)):  # skip the antialiased edge: look 1-2 or 2-3 px outside the glyphs
             outer = (cv2.dilate(m8, np.ones((2 * b + 1,) * 2, np.uint8)).astype(bool)
@@ -200,23 +214,90 @@ def fill_and_stroke(crop: np.ndarray, text: str, line_h: float,
             if len(ring) < 15:
                 continue
             rc = np.median(ring, axis=0)
-            if np.linalg.norm(rc - cands[i]) < 60:
+            if np.linalg.norm(rc - ci) < 60:
                 continue
-            frac = float(np.mean(np.linalg.norm(ring - rc, axis=1) < 60))
-            score = frac * math.exp(-abs(math.log(n_i / nchar)))  # one component per character, ringed
-            if frac >= 0.7 and (best is None or score > best[0]):
-                best = (score, i, rc)
-    if best:  # the glyphs of this colour are ringed by one other colour: fill + outline
-        _f, i, rc = best
-        return np.median(crop[masks[i]].astype(np.float32), axis=0), rc
-    scores = []
-    for c, m in zip(cands, masks):
-        n_c = cv2.connectedComponents(m.astype(np.uint8))[0] - 1
-        cover = m.mean()
-        sc = -abs(n_c - nchar) / nchar - (2.0 if cover < 0.02 or cover > 0.6 else 0.0)
-        scores.append(sc)
-    i = int(np.argmax(scores))
-    return np.median(crop[masks[i]].astype(np.float32), axis=0) if masks[i].sum() else cands[i], None
+            if float(np.mean(np.linalg.norm(ring - rc, axis=1) < 60)) < 0.7:
+                continue
+            # an outline surrounds the letters on every side; a drop shadow (soft or hard) lies on one side only:
+            # the ring above / left of the letters must match as well as the ring below / right
+            sides = []
+            for dy, dx in ((b, 0), (-b, 0), (0, b), (0, -b)):  # ring pixels with a glyph that far below/above/...
+                side = outer & np.roll(np.roll(mi, -dy, axis=0), -dx, axis=1)
+                if side.sum() >= 8:
+                    sides.append(float(np.mean(np.linalg.norm(crop[side].astype(np.float32) - rc, axis=1) < 60)))
+            if sides and min(sides) < 0.6:
+                continue
+            # further out, the colour must change somewhere (else the "outline" is just the background)
+            g = max(3, int(0.25 * line_h))
+            beyond = (cv2.dilate(m8, np.ones((2 * (b + g) + 1,) * 2, np.uint8)).astype(bool)
+                      & ~cv2.dilate(m8, np.ones((2 * (b + 2) + 1,) * 2, np.uint8)).astype(bool))
+            far = crop[beyond].astype(np.float32)
+            if len(far) > 20 and np.mean(np.linalg.norm(far - rc, axis=1) < 50) > 0.75:
+                continue
+            return rc
+        return None
+
+    plaus = []
+    for i, mi in enumerate(masks):
+        if mi.sum() < 15:
+            continue
+        n_i = cv2.connectedComponents(mi.astype(np.uint8))[0] - 1
+        cover = mi.mean()
+        nwords = max(1, len(text.split()))  # tightly spaced letters touch: as few as one blob per word
+        if not nwords * 0.5 <= n_i <= 3.0 * nchar or not 0.005 < cover < 0.6:
+            continue
+        if _hole_ratio(mi) > 0.9:  # an outline encloses the letters; letters only enclose small counters
+            continue
+        edge = np.concatenate([mi[0], mi[-1], mi[:, 0], mi[:, -1]])
+        if edge.mean() > 0.3:  # it runs out of the box on all sides: the background between the letters
+            continue
+        plaus.append(i)
+    if not plaus:
+        scores = []
+        for c, m in zip(cands, masks):
+            n_c = cv2.connectedComponents(m.astype(np.uint8))[0] - 1
+            cover = m.mean()
+            scores.append(-abs(n_c - nchar) / nchar - (2.0 if cover < 0.02 or cover > 0.6 else 0.0))
+        i = int(np.argmax(scores))
+        f = np.median(crop[masks[i]].astype(np.float32), axis=0) if masks[i].sum() else cands[i]
+        return (f, None, -1.0) if with_score else (f, None)
+    idx = fontindex.ensure_index()
+    allowed = _popular_faces()
+    line_texts = [t for t in text.split(chr(10)) if t.strip()] or [text]
+
+    def shape_score(cov: np.ndarray, t: str) -> float:
+        c, _b = fontmatch.ink_crop(cov)
+        if c.size == 0:
+            return 0.0
+        return max((r[0][0] for sp in dict.fromkeys([t, t.upper()])
+                    if (r := fontmatch.coarse_rank(idx, [(sp, c)], allowed))), default=0.0)
+
+    best = None  # (score, i, ring colour)
+    for i in plaus:
+        mi = fontmatch.attach_marks(raws[i], masks[i], line_h)
+        rc = ring_colour(masks[i], cands[i])
+        fill = np.median(crop[masks[i]].astype(np.float32), axis=0)
+        cov = fontmatch.coverage(crop, mi, fill, line_h, backdrop=rc)
+        boxes = _lines(mi, len(line_texts), line_h) if len(line_texts) > 1 else []
+        if len(boxes) == len(line_texts):  # each line against its own text (lines may use different fonts)
+            per = [(shape_score(cov[max(0, b[1] - 2):b[3] + 2, max(0, b[0] - 2):b[2] + 2], t), b[2] - b[0])
+                   for t, b in zip(line_texts, boxes)]
+            sc = sum(a * w for a, w in per) / max(1, sum(w for _a, w in per))
+        else:
+            sc = shape_score(cov, " ".join(line_texts))
+        if hint is not None and np.linalg.norm(fill - hint) < 60:
+            # the OCR's colour (Otsu split, the class touching the box border is background) is a good
+            # polarity cue: the font fit must clearly beat it (overlapping script lines fit no font well)
+            sc += HINT_BONUS
+        log.debug("fill candidate %s (ring %s): coarse font fit %.3f", rgb_to_hex(fill),
+                  rgb_to_hex(rc) if rc is not None else None, sc)
+        if best is None or sc > best[0]:
+            best = (sc, i, rc, fill)
+    if best is None:
+        f = np.median(crop[masks[plaus[0]]].astype(np.float32), axis=0)
+        return (f, None, -1.0) if with_score else (f, None)
+    sc, _i, rc, fill = best
+    return (fill, rc, sc) if with_score else (fill, rc)
 
 
 def ink_box(mask: np.ndarray) -> Optional[tuple[float, float, float, float]]:
@@ -278,6 +359,7 @@ class _Track:
     # per frame: frame -> (x0, y0, x1, y1, angle, count) in frame pixels
     obs: dict[int, tuple[float, float, float, float, float, int]] = field(default_factory=dict)
     last_mask: Optional[np.ndarray] = None
+    other: set = field(default_factory=set)  # frames where a different text stood in this text's place
 
 
 def _measure(frame: np.ndarray, tr: _Track, prev: Optional[tuple] = None):
@@ -313,9 +395,10 @@ def _touches_edge(ob, W: int, H: int) -> tuple[bool, bool, bool, bool]:
     return ob[0] <= 1, ob[1] <= 1, ob[2] >= W - 1, ob[3] >= H - 1
 
 
-def _verify_shapes(tr: _Track, rest_f: int) -> None:
-    """Drop frames whose glyph mask does not look like the rest-state text (scaled): background of the same
-    colour merged with or replaced the text there. Frames clipped by the frame edge are kept."""
+def _verify_shapes(tr: _Track, rest_f: int, window: Optional[tuple[int, int]] = None) -> None:
+    """Drop frames whose glyph mask does not look like the reference text (scaled): background of the same
+    colour merged with or replaced the text there, or - outside the OCR's own time `window` - the next caption
+    word took its place (same colour, same spot). Frames clipped by the frame edge are kept."""
     import cv2
 
     ref = tr.masks.get(rest_f)
@@ -323,7 +406,10 @@ def _verify_shapes(tr: _Track, rest_f: int) -> None:
         return
     for f in list(tr.obs):
         m = tr.masks.get(f)
-        if m is None or m.size == 0 or any(_touches_edge(tr.obs[f], tr.W, tr.H)):
+        if m is None or m.size == 0:
+            continue
+        outside = window is not None and not window[0] <= f <= window[1]
+        if any(_touches_edge(tr.obs[f], tr.W, tr.H)):  # sliding in / out: only part of it is visible
             continue
         h, w = m.shape
         if h < 4 or w < 4:
@@ -333,8 +419,26 @@ def _verify_shapes(tr: _Track, rest_f: int) -> None:
         inter = np.logical_and(rr, m).sum()
         union = np.logical_or(rr, m).sum()
         ar = (w / h) / (ref.shape[1] / ref.shape[0])
-        if union == 0 or inter / union < 0.35 or not 0.75 < ar < 1.33:
+        lo_iou, lo_ar = (0.6, 0.85) if outside else (0.35, 0.75)
+        if union == 0 or inter / union < lo_iou or not lo_ar < ar < 1 / lo_ar:
             del tr.obs[f]
+            if outside:
+                tr.other.add(f)
+
+
+def _anchor_frame(tr: _Track, fps: float) -> Optional[int]:
+    """The observed frame inside the OCR's time window whose mask is most typical of that window (the word
+    the OCR read), used to cut the track where a different word appears."""
+    a, b = int(round(tr.ev.start * fps)), int(round(tr.ev.end * fps)) - 1
+    fs = [f for f in sorted(tr.obs) if a <= f <= b and f in tr.masks and tr.masks[f].size]
+    if not fs:
+        return None
+    # frames whose ink height agrees with the OCR's line height (same-colour background merged with the text
+    # makes it taller), then the most common ink width among them (the rest state of the word the OCR read)
+    exp_h = tr.ev.bbox.h * tr.H
+    ok = [f for f in fs if 0.7 * exp_h <= tr.masks[f].shape[0] <= 1.35 * exp_h] or fs
+    med = np.median([tr.masks[f].shape[1] for f in ok])
+    return min(ok, key=lambda f: (abs(tr.masks[f].shape[1] - med), abs(f - (a + b) / 2)))
 
 
 def _contiguous(tr: _Track, mid: int, max_gap: int = 3) -> None:
@@ -464,6 +568,21 @@ def _lines(mask: np.ndarray, n_lines: int, line_h: float) -> list[tuple[int, int
     if start is not None:
         bands.append((start, end + 1))
     bands = [b for b in bands if b[1] - b[0] >= 0.25 * line_h]
+    if n_lines > 1 and len(bands) < n_lines and rows.any():
+        # a swash or script letter reaches into the next line: split at the emptiest rows instead
+        prof = np.convolve(mask.sum(axis=1).astype(float), np.ones(3) / 3, "same")
+        ys = np.nonzero(rows)[0]
+        top, bot = int(ys[0]), int(ys[-1]) + 1
+        cuts: list[int] = []
+        sep = max(2, int(0.5 * line_h))
+        for y in np.argsort(prof[top:bot], kind="stable") + top:
+            if len(cuts) == n_lines - 1:
+                break
+            if y - top >= sep and bot - y >= sep and all(abs(y - c) >= sep for c in cuts):
+                cuts.append(int(y))
+        if len(cuts) == n_lines - 1:
+            edges = [top, *sorted(cuts), bot]
+            bands = [(edges[i], edges[i + 1]) for i in range(n_lines)]
     out = []
     for a, b in bands:
         cols = np.nonzero(mask[a:b].any(axis=0))[0]
@@ -651,78 +770,9 @@ def layout_line(path: str, text: str, size: float, tracking_px: float = 0.0):
     return a[by0:by1, bx0:bx1], rel, adv * k
 
 
-def _iou_fit(measured: np.ndarray, rendered: np.ndarray) -> float:
-    import cv2
-
-    h, w = measured.shape
-    if rendered is None or h < 3 or w < 3:
-        return 0.0
-    r = cv2.resize(rendered.astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_AREA) > 127
-    inter = np.logical_and(r, measured).sum()
-    union = np.logical_or(r, measured).sum()
-    return float(inter / union) if union else 0.0
-
-
-@dataclass
-class _FontFit:
-    face: fontlib.FontFace
-    score: float
-    size: float = 0.0
-    tracking_px: float = 0.0
-    text: str = ""
-
-
-def match_font(lines: list[tuple[str, np.ndarray]], faces: tuple[fontlib.FontFace, ...]) -> list[_FontFit]:
-    """lines: (text, measured glyph mask cropped to its ink box). Returns fits, best first."""
-    if not lines or not faces:
-        return []
-    weights = np.array([max(1, m.shape[1]) for _t, m in lines], float)
-    weights /= weights.sum()
-    variants = [None, "upper"] if any(c.islower() for t, _m in lines for c in t) else [None]
-    coarse: list[_FontFit] = []
-    for face in faces:
-        for var in variants:
-            score = 0.0
-            for (text, m), wgt in zip(lines, weights):
-                t = text.upper() if var == "upper" else text
-                r, rel, _adv = layout_line(face.path, t, 100.0)
-                if r is None:
-                    break
-                ar_r = r.shape[1] / r.shape[0]
-                ar_m = m.shape[1] / m.shape[0]
-                pen = math.exp(-1.5 * abs(math.log(ar_r / ar_m)))
-                score += wgt * _iou_fit(m, r) * (0.5 + 0.5 * pen)
-            else:
-                coarse.append(_FontFit(face, score, text=var or ""))
-    coarse.sort(key=lambda f: -f.score)
-    # refine the best with size + tracking fitted to the longest line
-    i_long = int(np.argmax([m.shape[1] for _t, m in lines]))
-    out: list[_FontFit] = []
-    for fit in coarse[:TOP_K]:
-        text, m = lines[i_long]
-        t = text.upper() if fit.text == "upper" else text
-        r100, rel100, _a = layout_line(fit.face.path, t, 100.0)
-        size = 100.0 * m.shape[0] / max(1.0, rel100[3] - rel100[1])
-        r0, rel0, _a = layout_line(fit.face.path, t, size)
-        trk = 0.0
-        if len(t) > 1:
-            trk = (m.shape[1] - (rel0[2] - rel0[0])) / (len(t) - 1)
-            if abs(trk) < 0.01 * size:
-                trk = 0.0
-        score = 0.0
-        for (tx, mm), wgt in zip(lines, weights):
-            tt = tx.upper() if fit.text == "upper" else tx
-            rr, _rel, _a = layout_line(fit.face.path, tt, size, trk)
-            score += wgt * _iou_fit(mm, rr)
-        score *= math.exp(-3.0 * abs(trk / size))
-        out.append(_FontFit(fit.face, score, size, trk, fit.text))
-    out.sort(key=lambda f: -f.score)
-    return out
-
-
 # ----------------------------------------------------------------------------- per event
 
-def _guess(fit: _FontFit) -> FontGuess:
+def _guess(fit: fontmatch.FontFit) -> FontGuess:
     f = fit.face
     return FontGuess(family=f.family, style=f.style, legacy_family=f.legacy_family, legacy_style=f.legacy_style,
                      path=f.path, source=f.source, score=round(fit.score, 3))
@@ -749,7 +799,48 @@ def _anchor_x(box, align: str) -> float:
     return box[0] if align == "left" else box[2] if align == "right" else (box[0] + box[2]) / 2
 
 
-def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W: int, H: int) -> Optional[TextLayer]:
+@dataclass
+class _Meas:
+    """A text's measurement on its rest frame(s), before the font is decided."""
+    crop: np.ndarray
+    mask: np.ndarray
+    fill: np.ndarray
+    texts: list[str]
+    lines: list  # (spellings, coverage, weights, ink box in crop) per line
+    i_long: int
+
+    @property
+    def width(self) -> int:
+        return int(self.lines[self.i_long][1].shape[1])
+
+    def match_lines(self):
+        return [(sp, c, w) for sp, c, w, _b in self.lines]
+
+    def context(self):
+        return self.crop, self.fill, self.lines[self.i_long][3][:2]
+
+    def line(self, k: int) -> "_Meas":
+        """Line k alone (its own layer when the lines of a block use different fonts)."""
+        x0, y0, x1, y1 = self.lines[k][3]
+        m = np.zeros_like(self.mask)
+        m[y0:y1, x0:x1] = self.mask[y0:y1, x0:x1]
+        return _Meas(self.crop, m, self.fill, [self.texts[k]], [self.lines[k]], 0)
+
+
+def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W: int, H: int,
+                more: Sequence[np.ndarray] = (), speech: Sequence[str] = ()) -> Optional[TextLayer]:
+    """Measure, identify the font on its own (no caption-track context) and build the layer."""
+    meas = measure_layer(tr, rest_f, frame, more, speech)
+    if meas is None:
+        return None
+    fits = fontmatch.match(meas.match_lines(), faces=faces, context=meas.context())
+    return finish_layer(tr, rest_f, meas, fits, fps, W, H) if fits else None
+
+
+def measure_layer(tr: _Track, rest_f: int, frame: np.ndarray, more: Sequence[np.ndarray] = (),
+                  speech: Sequence[str] = ()) -> Optional[_Meas]:
+    """`more`: other frames of the rest state (their coverage is averaged with this one's: the background
+    changes, the text does not). `speech`: transcript words around the text's time (spelling candidates)."""
     import cv2
 
     ev = tr.ev
@@ -760,6 +851,15 @@ def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W
     g = 0.15 * tr.line_h + 2
     win[max(0, int(ob[1] - g - r.y0)):max(0, int(ob[3] + g - r.y0)),
         max(0, int(ob[0] - g - r.x0)):max(0, int(ob[2] + g - r.x0))] = True
+    b = ev.bbox
+    if ev.kind == "caption":
+        # the OCR read this text's box at rest (for moving text: the union of its boxes): same-coloured
+        # background next to the letters (sky, paper, a lit keyboard) is outside it
+        p_ = 0.3 * tr.line_h
+        ocr_win = np.zeros_like(win)
+        ocr_win[max(0, int(b.y * tr.H - p_ - r.y0)):max(0, int((b.y + b.h) * tr.H + p_ - r.y0)),
+                max(0, int(b.x * tr.W - p_ - r.x0)):max(0, int((b.x + b.w) * tr.W + p_ - r.x0))] = True
+        win &= ocr_win
 
     def glyphs(fill_c, tol=COLOR_TOL):
         return _main_cluster(_glyph_sized(glyph_mask(crop, fill_c, tr.line_h, tol, stroke=tr.stroke) & win,
@@ -771,7 +871,8 @@ def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W
     core = cv2.erode(m0.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
     fill = np.median(crop[core if core.sum() > 20 else m0].astype(np.float32), axis=0)
     tol = float(np.clip(np.percentile(color_dist(crop[core if core.sum() > 20 else m0], fill), 98) + 25, 40, 90))
-    mask = glyphs(fill, tol)
+    mask = fontmatch.attach_marks(glyph_mask(crop, fill, tr.line_h, tol, stroke=tr.stroke) & win,
+                                  glyphs(fill, tol), tr.line_h)
     texts = [t for t in ev.text.split("\n") if t.strip()] or [ev.text]
     lboxes = _lines(mask, len(texts), tr.line_h)
     if not lboxes:
@@ -780,13 +881,56 @@ def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W
         texts = [" ".join(texts)]
         ys, xs = np.nonzero(mask)
         lboxes = [(int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)]
-    line_masks = [(t, mask[b[1]:b[3], b[0]:b[2]]) for t, b in zip(texts, lboxes)]
-    fits = match_font(line_masks, faces)
-    if not fits:
-        return None
+    # soft coverage, averaged over the rest frames (same text, changing background)
+    cov, wgt = fontmatch.coverage(crop, mask, fill, tr.line_h, backdrop=tr.stroke, with_weight=True)
+    n_avg = 1
+    for fr2 in more:
+        c2 = fr2[r.y0:r.y1, r.x0:r.x1]
+        if c2.shape != crop.shape:
+            continue
+        m2 = fontmatch.attach_marks(glyph_mask(c2, fill, tr.line_h, tol, stroke=tr.stroke) & win,
+                                    _main_cluster(_glyph_sized(glyph_mask(c2, fill, tr.line_h, tol, stroke=tr.stroke)
+                                                               & win, tr.line_h), tr.line_h, tr.ev.lines), tr.line_h)
+        inter, union = np.logical_and(m2, mask).sum(), np.logical_or(m2, mask).sum()
+        if union == 0 or inter / union < 0.8:  # moved or occluded in that frame
+            continue
+        cv2_, w2 = fontmatch.coverage(c2, m2, fill, tr.line_h, backdrop=tr.stroke, with_weight=True)
+        cov, wgt, n_avg = cov + cv2_, wgt + w2, n_avg + 1
+    cov, wgt = cov / n_avg, wgt / n_avg
+    lines = []  # (spellings, coverage, weights, ink box in crop)
+    for t, b in zip(texts, lboxes):
+        g2 = 2
+        y0b, y1b = max(0, b[1] - g2), min(cov.shape[0], b[3] + g2)
+        x0b, x1b = max(0, b[0] - g2), min(cov.shape[1], b[2] + g2)
+        c_l, (ix0, iy0, ix1, iy1) = fontmatch.ink_crop(cov[y0b:y1b, x0b:x1b])
+        if c_l.size == 0:
+            return None
+        box = (x0b + ix0, y0b + iy0, x0b + ix1, y0b + iy1)
+        lines.append((fontmatch.spelling_candidates(t, speech), c_l, wgt[box[1]:box[3], box[0]:box[2]], box))
+    i_long = int(np.argmax([ln[1].shape[1] for ln in lines]))
+    return _Meas(crop, mask, fill, texts, lines, i_long)
+
+
+def finish_layer(tr: _Track, rest_f: int, meas: _Meas, fits: list, fps: float, W: int, H: int,
+                 note: str = "", part: Optional[int] = None) -> Optional[TextLayer]:
+    """Position, style and animation of a measured text, drawn in fits[0]. `part`: meas is that line of the
+    tracked block alone (its per-frame boxes follow the block's motion)."""
+    import cv2
+
+    ev, r = tr.ev, tr.region
+    crop, mask, fill, lines, i_long = meas.crop, meas.mask, meas.fill, meas.lines, meas.i_long
+    texts = list(meas.texts)
     best = fits[0]
-    if best.text == "upper":
-        texts = [t.upper() for t in texts]
+    chosen = []
+    for j, (sp, c, w, _b) in enumerate(lines):  # every line's spelling, at the chosen face / size
+        if j == i_long or len(sp) == 1:
+            chosen.append(best.text if j == i_long else sp[0])
+            continue
+        f = max((fontmatch.fine_fit(best.face, s2, c, best.size, best.tracking_px, wgt=w) for s2 in dict.fromkeys(sp)),
+                key=lambda x: x.score)
+        chosen.append(f.text)
+    texts = chosen
+    lboxes = [ln[3] for ln in lines]
     align = _alignment([(b[0] + r.x0, b[1] + r.y0, b[2] + r.x0, b[3] + r.y0) for b in lboxes], W)
 
     # position: alignment point on the first baseline (sequence pixels)
@@ -895,26 +1039,37 @@ def build_layer(tr: _Track, rest_f: int, frame: np.ndarray, faces, fps: float, W
                     k0 = keys[a].model_copy(update={"t": round(float(t0), 4), "opacity": 0.0})
                     keys = [k0, *keys] if at_start else [*keys, k0]
     widths = np.array([tr.obs[f][2] - tr.obs[f][0] for f in fs])
-    notes = []
+    notes = [note] if note else []
     widths = widths[~clipped] if (~clipped).any() else widths
     if np.ptp(hh) < 0.03 * h_rest and widths.min() < 0.8 * widths.max():
         animation = "reveal" if animation == "static" else animation + "+reveal"
         notes.append("Text is revealed progressively (typewriter / word-by-word); the layer shows the full text.")
 
-    frames = [[int(f), *(round(v, 5) for v in (tr.obs[f][0] / W, tr.obs[f][1] / H, tr.obs[f][2] / W,
-                                                 tr.obs[f][3] / H))] for f in fs]
+    def box_at(f: int):
+        x0, y0, x1, y1 = tr.obs[f][:4]
+        if part is None:
+            return x0, y0, x1, y1
+        # this line's place inside the block, carried along with the block's box
+        sx = (x1 - x0) / max(1e-6, rest[2] - rest[0])
+        sy = (y1 - y0) / max(1e-6, rest[3] - rest[1])
+        lx0, ly0, lx1, ly1 = (r.x0 + allbox[0], r.y0 + allbox[1], r.x0 + allbox[2], r.y0 + allbox[3])
+        return (x0 + (lx0 - rest[0]) * sx, y0 + (ly0 - rest[1]) * sy, x0 + (lx1 - rest[0]) * sx,
+                y0 + (ly1 - rest[1]) * sy)
+
+    frames = [[int(f), *(round(v, 5) for v in (lambda b_: (b_[0] / W, b_[1] / H, b_[2] / W, b_[3] / H))(box_at(f)))]
+              for f in fs]
     second = next((f for f in fits[1:] if f.face.family != best.face.family), None)
     margin = best.score - (second.score if second else 0.0)
     font_conf = float(np.clip(best.score * (0.7 + min(margin, 0.15) * 2), 0, 1))
     if best.face.source == "system" and best.face.family not in ("Arial", "Impact"):
         notes.append(f"Matched a system font ({best.face.family}); on another computer it may be missing.")
     return TextLayer(
-        event_id=ev.id, kind=ev.kind, text="\n".join(texts),
+        event_id=ev.id, part=part, kind=ev.kind, text="\n".join(texts),
         start=round(min(ev.start, fs[0] / fps, keys[0].t if keys else 1e9), 4),
         end=round(max(ev.end, (fs[-1] + 1) / fps, keys[-1].t if keys else 0), 4), font=_guess(best),
         alternatives=[_guess(f) for f in fits[1:4]], size=round(best.size, 2),
         tracking=round(1000 * best.tracking_px / best.size, 1), line_gap=round(line_gap, 2), align=align,  # type: ignore
-        caps=best.text == "upper", fill=rgb_to_hex(fill), stroke=stroke, stroke_width=round(sw, 1),
+        caps=False, fill=rgb_to_hex(fill), stroke=stroke, stroke_width=round(sw, 1),
         shadow=shadow["color"] if shadow else None, shadow_distance=shadow["distance"] if shadow else 0.0,
         shadow_angle=shadow["angle"] if shadow else 135.0, shadow_opacity=shadow["opacity"] if shadow else 0.0,
         shadow_blur=shadow["blur"] if shadow else 0.0, background=bg["color"] if bg else None,
@@ -932,7 +1087,10 @@ def _fade_frames(tr: _Track, fps: float) -> list[int]:
     if not tr.obs:
         return []
     first, last, n = min(tr.obs), max(tr.obs), int(round(fps))
-    fs = set(range(tr.f0, min(first + n, last + 1))) | set(range(max(last - n + 1, first), tr.f1 + 1))
+    # never past a frame where another text stood in its place (the next caption word is not a fade)
+    lo = max([f for f in tr.other if f < first], default=tr.f0 - 1) + 1
+    hi = min([f for f in tr.other if f > last], default=tr.f1 + 1) - 1
+    fs = set(range(lo, min(first + n, last + 1))) | set(range(max(last - n + 1, first), hi + 1))
     return sorted(fs)
 
 
@@ -1032,38 +1190,245 @@ def merge_line_events(events: list[TextEvent], fps: float) -> list[TextEvent]:
     return out
 
 
+SPLIT_BELOW = 0.72  # a block drawn this well in one font is not split
+SPLIT_GAIN = 0.12  # a line's own font must draw it this much better than the block's font
+
+
+def _split_by_font(meas: _Meas, fits: list, faces, track_face, idx) -> Optional[list]:
+    """[(line measurement, fits)] when the lines of a multi-line text are clearly drawn in different fonts (a
+    sans line + a script line), else None. Each line is matched on its own and compared with the block's font
+    drawing that line; the caption track's font is kept for a line it draws about as well."""
+    if len(meas.lines) < 2 or not fits or fits[0].score >= SPLIT_BELOW:
+        return None
+    parts, gains, better = [], [], []
+    for k in range(len(meas.lines)):
+        sub = meas.line(k)
+        own = fontmatch.match(sub.match_lines(), faces=faces, context=sub.context())
+        if track_face is not None:
+            tf = fontmatch.best_spelling_fit(track_face, sub.match_lines(), precise=True, idx=idx)
+            if tf is not None and (not own or tf.score >= own[0].score - 0.05):
+                own = [tf, *[f for f in own if f.face != track_face]]
+        if not own:
+            return None
+        block = fontmatch.best_spelling_fit(fits[0].face, sub.match_lines(), precise=True, idx=idx)
+        b_sc = block.score if block else 0.0
+        gains.append(own[0].score - b_sc)
+        # thin script strokes score low in absolute terms: a line drawn far better in relative terms counts too
+        better.append(own[0].score - b_sc >= SPLIT_GAIN
+                      or (own[0].score - b_sc >= 0.07 and own[0].score >= 1.4 * max(b_sc, 1e-3)))
+        parts.append((sub, own))
+    log.debug("split check: %s", [(p_[0].texts[0], p_[1][0].face.family, round(p_[1][0].score, 3), round(g_, 3))
+                                  for p_, g_ in zip(parts, gains)])
+    if len({p_[1][0].face.family for p_ in parts}) < 2 or not any(better):
+        return None
+    return parts
+
+
+def _speech_match(text: str, words: Sequence[str]) -> Optional[str]:
+    """The transcript's version of an on-screen caption (cased like it), when the OCR reading matches a run of the
+    spoken words closely; None when it is not something that was said (a sign, a logo in the scene)."""
+    import difflib
+
+    key = "".join(c for c in text.lower() if c.isalnum())
+    if not key:
+        return None
+    best, best_r = None, 0.0
+    for i in range(len(words)):
+        for j in range(i + 1, min(len(words), i + 4) + 1):
+            run = " ".join(w.strip(" .,!?;:") for w in words[i:j]).strip()
+            k2 = "".join(c for c in run.lower() if c.isalnum())
+            r = difflib.SequenceMatcher(None, key, k2).ratio() if k2 else 0.0
+            if r > best_r:
+                best, best_r = run, r
+    if best is None or best_r < 0.75:
+        return None
+    if best_r == 1.0 and (" " in text or len(best.split()) == 1):
+        return text  # same letters: keep what is on screen (its punctuation, apostrophes, case)
+    return best.upper() if text.isupper() else (best[:1].upper() + best[1:]) if text[:1].isupper() else best.lower()
+
+
+def _infer_from_tracks(layers: list[TextLayer], events: list[TextEvent], groups: list[list[str]],
+                       track_face: dict, transcript, fps: float, W: int, H: int) -> list[TextLayer]:
+    """Caption-track words that could not be measured (no layer, or a font fit too poor to use) get the style of
+    the nearest well-measured word of their track, placed on their OCR box: same font, size, colours, alignment.
+    Only words that were spoken (transcript) and sit in the track's band at the track's size: in-scene text
+    (signs, screens) is left alone."""
+    by_ev = {e.id: e for e in events}
+    out = list(layers)
+    for gi, ids in enumerate(groups):
+        face = track_face.get(gi)
+        if face is None:
+            continue
+        good = [L for L in out if L.event_id in ids and L.part is None and L.font.path == face.path
+                and L.font.score >= 0.6]
+        if len(good) < 2:
+            continue
+        boxes = [by_ev[L.event_id].bbox for L in good if L.event_id in by_ev]
+        h_med = float(np.median([b.h for b in boxes]))
+        y0, y1 = min(b.y for b in boxes) - 0.5 * h_med, max(b.y + b.h for b in boxes) + 0.5 * h_med
+        have = {L.event_id: L for L in out}
+        for ev in events:
+            if ev.kind != "caption":
+                continue
+            old = have.get(ev.id)
+            if old is not None and (old.font.score >= 0.45 or old.part is not None):
+                continue
+            b = ev.bbox
+            if not (y0 <= b.y + b.h / 2 <= y1 and 0.6 * h_med <= b.h / max(ev.lines, 1) <= 1.6 * h_med):
+                continue
+            if any(o.id != ev.id and o.start < ev.end - 0.02 and ev.start < o.end - 0.02 and abs(o.bbox.x - b.x) < 0.5 * b.w
+                   for o in (by_ev[L.event_id] for L in good if L.event_id in by_ev)):
+                continue  # a measured word is already there at that time
+            text = _speech_match(ev.text.replace(chr(10), " "), _speech_words(transcript, ev.start, ev.end))
+            if text is None:
+                continue
+            tpl = min(good, key=lambda L: min(abs(L.start - ev.end), abs(ev.start - L.end)))
+            tb = by_ev[tpl.event_id].bbox
+            ax = {"left": 0.0, "center": 0.5, "right": 1.0}[tpl.align]
+            # the template's alignment point relative to its OCR box, carried over to this word's OCR box
+            px = tpl.position[0] + ((b.x + ax * b.w) - (tb.x + ax * tb.w)) * W
+            py = tpl.position[1] + ((b.y + b.h) - (tb.y + tb.h)) * H
+            f0, f1 = int(round(ev.start * fps)), max(int(round(ev.start * fps)), int(round(ev.end * fps)) - 1)
+            frames = [[f, round(b.x, 5), round(b.y, 5), round(b.x + b.w, 5), round(b.y + b.h, 5)]
+                      for f in range(f0, f1 + 1)]
+            # a word set smaller / larger than its neighbours: its OCR box height says by how much
+            k = float(np.clip((b.h / max(ev.lines, 1)) / max(1e-6, tb.h / max(by_ev[tpl.event_id].lines, 1)), 0.7, 1.3))
+            k = 1.0 if abs(k - 1) < 0.08 else k
+            new = tpl.model_copy(deep=True, update={
+                "size": round(tpl.size * k, 2), "line_gap": round(tpl.line_gap * k, 2),
+                "event_id": ev.id, "part": None, "text": text, "start": round(ev.start, 4), "end": round(ev.end, 4),
+                "position": (round(px, 2), round(py, 2)), "keys": [], "animation": "static", "frames": frames,
+                "font_confidence": round(tpl.font_confidence * 0.7, 3),
+                "confidence": round(min(ev.confidence, tpl.confidence) * 0.8, 3),
+                "notes": [f"Too faint against the background to measure: style taken from its caption track "
+                          f"(like '{tpl.text}'), placed on the text the OCR found."]})
+            out = [L for L in out if L.event_id != ev.id] + [new]
+            have[ev.id] = new
+            log.info("text %s %r: style inferred from caption track %d (%s)", ev.id, text, gi + 1, tpl.event_id)
+    return sorted(out, key=lambda L: (L.start, L.event_id))
+
+
+def _speech_words(transcript, t0: float, t1: float, pad: float = 0.35) -> list[str]:
+    if transcript is None:
+        return []
+    return [w.text for seg in transcript.segments for w in seg.words
+            if w.end >= t0 - pad and w.start <= t1 + pad]
+
+
+def _caption_groups(meas: dict, by_id: dict) -> list[list[str]]:
+    """Caption tracks: texts of kind caption with a similar fill colour, no conflicting outline colours and a
+    similar size, joined transitively."""
+    ids = [i for i in meas if by_id[i].ev.kind == "caption"]
+    parent = {i: i for i in ids}
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def size_of(i):  # x/cap height proxy: the measured ink height of the longest line
+        return float(meas[i].lines[meas[i].i_long][1].shape[0])
+
+    for a_ in range(len(ids)):
+        for b_ in range(a_ + 1, len(ids)):
+            i, j = ids[a_], ids[b_]
+            ti, tj = by_id[i], by_id[j]
+            if np.linalg.norm(meas[i].fill - meas[j].fill) > 60:
+                continue
+            # an outline seen on one word only is often the soft shadow over a dark background: outline
+            # presence does not split a track (the track's majority decides it); two different outlines do
+            if ti.stroke is not None and tj.stroke is not None and np.linalg.norm(ti.stroke - tj.stroke) > 80:
+                continue
+            r_ = size_of(i) / max(1.0, size_of(j))
+            if not 0.55 <= r_ <= 1.8:
+                continue
+            parent[find(i)] = find(j)
+    groups: dict[str, list[str]] = {}
+    for i in ids:
+        groups.setdefault(find(i), []).append(i)
+    others = [[i] for i in meas if i not in parent]
+    return sorted(groups.values(), key=len, reverse=True) + others
+
+
+def _consolidate_styles(layers: list[TextLayer], group_of: dict[str, int]) -> None:
+    by_group: dict[int, list[TextLayer]] = {}
+    for L in layers:
+        g = group_of.get(L.event_id)
+        if g is not None and not any(n.startswith("This text uses a different font") for n in L.notes):
+            by_group.setdefault(g, []).append(L)
+    for members in by_group.values():
+        if len(members) < 3:
+            continue
+        n = len(members)
+        boxes = [L for L in members if L.background]
+        if len(boxes) <= n / 2:
+            for L in boxes:
+                L.background, L.background_padding, L.background_radius = None, 0.0, 0.0
+        shadows = [L for L in members if L.shadow]
+        if len(shadows) <= n / 2:
+            for L in shadows:
+                L.shadow, L.shadow_distance, L.shadow_opacity, L.shadow_blur = None, 0.0, 0.0, 0.0
+        else:
+            ref = sorted(shadows, key=lambda L: L.shadow_distance)[len(shadows) // 2]
+            for L in members:
+                L.shadow, L.shadow_distance, L.shadow_angle = ref.shadow, ref.shadow_distance, ref.shadow_angle
+                L.shadow_opacity, L.shadow_blur = ref.shadow_opacity, ref.shadow_blur
+        strokes = [L for L in members if L.stroke]
+        if len(strokes) <= n / 2:
+            for L in strokes:
+                L.stroke, L.stroke_width = None, 0.0
+        else:
+            w = float(np.median([L.stroke_width for L in strokes]))
+            col = sorted(strokes, key=lambda L: L.stroke_width)[len(strokes) // 2].stroke
+            for L in members:
+                L.stroke, L.stroke_width = col, round(w * L.size / max(1e-6, np.median([m.size for m in members])), 1)
+
+
 def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progress: Progress = None,
-                        faces: Optional[tuple[fontlib.FontFace, ...]] = None) -> TextStyleResult:
+                        faces: Optional[tuple[fontlib.FontFace, ...]] = None, transcript=None) -> TextStyleResult:
+    """`faces`: restrict matching to these faces (default: every indexed face). `transcript`: speech with word
+    timings; its words are tried as spellings of the on-screen text."""
     W, H, fps = probe.width, probe.height, probe.fps
-    faces = faces if faces is not None else fontlib.candidates()
     notes: list[str] = []
-    if not faces:
+    report(progress, 0.01, "loading the font index")
+    idx = fontindex.ensure_index()
+    if not idx.faces:
         raise RuntimeError("No fonts to match against (run `reelforge fonts install`).")
-    if not any(f.source == "library" for f in faces):
-        notes.append("Font library not installed: only system fonts were tried (run `reelforge fonts install`).")
+    n_google = sum(f.source == "google" for f in idx.faces)
+    if n_google == 0:
+        notes.append("Google Fonts library not downloaded: only the reel font library and this computer's fonts "
+                     "were tried (run `reelforge fonts install`).")
     events = merge_line_events([e for e in ocr.events if e.confidence >= MIN_EVENT_CONF], fps)
     if not events:
-        return TextStyleResult(layers=[], fonts_considered=len(faces), notes=["No on-screen text to rebuild."])
+        return TextStyleResult(layers=[], fonts_considered=len(idx.faces), notes=["No on-screen text to rebuild."])
 
-    # fill + outline colours on the OCR's middle frame, inside the OCR box
+    # fill + outline colours inside the OCR box, read on 3 frames of the text's life; the frame where its shape
+    # is clearest wins (on one frame a same-coloured notebook or sky may touch the letters)
     mids = {ev.id: int(round((ev.start + ev.end) / 2 * fps)) for ev in events}
+    probes = {ev.id: sorted({min(probe.frame_count - 1, int((ev.start + q * (ev.end - ev.start)) * fps))
+                             for q in (0.3, 0.5, 0.7)}) for ev in events}
     report(progress, 0.02, "reading text colours")
-    init = grab_frames(video, W, H, list(mids.values()))
+    init = grab_frames(video, W, H, sorted(set().union(*probes.values())))
     tracks: list[_Track] = []
     for ev in events:
         reg, line_h = _search_region(ev, W, H)
         ext = int(round(0.5 * fps))  # OCR samples at 2-5 fps and misses small / faint text: look around
         f0 = max(0, int(round(ev.start * fps)) - ext)
         f1 = min(probe.frame_count - 1, int(round(ev.end * fps)) - 1 + ext)
-        fill, stroke = hex_to_rgb(ev.color), None
-        fr = init.get(mids[ev.id])
-        if fr is not None:
-            b = ev.bbox
-            pad = int(0.15 * line_h)
+        fill, stroke, best_sc = hex_to_rgb(ev.color), None, -9.0
+        b = ev.bbox
+        pad = int(0.15 * line_h)
+        for f in probes[ev.id]:
+            fr = init.get(f)
+            if fr is None:
+                continue
             box = fr[max(0, int(b.y * H) - pad):min(H, int((b.y + b.h) * H) + pad),
                      max(0, int(b.x * W) - pad):min(W, int((b.x + b.w) * W) + pad)]
             if box.size:
-                fill, stroke = fill_and_stroke(box, ev.text, line_h, hint=hex_to_rgb(ev.color))
+                fl, st, sc = fill_and_stroke(box, ev.text, line_h, hint=hex_to_rgb(ev.color), with_score=True)
+                if sc > best_sc:
+                    fill, stroke, best_sc = fl, st, sc
         tracks.append(_Track(ev, f0, f1, reg, line_h, fill, stroke, W=W, H=H))
 
     report(progress, 0.05, f"tracking {len(tracks)} texts frame by frame")
@@ -1089,6 +1454,13 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
 
     for tr in tracks:
         _contiguous(tr, mids[tr.ev.id])
+        anchor = _anchor_frame(tr, fps)
+        if anchor is not None:  # one-word-at-a-time captions: the next word is in the same place and colour
+            n0 = sorted(tr.obs)
+            _verify_shapes(tr, anchor, window=(int(round(tr.ev.start * fps)), int(round(tr.ev.end * fps)) - 1))
+            _contiguous(tr, anchor, max_gap=int(fps))  # motion blur on a fast slide fails a few frames
+            log.debug("track %s: anchor %d, frames %s-%s -> %s-%s (%d other)", tr.ev.id, anchor, n0[:1], n0[-1:],
+                      min(tr.obs, default=None), max(tr.obs, default=None), len(tr.other))
         _reject_outliers(tr)
         rf = _rest_frames(tr)
         if rf:
@@ -1097,8 +1469,16 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
         tr.masks.clear()
     rest = {id(tr): _rest_frames(tr) for tr in tracks}
     want = {tr.ev.id: rest[id(tr)][len(rest[id(tr)]) // 2] for tr in tracks if rest[id(tr)]}
+    # up to 4 more rest frames per text, spread over its rest run: coverage is averaged over them
+    extra = {}
+    for tr in tracks:
+        rf = rest[id(tr)]
+        if tr.ev.id in want and len(rf) > 1:
+            pick = sorted({rf[int(i)] for i in np.linspace(0, len(rf) - 1, min(5, len(rf)))} - {want[tr.ev.id]})
+            extra[tr.ev.id] = pick[:4]
     report(progress, 0.5, "measuring style on rest frames")
-    frames = grab_frames(video, W, H, list(want.values()))
+    frames = grab_frames(video, W, H, sorted(set(want.values()) | set().union(*extra.values()) if extra
+                                            else set(want.values())))
     report(progress, 0.52, "measuring fades")
     fade_fs = {tr.ev.id: _fade_frames(tr, fps) for tr in tracks if tr.ev.id in want}
     fade_frames = grab_frames(video, W, H, sorted(set().union(*fade_fs.values()) - set(frames))) if fade_fs else {}
@@ -1111,32 +1491,119 @@ def analyze_text_styles(video: Path, probe: ProbeResult, ocr: OCRResult, progres
             except Exception as exc:
                 log.warning("fade fit %s failed: %s", tr.ev.id, exc, exc_info=True)
     del fade_frames
-    layers: list[TextLayer] = []
+    # 1. measure every text on its rest frames
+    meas: dict[str, _Meas] = {}
+    by_id = {tr.ev.id: tr for tr in tracks}
     for j, tr in enumerate(tracks):
         rf = want.get(tr.ev.id)
         if rf is None or rf not in frames:
-            notes.append(f"{tr.ev.id} '{tr.ev.text[:30]}': text not found in the frames; left as OCR caption only.")
+            notes.append(f"{tr.ev.id} '{tr.ev.text[:30]}': text not found in the frames; left in the picture.")
+            continue
+        log.debug("text %s: fill %s, rest frame %d, more %s", tr.ev.id, rgb_to_hex(tr.fill), rf, extra.get(tr.ev.id))
+        try:
+            m = measure_layer(tr, rf, frames[rf], more=[frames[f] for f in extra.get(tr.ev.id, []) if f in frames],
+                              speech=_speech_words(transcript, tr.ev.start, tr.ev.end))
+        except Exception as exc:  # one bad text must not lose the others
+            log.warning("measuring text %s failed: %s", tr.ev.id, exc, exc_info=True)
+            m = None
+        if m is not None:
+            meas[tr.ev.id] = m
+        report(progress, 0.55 + 0.1 * (j + 1) / len(tracks), f"measured {j + 1}/{len(tracks)}")
+
+    # 2. caption tracks: texts sharing fill colour, outline and size are one style -> one font, fitted jointly
+    groups = _caption_groups(meas, by_id)
+    fits_for: dict[str, list] = {}
+    group_of: dict[str, int] = {}
+    track_face: dict[int, fontlib.FontFace] = {}
+    for gi, ids in enumerate(groups):
+        for i in ids:
+            group_of[i] = gi
+        if len(ids) < 3:
+            continue
+        report(progress, 0.66 + 0.2 * gi / max(1, len(groups)), f"caption track {gi + 1}: {len(ids)} texts")
+        ranked = fontmatch.match_group([meas[i].match_lines() for i in ids], [meas[i].width for i in ids], faces)
+        if not ranked:
+            continue
+        face, mean_sc = ranked[0]
+        track_face[gi] = face
+        alts = [f for f, _s in ranked[1:6]]
+        log.info("caption track %d (%d texts): %s %s (mean fit %.3f; next %s)", gi + 1, len(ids), face.family,
+                 face.style, mean_sc, ", ".join(f"{f.family} {f.style} {s_:.3f}" for f, s_ in ranked[1:4]))
+        for i in ids:
+            f = fontmatch.best_spelling_fit(face, meas[i].match_lines(), precise=True, idx=idx)
+            if f is None:
+                continue
+            # alternatives for the UI: the track's next faces, each fitted to this text
+            alt_fits = [a_ for a_ in (fontmatch.best_spelling_fit(af, meas[i].match_lines(), idx=idx)
+                                      for af in alts[:3]) if a_]
+            fits_for[i] = [f, *alt_fits]
+
+    # 3. texts outside a track, or that the track's face does not draw well: identified on their own
+    layers: list[TextLayer] = []
+    for j, tr in enumerate(tracks):
+        i = tr.ev.id
+        if i not in meas:
+            continue
+        note = ""
+        fits = fits_for.get(i)
+        if fits is None or fits[0].score < 0.6:
+            own = fontmatch.match(meas[i].match_lines(), faces=faces, context=meas[i].context())
+            if own and (fits is None or own[0].score > fits[0].score + 0.12):
+                if fits is not None:
+                    note = (f"This text uses a different font from the rest of its caption track "
+                            f"({own[0].face.family} {own[0].face.style}).")
+                fits = own
+        if not fits:
+            continue
+        parts = _split_by_font(meas[i], fits, faces, track_face.get(group_of.get(i, -1)), idx)
+        if parts:
+            log.info("text %s: lines use different fonts (%s): one layer per line", i,
+                     ", ".join(f"{pf[0].face.family} {pf[0].face.style} {pf[0].score:.2f}" for _pm, pf in parts))
+            for k, (pm, pf) in enumerate(parts):
+                try:
+                    layer = finish_layer(tr, want[i], pm, pf, fps, W, H,
+                                         note=f"Line {k + 1} of {len(parts)} of a caption block whose lines use "
+                                              "different fonts.", part=k)
+                except Exception as exc:
+                    log.warning("text style %s line %d failed: %s", i, k, exc, exc_info=True)
+                    layer = None
+                if layer:
+                    layers.append(layer)
             continue
         try:
-            layer = build_layer(tr, rf, frames[rf], faces, fps, W, H)
-        except Exception as exc:  # one bad text must not lose the others
-            log.warning("text style %s failed: %s", tr.ev.id, exc, exc_info=True)
+            layer = finish_layer(tr, want[i], meas[i], fits, fps, W, H, note=note)
+        except Exception as exc:
+            log.warning("text style %s failed: %s", i, exc, exc_info=True)
             layer = None
         if layer:
             layers.append(layer)
-            log.info("text %s %r: %s %s %.0fpx, fill %s%s%s%s, %s (%d keys), font IoU %.2f", layer.event_id,
-                     layer.text[:24], layer.font.family, layer.font.style, layer.size, layer.fill,
-                     f", stroke {layer.stroke} {layer.stroke_width:g}px" if layer.stroke else "",
-                     f", shadow {layer.shadow_distance:g}px@{layer.shadow_angle:g}" if layer.shadow else "",
-                     f", box {layer.background}" if layer.background else "", layer.animation, len(layer.keys),
-                     layer.font.score)
-        report(progress, 0.5 + 0.5 * (j + 1) / len(tracks), f"text {j + 1}/{len(tracks)}")
-    notes.append(f"Fonts identified by glyph-shape matching against {len(faces)} faces "
-                 f"({sum(f.source == 'library' for f in faces)} from the ReelForge font library). Fonts that are "
-                 "not free (e.g. Instagram's own, Proxima Nova) are replaced by the closest free face; "
+        report(progress, 0.86 + 0.12 * (j + 1) / len(tracks), f"text {j + 1}/{len(tracks)}")
+
+    # 4. one look per caption track: outline / shadow / box decided by the track's majority (a dark T-shirt
+    #    behind one word is not a box)
+    _consolidate_styles(layers, group_of)
+    # 5. caption words too faint to measure (white on a bright sky) take their track's look
+    if transcript is not None:
+        layers = _infer_from_tracks(layers, events, groups, track_face, transcript, fps, W, H)
+    for layer in layers:
+        log.info("text %s %r: %s %s %.0fpx, fill %s%s%s%s, %s (%d keys), font fit %.2f", layer.event_id,
+                 layer.text[:24], layer.font.family, layer.font.style, layer.size, layer.fill,
+                 f", stroke {layer.stroke} {layer.stroke_width:g}px" if layer.stroke else "",
+                 f", shadow {layer.shadow_distance:g}px@{layer.shadow_angle:g}" if layer.shadow else "",
+                 f", box {layer.background}" if layer.background else "", layer.animation, len(layer.keys),
+                 layer.font.score)
+    n_tracks = sum(1 for g in groups if len(g) >= 3)
+    if n_tracks:
+        notes.append(f"{n_tracks} caption track(s): texts that share colour, outline and size were fitted "
+                     "jointly to one font, and their outline / shadow / box decided by majority.")
+    notes.append(f"Fonts identified against {len(idx.faces)} faces ({n_google} from Google Fonts, "
+                 f"{sum(f.source == 'system' for f in idx.faces)} installed on this computer, "
+                 f"{sum(f.source == 'custom' for f in idx.faces)} of your own): every face is screened, the closest "
+                 "are rendered exactly (size, letter spacing, kerning, sub-pixel position) and checked against the "
+                 "pixels. Fonts that are not free (e.g. Instagram's own, Proxima Nova) get the closest free face; "
                  "alternatives are listed per layer.")
     notes.append("Animation keyframes: position/scale/rotation/opacity measured on every frame and simplified to "
                  f"within {TOL_POS:g} px / {TOL_SCALE:g}% / {TOL_ROT:g} deg / {TOL_OPACITY:g}% of the measured "
                  "curve. Fades are fitted from pixel colours where text and background are still; elsewhere opacity is "
                  "estimated from glyph coverage (approximate).")
-    return TextStyleResult(layers=layers, fonts_considered=len(faces), notes=notes)
+    return TextStyleResult(layers=layers, fonts_considered=len(idx.faces), notes=notes)

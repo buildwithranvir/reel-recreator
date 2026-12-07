@@ -49,7 +49,7 @@ def run(
     sources: list[Path] = typer.Argument(..., help="Downloaded reel video file(s), or folder(s) of them."),
     out: Path = typer.Option(Path("out"), "--out", help="Output root; results go to OUT/<reel_id>/."),
     mode: str = typer.Option("full", "--mode", help="fast | full"),
-    inpaint: Optional[bool] = typer.Option(None, "--inpaint/--no-inpaint", help="Paint the burned-in text / overlays out of the footage with ProPainter (GPU, non-commercial licence). Default: on in full mode when layers were rebuilt and a GPU is present."),
+    inpaint: Optional[bool] = typer.Option(None, "--inpaint/--no-inpaint", help="Paint the burned-in text / overlays out of the footage with ProPainter (GPU, non-commercial licence). Default: on when text layers were rebuilt and a GPU is present."),
     text_layers: bool = typer.Option(True, "--text-layers/--no-text-layers", help="Rebuild on-screen text as editable text layers (font, colours, keyframes) and find overlays, insets and effects."),
     motion: Optional[bool] = typer.Option(None, "--motion/--no-motion", help="Zoom/pan estimation (default: on in full mode)."),
     apply_motion: bool = typer.Option(False, "--apply-motion", help="Write zoom/pan keyframes into the XML (experimental)."),
@@ -159,16 +159,36 @@ def models_download(
 
 
 @fonts_app.command("install")
-def fonts_install() -> None:
-    """Download the free (SIL OFL) reel font library and install it for this Windows user (no admin rights)."""
+def fonts_install(
+    google: bool = typer.Option(True, "--google/--no-google",
+                                help="Also download the whole Google Fonts library (~1,300 families, ~730 MB) "
+                                     "to identify fonts against. Only the fonts a reel actually uses get installed."),
+) -> None:
+    """Download the reel font library (installed for this Windows user, no admin rights), the Google Fonts
+    library (kept in ReelForge's folder), and build the glyph index used to identify fonts."""
     setup_logging()
-    from . import fontlib
+    from . import fontindex, fontlib
 
     def prog(i: int, n: int, name: str) -> None:
         typer.echo(f"  [{i}/{n}] {name}")
 
     info = fontlib.ensure_library(install=True, progress=prog)
-    typer.secho(f"Font library ready: {info}", fg="green")
+    typer.secho(f"Reel font library ready: {info}", fg="green")
+    if google:
+        typer.echo("Downloading the Google Fonts library (resumable; already downloaded files are skipped)...")
+
+        def gprog(i: int, n: int, name: str) -> None:
+            if i % 100 == 0 or i == n:
+                typer.echo(f"  [{i}/{n}] {name}")
+
+        g = fontlib.download_google(progress=gprog)
+        typer.secho(f"Google Fonts: {g}", fg="green")
+    fontlib.candidates.cache_clear()
+    fontlib.custom_dir().mkdir(parents=True, exist_ok=True)
+    typer.echo(f"Custom fonts: put .ttf/.otf files in {fontlib.custom_dir()} (they are tried first).")
+    typer.echo("Building the glyph index...")
+    idx = fontindex.ensure_index(progress=lambda i, n: typer.echo(f"  [{i}/{n}]") if i % 1000 == 0 else None)
+    typer.secho(f"Font index ready: {len(idx.faces)} faces.", fg="green")
 
 
 @fonts_app.command("uninstall")
@@ -188,7 +208,12 @@ def fonts_status() -> None:
 
     faces = fontlib.candidates()
     typer.echo(f"  installed library fonts: {fontlib.installed_library_count()}")
-    typer.echo(f"  faces tried when matching: {len(faces)} ({sum(f.source == 'library' for f in faces)} library)")
+    typer.echo(f"  faces tried when matching: {len(faces)} ("
+               f"{sum(f.source == 'google' for f in faces)} Google Fonts, "
+               f"{sum(f.source == 'library' for f in faces)} library, "
+               f"{sum(f.source == 'custom' for f in faces)} custom, "
+               f"{sum(f.source == 'system' for f in faces)} installed on this computer)")
+    typer.echo(f"  custom fonts folder: {fontlib.custom_dir()}")
 
 
 @models_app.command("list")

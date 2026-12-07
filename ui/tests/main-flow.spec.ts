@@ -13,6 +13,8 @@ test("submit local file → progress → review → edit caption → regenerate"
   // 1. submit a local file in fast mode
   await page.getByTestId("file-input").setInputFiles(reel);
   await page.getByTestId("mode-fast").check();
+  // painting the text out takes minutes: keep the end-to-end check quick
+  if (await page.getByTestId("inpaint-off").isEnabled()) await page.getByTestId("inpaint-off").check();
   await page.getByTestId("submit").click();
 
   // 2. progress screen streams stages until done

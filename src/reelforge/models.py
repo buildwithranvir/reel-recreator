@@ -252,6 +252,7 @@ class TextKey(Base):
 
 class TextLayer(Base):
     event_id: str
+    part: Optional[int] = None  # line index, when a block mixing fonts was split into one layer per line
     kind: str  # caption | persistent
     text: str  # lines separated by a newline
     start: float

@@ -62,13 +62,25 @@ Setup is safe to re-run. It:
 It **never installs GPU drivers or the CUDA toolkit**. An NVIDIA GPU only needs a recent driver. Without a GPU,
 everything runs on the CPU, more slowly.
 
-Editable text layers need the font library: about 60 free (SIL Open Font License) font families that reels use
-most (Montserrat, Poppins, Anton, Bebas Neue, Inter, Roboto, Oswald, …). Install them once, for your Windows user only
-(no admin rights):
+Editable text layers need fonts to identify. `fonts install` does three things, once:
+
+1. Downloads about 60 free (SIL Open Font License) families that reels use most (Montserrat, Poppins, Anton,
+   Bebas Neue, Inter, …) and installs them for your Windows user only (no admin rights).
+2. Downloads the **whole Google Fonts library** (about 1,300 families, 5,300 faces, ~730 MB) into ReelForge's
+   own folder. These are only compared against; a font a reel actually uses is installed for your user when it
+   is matched, so FilmCraft can draw it.
+3. Builds a glyph index of every candidate face (Google Fonts, the library, the fonts on this PC and your own),
+   so each text can be screened against all of them in about a second.
 
 ```bash
-uv run reelforge fonts install     # also: fonts status, fonts uninstall (removes only these fonts)
+uv run reelforge fonts install     # resumable; also: fonts status, fonts uninstall (removes only ReelForge's fonts)
+uv run reelforge fonts install --no-google   # only the 60-family library
 ```
+
+Have the exact fonts of a creator (paid fonts, your brand fonts)? Put the `.ttf` / `.otf` files in the custom
+fonts folder that `fonts status` prints (`%LOCALAPPDATA%
+eelforge\modelsonts\custom`). They are tried
+alongside everything else and the index is rebuilt automatically on the next run.
 
 Check the install at any time:
 
@@ -132,7 +144,7 @@ uv run reelforge models list | download
 | `--mode full` (default) | Whisper large-v3, OCR at 5 fps, Demucs with shift averaging, zoom/pan estimate |
 | `--mode fast` | Whisper large-v3-turbo, OCR at 2 fps, no zoom/pan (about half the time) |
 | `--text-layers / --no-text-layers` | Rebuild on-screen text as editable text layers (on by default) |
-| `--inpaint / --no-inpaint` | Paint the rebuilt text and overlays out of the footage (`media/clean.mp4`, ProPainter). Default: on in full mode when something was rebuilt, a GPU is present and ProPainter is installed. It is the slowest stage (several minutes per reel) |
+| `--inpaint / --no-inpaint` | Paint the rebuilt text and overlays out of the footage (`media/clean.mp4`, ProPainter). Default: on whenever something was rebuilt (both modes), a GPU is present and ProPainter is installed. It is the slowest stage (several minutes per reel) |
 | `--motion / --no-motion` | Estimate zoom/pan per shot (on by default in full mode) |
 | `--apply-motion` | Also write the zoom/pan as Scale/Position keyframes in the XML (experimental) |
 
@@ -177,7 +189,7 @@ becomes a Cross Dissolve (dips to black or white are not kept).
 | Beats | beat_this (CPJKU); librosa fallback | Beat activation at each beat, and tempo stability |
 | Speech | faster-whisper on the vocals stem, with word timestamps | Word probabilities |
 | On-screen text | PaddleOCR (EasyOCR fallback). Text is tracked across frames, start/end are refined to the frame by pixel change, and colour is measured. | OCR score and number of frames seen |
-| Text styles | Each text is re-rendered in every candidate font of the library and compared with the reel's glyphs, pixel by pixel: family, weight, size, line spacing and letter spacing come from the best fit. Fill, outline, shadow (offset by a correlation fit) and box are measured on the pixels around the glyphs. Animations are tracked frame by frame, then reduced to the fewest keyframes that reproduce them. | Glyph overlap (IoU) of the best font; texts below 45% stay in the picture and get a marker instead |
+| Text styles | Each text's glyphs are measured on the frames where it is at rest (its own OCR time window: the next word of a one-word-at-a-time caption is not mistaken for it). Every indexed face (Google Fonts, the library, this PC's fonts, your custom folder) is screened, the closest 40 plus their families are re-rendered exactly (size, letter spacing, kerning, sub-pixel position, blur) and checked against the pixels; spellings come from the OCR and the transcript ("forthe" is drawn as "for the"). Words of one caption track (same colour and size) are fitted jointly to one font. Family, weight, size, line spacing and letter spacing come from the best fit. Fill, outline, shadow (offset by a correlation fit) and box are measured on the pixels around the glyphs. Animations are tracked frame by frame, then reduced to the fewest keyframes that reproduce them. | Glyph overlap (IoU) of the best font; texts below 45% stay in the picture and get a marker instead |
 | Zoom/pan | ORB features + RANSAC similarity fit, every frame against an anchor frame; keyframes where the motion changes | Inlier ratio and residual |
 | Overlays | Pixels that stay put while the footage behind them changes across shots → cut out with transparency | How static they are, and how much the background changed |
 | Insets (PiP) | Rectangles/ellipses on persistent edges that have a uniform frame or move on their own → masked clip | Edge persistence and border uniformity |
@@ -191,9 +203,16 @@ them.
 
 - V1 points at the flattened reel. Effects, transitions, text and colour grading baked into those pixels stay there.
 - Styled, editable Premiere titles cannot be written in FCP7 XML: editable text layers are FilmCraft only.
-- Fonts are matched against the free font library and the fonts on this PC. A paid or custom font (e.g. the
-  platform's own caption font) gets the closest free face; the report lists the alternatives. Small text
-  (under ~45 px) can come back one weight off.
+- Fonts are matched against Google Fonts, the free font library, the fonts on this PC and your custom folder. A
+  paid font that is in none of them (e.g. Helvetica, Proxima Nova, the platform's own caption font) gets the
+  closest face available (Helvetica captions come back as Inter Tight / Arial); the report lists the
+  alternatives. Small text (under ~45 px) can come back one weight off, and text under 18 px is only rebuilt on
+  a very strong match.
+- Script / handwritten fonts with thin, overlapping strokes are identified less reliably than sans and serif
+  faces. A caption block whose lines use different fonts is split into one layer per line; a font change inside
+  one line is not split.
+- A caption word too faint to measure (white on a bright sky) takes the look of its caption track if it was
+  spoken (transcript); its own animation is not measured.
 - Text opacity is measured against the background around it, so fades are approximate. Gradient fills, per-word
   colours and per-letter animation are not rebuilt.
 - An overlay is only found if the footage behind it changes (at least two different shots).
