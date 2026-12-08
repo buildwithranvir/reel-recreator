@@ -21,7 +21,7 @@ def up() -> bool:
 if not up():
     log = open(ROOT / ".cache-reelforge.log", "w", encoding="utf-8")
     subprocess.Popen([str(Path(sys.executable).with_name("reelforge.exe")), "ui", "--no-browser", "--out", str(ROOT / "out")],
-                     cwd=ROOT, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS)
+                     cwd=ROOT, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
     for _ in range(60):
         time.sleep(1)
         if up():

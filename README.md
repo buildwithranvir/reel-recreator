@@ -4,7 +4,7 @@
 
 ### Any reel. Your clips.
 
-[**Open the app**](https://reelrecreator.vercel.app) · [Install](#install) · [How it works](#how-it-works) · [Layers](#separate-the-layers) · [Command line](#command-line)
+[Install](#install) · [How it works](#how-it-works) · [Layers](#separate-the-layers) · [Command line](#command-line)
 
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-ffd22e?labelColor=2a3cff)
 ![React 19](https://img.shields.io/badge/React-19-ffd22e?labelColor=2a3cff)
@@ -47,7 +47,6 @@ flowchart TB
 - [Train the model](#train-the-model)
 - [Separate the layers](#separate-the-layers)
 - [Install](#install)
-- [The web app](#the-web-app)
 - [Command line](#command-line)
 - [Inside the code](#inside-the-code)
 - [Limits](#limits)
@@ -325,27 +324,6 @@ flowchart LR
 - `uv run reelforge doctor` checks everything at any time.
 
 Then **double-click the Reel Recreator icon**. It opens in your browser at `http://127.0.0.1:8765`.
-
-## The web app
-
-**[reelrecreator.vercel.app](https://reelrecreator.vercel.app)** is the same app, hosted. The page comes from the web; the work happens on your computer.
-
-```mermaid
-flowchart LR
-    W["reelrecreator.vercel.app<br/>(the page only)"] <-->|your browser| E["Reel Recreator on your PC<br/>127.0.0.1:8765"]
-    E --- G[GPU] & F[Your videos]
-    O[Any other website] -. refused .-x E
-
-    classDef go fill:#ffd22e,stroke:#0e0f16,color:#0e0f16
-    classDef step fill:#2a3cff,stroke:#0e0f16,color:#ffffff
-    class W go
-    class E,G,F,O step
-```
-
-1. Start Reel Recreator on your computer (the desktop icon).
-2. Open the web app in Chrome, Edge or Firefox. If the browser asks to reach your local network, allow it.
-
-The engine only listens on your own computer and only answers this site and its own page (`src/reelforge/api/security.py`). Safari blocks secure sites from reaching local apps, so use the local address there.
 
 ## Command line
 

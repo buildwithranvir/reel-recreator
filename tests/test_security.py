@@ -61,9 +61,9 @@ def test_vercel_preview_domains_not_trusted_by_default(app):
     assert not security.origin_allowed("https://reelforge-git-branch-someone.vercel.app")
 
 
-@pytest.mark.parametrize("origin", ["https://reelrecreator.vercel.app", "https://cutlikethis.vercel.app", "https://reelforge-hq.vercel.app", "https://reelforge-mu-bice.vercel.app"])
-def test_production_web_app_trusted(app, origin):
-    c = TestClient(app)
-    r = c.options("/api/jobs", headers={"Origin": origin, "Access-Control-Request-Method": "POST",
-                                        "Access-Control-Request-Private-Network": "true"})
-    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == origin
+@pytest.mark.parametrize("origin", ["https://reelrecreator.vercel.app", "https://cutlikethis.vercel.app", "https://reelforge-hq.vercel.app",
+                                    "https://reelforge-mu-bice.vercel.app"])
+def test_the_old_web_addresses_are_not_trusted(app, origin):
+    """They were given up: anyone could own them now."""
+    assert not security.origin_allowed(origin)
+    assert TestClient(app).get("/api/jobs", headers={"Origin": origin}).status_code == 403
