@@ -1,20 +1,27 @@
 import { useEffect, useState } from "react";
 import { api, HOSTED, type Health } from "./api";
-import Connect from "./screens/Connect";
-import NewJob from "./screens/NewJob";
-import JobView from "./screens/JobView";
-import History from "./screens/History";
-import ReviewScreen from "./screens/Review";
 import Logo, { Dot } from "./components/Logo";
+import Clips from "./screens/Clips";
+import Connect from "./screens/Connect";
+import Home from "./screens/Home";
+import Learning from "./screens/Learning";
+import Project, { type Tab } from "./screens/Project";
+import ReviewScreen from "./screens/Review";
 
-type Route = { name: "new" } | { name: "history" } | { name: "job"; id: string } | { name: "review"; id: string };
+type Route =
+  | { name: "home" }
+  | { name: "clips" }
+  | { name: "learning" }
+  | { name: "project"; id: string; tab: Tab | null }
+  | { name: "review"; id: string };
 
 function parse(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, "").split("/");
-  if (parts[0] === "job" && parts[1]) return { name: "job", id: parts[1] };
-  if (parts[0] === "review" && parts[1]) return { name: "review", id: parts[1] };
-  if (parts[0] === "history") return { name: "history" };
-  return { name: "new" };
+  const [page, id, tab] = hash.replace(/^#\/?/, "").split("/");
+  if ((page === "project" || page === "job") && id) return { name: "project", id, tab: tab === "shots" || tab === "edit" || tab === "layers" ? tab : null };
+  if (page === "review" && id) return { name: "review", id };
+  if (page === "clips") return { name: "clips" };
+  if (page === "learning") return { name: "learning" };
+  return { name: "home" };
 }
 
 export function go(path: string) {
@@ -33,8 +40,8 @@ export default function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  // Health check. The hosted web app keeps polling, so it connects as soon as the local engine starts and notices
-  // if the engine stops.
+
+  // The hosted web app keeps checking, so it connects as soon as ReelForge starts on this computer.
   useEffect(() => {
     let alive = true;
     const check = () => {
@@ -46,89 +53,48 @@ export default function App() {
         .finally(() => alive && setChecking(false));
     };
     check();
-    const t = HOSTED ? window.setInterval(check, engineDown ? 3000 : 15000) : undefined;
+    const t = window.setInterval(check, engineDown ? 3000 : 20000);
     return () => {
       alive = false;
-      if (t) window.clearInterval(t);
+      window.clearInterval(t);
     };
   }, [tick, engineDown]);
 
-  const nav = (name: string, label: string, href: string, icon: React.ReactNode) => (
-    <a
-      href={href}
-      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 font-medium transition-colors ${
-        route.name === name || (name === "history" && (route.name === "job" || route.name === "review"))
-          ? "bg-neutral-800/80 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.04)]"
-          : "text-neutral-400 hover:bg-neutral-900 hover:text-white"
-      }`}
-    >
-      <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        {icon}
-      </svg>
-      <span className="lg:inline">{label}</span>
+  const nav = (label: string, href: string, here: boolean) => (
+    <a href={href} aria-current={here ? "page" : undefined} className={`border-b-2 py-4 font-semibold ${here ? "border-go text-white" : "border-transparent text-neutral-300 hover:text-white"}`}>
+      {label}
     </a>
   );
-
-  const status = (
-    <div className="space-y-1.5 text-xs">
-      {HOSTED && (
-        <div data-testid="engine-status" className="flex items-center gap-2 text-neutral-400">
-          <Dot tone={engineDown ? "warn" : health ? "ok" : "busy"} />
-          {engineDown ? "Engine offline" : health ? "Engine connected" : "Connecting…"}
-        </div>
-      )}
-      {health && (
-        <>
-          <div data-testid="device" className="flex items-center gap-2 text-neutral-400" title="Where the analysis runs">
-            <Dot tone={health.has_gpu ? "ok" : "warn"} />
-            <span className="truncate">
-              {health.device.kind.toUpperCase()} · {health.device.name}
-              {health.device.vram_gb ? ` · ${health.device.vram_gb} GB` : ""}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-neutral-400" title="FilmCraft: writes a native .fcproj project">
-            <Dot tone={health.filmcraft ? "ok" : "off"} />
-            <span className="truncate">{health.filmcraft ? health.filmcraft : "FilmCraft not found"}</span>
-          </div>
-          <div className="flex items-center gap-2 text-neutral-400" title="Adobe Premiere Pro (imports exports/timeline.xml)">
-            <Dot tone={health.premiere.length ? "ok" : "off"} />
-            <span className="truncate">{health.premiere.length ? health.premiere.join(", ") : "Premiere: XML export"}</span>
-          </div>
-        </>
-      )}
-    </div>
-  );
+  const offline = HOSTED && !health;
 
   return (
-    <div className="flex h-full flex-col lg:flex-row">
-      <aside className="flex shrink-0 flex-col gap-4 border-b border-neutral-800/80 bg-neutral-950/80 px-4 py-3 backdrop-blur-md lg:w-60 lg:border-b-0 lg:border-r lg:py-5">
-        <div className="flex items-center gap-4 lg:block">
-          <a href="#/new" className="flex items-center gap-2.5 lg:mb-6 lg:px-1">
-            <Logo />
-            <span className="text-[15px] font-semibold tracking-tight text-white">
-              Reel<span className="text-ember-400">Forge</span>
-            </span>
-          </a>
-          <nav className="flex gap-1 lg:flex-col">
-            {nav("new", "New job", "#/new", <path d="M12 5v14M5 12h14" />)}
-            {nav("history", "Projects", "#/history", <path d="M3 7.5h18M3 12h18M3 16.5h12" />)}
+    <div className="flex h-full flex-col">
+      <header className="flex shrink-0 items-center gap-x-5 border-b border-neutral-800 px-5 sm:gap-x-8 lg:px-12">
+        <a href="#/" className="flex items-center gap-2.5" aria-label="ReelForge home">
+          <Logo size={28} />
+          <span className="hidden text-[18px] font-semibold text-white sm:inline">ReelForge</span>
+        </a>
+        {!offline && (
+          <nav className="flex gap-x-5 text-[15px] sm:gap-x-7">
+            {nav("Projects", "#/", route.name === "home" || route.name === "project" || route.name === "review")}
+            {nav("My clips", "#/clips", route.name === "clips")}
+            {nav("Learning", "#/learning", route.name === "learning")}
           </nav>
-          <div className="ml-auto lg:hidden">{health && <span className="text-xs text-neutral-600">v{health.version}</span>}</div>
+        )}
+        <div data-testid="engine-status" className="ml-auto flex items-center gap-2 py-4 text-[13px] text-neutral-300">
+          <Dot tone={engineDown ? "warn" : health ? "ok" : "busy"} />
+          <span data-testid={health ? "device" : undefined}>{engineDown ? "Not running" : health ? "Ready" : "Connecting"}</span>
         </div>
-        <div className="lg:mt-auto">
-          <div className="eyebrow mb-2 hidden px-1 lg:block">This computer</div>
-          <div className="lg:rounded-xl lg:border lg:border-neutral-800 lg:bg-neutral-900/60 lg:p-3">{status}</div>
-          {health && <div className="mt-3 hidden px-1 text-[11px] text-neutral-600 lg:block">ReelForge v{health.version} · runs locally</div>}
-        </div>
-      </aside>
+      </header>
       <main className="min-h-0 flex-1 overflow-auto">
-        {HOSTED && !health ? (
+        {offline ? (
           <Connect checking={checking} onRetry={() => setTick((n) => n + 1)} />
         ) : (
           <>
-            {route.name === "new" && <NewJob health={health} />}
-            {route.name === "history" && <History />}
-            {route.name === "job" && <JobView id={route.id} health={health} />}
+            {route.name === "home" && <Home />}
+            {route.name === "clips" && <Clips />}
+            {route.name === "learning" && <Learning />}
+            {route.name === "project" && <Project key={route.id} id={route.id} tab={route.tab} health={health} />}
             {route.name === "review" && <ReviewScreen id={route.id} />}
           </>
         )}

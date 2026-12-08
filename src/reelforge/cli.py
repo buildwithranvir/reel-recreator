@@ -165,6 +165,28 @@ def train(
 
 
 @app.command()
+def remake(
+    reel: Path = typer.Argument(..., help="The reel to recreate."),
+    out: Path = typer.Option(Path("out"), "--out"),
+    name: str = typer.Option("", "--name", help="Name of the CapCut project."),
+    effects: bool = typer.Option(True, "--effects/--no-effects", help="Mask effects and words behind the person."),
+    captions: bool = typer.Option(True, "--captions/--no-captions"),
+    render_only: bool = typer.Option(False, "--render-only", help="Render the saved plan.json again."),
+) -> None:
+    """Recreate a reel with your own clips."""
+    setup_logging()
+    from .editor.remake import RemakeOptions, run as go
+
+    try:
+        for phase in ("render",) if render_only else ("study", "edit"):
+            res = go(RemakeOptions(str(reel), out, name=name, effects=effects, captions=captions, phase=phase))
+    except ReelForgeError as exc:
+        _fail(exc)
+        return
+    typer.secho(f"Done: {res.out_dir / 'final.mp4'}", fg="green")
+
+
+@app.command()
 def capcut(
     out_dir: Path = typer.Argument(..., help="An existing out/<reel_id> folder."),
     launch: bool = typer.Option(True, "--launch/--no-launch", help="Start CapCut afterwards."),

@@ -40,6 +40,11 @@ export interface Job {
     text_layers?: boolean | null;
   };
   has_thumb: boolean;
+  kind?: "remake" | "rebuild";
+  labels?: { key: string; label: string }[];
+  phase?: "study" | "edit" | "render";
+  edited?: boolean;
+  layers_job?: string | null;
   progress?: Record<string, { progress: number; message: string }>;
   files?: Record<string, boolean>;
   report?: {
@@ -130,6 +135,63 @@ export interface Health {
   capcut?: boolean;
   stages: { key: string; label: string }[];
   out_root: string;
+}
+
+export interface Clip {
+  id: string;
+  name: string;
+  mb: number;
+  removable: boolean;
+}
+
+export interface ShotRow {
+  id: number;
+  shots: number[];
+  title: string;
+  tip: string;
+  seconds: number;
+  at: number;
+  clip: string | null;
+  quick: boolean;
+}
+
+export interface ShotListData {
+  shots: { start: number; end: number }[];
+  rows: ShotRow[];
+  missing: number;
+}
+
+export interface TasteData {
+  edits: number;
+  zoom: number;
+  log: { when: number; text: string }[];
+  notes: { when: number; text: string; reel: string }[];
+  tr: Record<string, number>;
+  fx: Record<string, number>;
+  text: Record<string, number>;
+  names: Record<string, string>;
+}
+
+export interface Plan {
+  shots: { i: number; start: number; end: number; option: number | null; options: string[]; tr: string | null; zoom: string; fx: string | null }[];
+  words: { i: number; t: string; start: number; behind: boolean }[];
+  transitions: string[];
+  effects: string[];
+}
+
+export interface ShotChange {
+  i?: number;
+  option?: number;
+  tr?: string | null;
+  zoom?: string;
+  fx?: string | null;
+}
+
+export interface WordChange {
+  i?: number;
+  t?: string;
+  spot?: number | null;
+  deleted?: boolean;
 }
 
 export interface LogRow {
@@ -274,6 +336,33 @@ export const api = {
     rf(`/api/jobs/${id}/regenerate`, { method: "POST" }).then((r) =>
       handle<{ ok: boolean; seconds: number; cut_beat_summary: string | null; labels: string }>(r),
     ),
+  clips: () => rf("/api/clips").then((r) => handle<Clip[]>(r)),
+  addClips: (form: FormData) => rf("/api/clips", { method: "POST", body: form }).then((r) => handle<{ ids: string[] }>(r)),
+  removeClip: (id: string) => rf(`/api/clips/${id}`, { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
+  clipThumb: (id: string) => u(`/api/clips/${id}/thumb`),
+  remake: (form: FormData) => rf("/api/remake", { method: "POST", body: form }).then((r) => handle<{ id: string }>(r)),
+  shotList: (id: string) => rf(`/api/jobs/${id}/shotlist`).then((r) => handle<ShotListData>(r)),
+  refUrl: (id: string, ms: number) => u(`/api/jobs/${id}/ref/${ms}`),
+  startEdit: (id: string, b: { assign: Record<string, string[]>; captions: boolean; effects: boolean }) =>
+    rf(`/api/jobs/${id}/edit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) =>
+      handle<{ ok: boolean }>(r),
+    ),
+  startLayers: (id: string, removeText: boolean) =>
+    rf(`/api/jobs/${id}/layers`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ remove_text: removeText }) }).then((r) =>
+      handle<{ id: string }>(r),
+    ),
+  verdict: (id: string, b: { verdict: Record<string, number>; note: string }) =>
+    rf(`/api/jobs/${id}/verdict`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) =>
+      handle<{ learned: string[] }>(r),
+    ),
+  taste: () => rf("/api/taste").then((r) => handle<TasteData>(r)),
+  forgetTaste: () => rf("/api/taste", { method: "DELETE" }).then((r) => handle<{ ok: boolean }>(r)),
+  plan: (id: string) => rf(`/api/jobs/${id}/plan`).then((r) => handle<Plan>(r)),
+  savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[] }) =>
+    rf(`/api/jobs/${id}/plan`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(c) }).then((r) =>
+      handle<{ ok: boolean }>(r),
+    ),
+  shotUrl: (id: string, i: number, k: number) => u(`/api/jobs/${id}/shot/${i}/${k}`),
   fileUrl: (id: string, kind: string, download = false) =>
     u(`/api/jobs/${id}/file/${kind}${download ? "?download=true" : ""}`),
   eventsUrl: (id: string) => u(`/api/jobs/${id}/events`),

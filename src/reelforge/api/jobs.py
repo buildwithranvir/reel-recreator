@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
+from ..editor import remake
 from ..errors import Cancelled, ReelForgeError
 from ..pipeline import STAGE_LABELS, STAGES, RunOptions, options_dict, run_pipeline
 
@@ -31,6 +32,11 @@ CREATE TABLE IF NOT EXISTS logs (
 """
 
 
+def blank_stages(opts: dict[str, Any]) -> dict[str, Any]:
+    names = remake.PHASES[opts.get("phase", "study")] if opts.get("kind") == "remake" else STAGES
+    return {s: {"status": "pending", "seconds": 0, "summary": "", "confidence": None} for s in names}
+
+
 class JobStore:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,7 +52,7 @@ class JobStore:
 
     def create(self, source: str, opts: dict[str, Any]) -> str:
         jid = uuid.uuid4().hex[:12]
-        stages = {s: {"status": "pending", "seconds": 0, "summary": "", "confidence": None} for s in STAGES}
+        stages = blank_stages(opts)
         with self._lock, self._conn() as c:
             c.execute("INSERT INTO jobs (id, created, status, source, options, stages) VALUES (?,?,?,?,?,?)",
                       (jid, time.time(), "queued", source, json.dumps(opts), json.dumps(stages)))
@@ -59,6 +65,12 @@ class JobStore:
         vals = [json.dumps(v) if k in ("error", "stages", "options") and v is not None else v for k, v in fields.items()]
         with self._lock, self._conn() as c:
             c.execute(f"UPDATE jobs SET {cols} WHERE id = ?", (*vals, jid))
+
+    def set_option(self, jid: str, **change: Any) -> None:
+        with self._lock, self._conn() as c:
+            row = c.execute("SELECT options FROM jobs WHERE id = ?", (jid,)).fetchone()
+            if row is not None:
+                c.execute("UPDATE jobs SET options = ? WHERE id = ?", (json.dumps({**json.loads(row["options"]), **change}), jid))
 
     def update_stage(self, jid: str, stage: str, **data: Any) -> None:
         with self._lock, self._conn() as c:
@@ -147,11 +159,25 @@ class Worker:
             self.q.put(jid)
         self.thread.start()
 
-    def submit(self, source: str, opts: RunOptions) -> str:
-        d = options_dict(opts)
+    def submit(self, source: str, opts: RunOptions, parent: str = "") -> str:
+        d = {**options_dict(opts), "parent": parent}
         jid = self.store.create(source, d)
         self.q.put(jid)
         return jid
+
+    def submit_remake(self, opts: "remake.RemakeOptions") -> str:
+        jid = self.store.create(opts.source, remake.options_dict(opts))
+        self.q.put(jid)
+        return jid
+
+    def again(self, jid: str, **change: Any) -> None:
+        """Run the next phase of a remake (see remake.PHASES)."""
+        job = self.store.get(jid)
+        if job["status"] in ("queued", "running"):
+            raise ReelForgeError("ReelForge is still working on this reel.", "Wait until it is done.")
+        o = {**job["options"], **change}
+        self.store.update(jid, status="queued", options=o, stages=blank_stages(o), error=None, started=None, finished=None)
+        self.q.put(jid)
 
     def cancel(self, jid: str) -> bool:
         job = self.store.get(jid)
@@ -177,9 +203,15 @@ class Worker:
     def _run(self, job: dict[str, Any]) -> None:
         jid = job["id"]
         o = job["options"]
-        opts = RunOptions(source=o["source"], out_root=Path(o.get("out_root") or self.out_root), mode=o["mode"],
-                          inpaint=o.get("inpaint"), text_layers=o.get("text_layers", True),
-                          motion=o.get("motion"), apply_motion=o.get("apply_motion", False))
+        if o.get("kind") == "remake":
+            go, opts = remake.run, remake.RemakeOptions(
+                source=o["source"], out_root=Path(o.get("out_root") or self.out_root), clips=o.get("clips") or [],
+                effects=o.get("effects", True), captions=o.get("captions", True), name=o.get("name", ""),
+                phase=o.get("phase", "study"), assign=o.get("assign") or {})
+        else:
+            go, opts = run_pipeline, RunOptions(
+                source=o["source"], out_root=Path(o.get("out_root") or self.out_root), mode=o["mode"], inpaint=o.get("inpaint"),
+                text_layers=o.get("text_layers", True), motion=o.get("motion"), apply_motion=o.get("apply_motion", False))
         cancel = threading.Event()
         self.cancels[jid] = cancel
         self.current = jid
@@ -201,7 +233,7 @@ class Worker:
                 self.progress[jid][ev["stage"]] = {"progress": ev["progress"], "message": ev.get("message", "")}
 
         try:
-            res = run_pipeline(opts, on_event=on_event, cancel=cancel)
+            res = go(opts, on_event=on_event, cancel=cancel)
             dur = res.report.get("probe", {}).get("duration")
             title = res.report.get("meta", {}).get("title") or Path(o["source"]).stem
             failed = [s["name"] for s in res.report["stages"] if s["status"] == "failed"]

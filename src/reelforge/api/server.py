@@ -30,6 +30,7 @@ from ..ingest import check_video_file
 from .security import LocalEngineGuard
 from ..paths import OutputLayout, app_db_path, reelforge_home
 from ..pipeline import RunOptions, regenerate
+from ..editor import library, remake, taste
 from .jobs import JobStore, Worker, stage_labels
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ EXPORT_FILES = {
     "vocals": "stems/vocals.wav", "music": "stems/music.wav", "drums": "stems/drums.wav", "bass": "stems/bass.wav",
     "other": "stems/other.wav", "original": "stems/original.wav",
     "filmcraft_project": "exports/timeline.fcproj", "filmcraft_xml": "exports/timeline_filmcraft.xml",
-    "capcut_zip": "exports/capcut_draft.zip",
+    "capcut_zip": "exports/capcut_draft.zip", "final": "final.mp4",
 }
 
 
@@ -144,7 +145,9 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     @app.get("/api/jobs")
     def list_jobs() -> list[dict[str, Any]]:
-        return [_public(j) for j in store.list()]
+        have = store.list()
+        ids = {j["id"] for j in have}
+        return [_public(j) for j in have if j["options"].get("parent") not in ids]  # layers show inside their project
 
     @app.get("/api/jobs/{jid}")
     def get_job(jid: str) -> dict[str, Any]:
@@ -168,7 +171,10 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     @app.delete("/api/jobs/{jid}")
     def delete_job(jid: str) -> dict[str, bool]:
-        job_or_404(jid)
+        job = job_or_404(jid)
+        child = job["options"].get("layers_job")
+        if child and store.get(child):
+            worker.delete(child)
         return {"ok": worker.delete(jid)}
 
     @app.get("/api/jobs/{jid}/events")
@@ -247,7 +253,16 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         """Install the job's CapCut draft (again) and start CapCut, where it is listed under Projects."""
         from ..writers.capcut import capcut_drafts_root, install_capcut_draft, launch_capcut
 
-        drafts = sorted((layout_of(job_or_404(jid)).root / "exports" / "capcut").glob("*/draft_content.json"))
+        from ..writers.capcut import capcut_running
+
+        job = job_or_404(jid)
+        if job["options"].get("kind") == "remake":
+            made = remake.draft_of(layout_of(job).root)
+            if capcut_running() and made:  # CapCut rewrites its project list when it closes
+                raise ReelForgeError("CapCut is open.", "Close CapCut, then press the button again.")
+            drafts = [made / "draft_content.json"] if made else []
+        else:
+            drafts = sorted((layout_of(job).root / "exports" / "capcut").glob("*/draft_content.json"))
         if not drafts:
             raise ReelForgeError("No CapCut draft for this job.", "Press Save & regenerate in Review (or run the job again).")
         if capcut_drafts_root() is None:
@@ -257,6 +272,191 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         dest = install_capcut_draft(drafts[0].parent)
         launch_capcut()
         return {"ok": True, "draft": dest.name}
+
+    # ------------------------------------------------------------------ the personal editor
+    async def keep(up: UploadFile, folder: Path) -> Path:
+        dst = folder / Path(up.filename or "video.mp4").name
+        n = 2
+        while dst.exists():
+            dst = folder / f"{Path(up.filename or 'video.mp4').stem} ({n}){Path(up.filename or '').suffix}"
+            n += 1
+        tmp = dst.with_name(dst.name + ".part")
+        with tmp.open("wb") as f:
+            while chunk := await up.read(1 << 20):
+                f.write(chunk)
+        tmp.replace(dst)
+        return dst
+
+    @app.get("/api/clips")
+    def list_clips() -> list[dict[str, Any]]:
+        return [{"id": k, "name": p.name, "mb": round(p.stat().st_size / 1e6, 1), "removable": library.home() in p.parents}
+                for k, p in library.clips().items()]
+
+    @app.post("/api/clips")
+    async def add_clips(files: list[UploadFile] = File(...)) -> dict[str, Any]:
+        ids = []
+        for up in files:
+            if Path(up.filename or "").suffix.lower() not in library.VIDEO:
+                raise ReelForgeError(f"{up.filename} is not a video.", "Use .mp4 or .mov clips.")
+            p = await keep(up, library.home())
+            try:
+                check_video_file(p)
+            except ReelForgeError:
+                p.unlink(missing_ok=True)
+                raise
+            ids.append(library.clip_id(p))
+        return {"ids": ids}
+
+    def clip_or_404(cid: str) -> Path:
+        p = library.clips().get(cid)
+        if p is None:
+            raise HTTPException(404, "no such clip")
+        return p
+
+    @app.delete("/api/clips/{cid}")
+    def drop_clip(cid: str) -> dict[str, bool]:
+        p = clip_or_404(cid)
+        if library.home() not in p.parents:
+            raise ReelForgeError("This clip is in your own folder.", "Delete it there.")
+        p.unlink()
+        return {"ok": True}
+
+    @app.get("/api/clips/{cid}/thumb")
+    def clip_thumb(cid: str) -> FileResponse:
+        return FileResponse(library.thumb(cid, clip_or_404(cid)))
+
+    @app.post("/api/remake")
+    async def make_remake(path: str = Form(""), name: str = Form(""), file: Optional[UploadFile] = File(None)) -> dict:
+        """Take a reel apart. Editing it is a second step (/edit)."""
+        source = path.strip().strip('"')
+        if file is not None and file.filename:
+            up = reelforge_home() / "uploads" / uuid.uuid4().hex[:8]
+            up.mkdir(parents=True, exist_ok=True)
+            source = str(await keep(file, up))
+        if not source:
+            raise ReelForgeError("No reel given.", "Drop the reel you want to recreate.")
+        check_video_file(Path(source))
+        clean = re.sub(r'[<>:"/\\|?*]', "", name).strip(" .")[:60] or Path(source).stem
+        return {"id": worker.submit_remake(remake.RemakeOptions(source, out_root, name=clean))}
+
+    @app.get("/api/jobs/{jid}/shotlist")
+    def get_shotlist(jid: str) -> dict[str, Any]:
+        return remake.shot_list(layout_of(job_or_404(jid)).root)
+
+    @app.get("/api/jobs/{jid}/ref/{ms}")
+    def ref_still(jid: str, ms: int) -> FileResponse:
+        """A frame of the reference, without its bars."""
+        from ..ffmpeg import ffmpeg as ff
+
+        root = layout_of(job_or_404(jid)).root
+        out = root / "stills" / f"{ms}.jpg"
+        if not out.is_file():
+            x, y, w, h = remake.load_study(root)["pic"]
+            out.parent.mkdir(parents=True, exist_ok=True)
+            ff(["-ss", f"{max(0, ms) / 1000:.3f}", "-i", str(root / "media" / "source.mp4"), "-frames:v", "1", "-vf",
+                f"crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},scale=360:-2", str(out)], what="still")
+        return FileResponse(out)
+
+    @app.post("/api/jobs/{jid}/edit")
+    async def start_edit(jid: str, request: Request) -> dict[str, bool]:
+        job = job_or_404(jid)
+        remake.load_study(layout_of(job).root)
+        if not library.clips():
+            raise ReelForgeError("You have no clips yet.", "Add some of your own videos first.")
+        b = await request.json()
+        worker.again(jid, phase="edit", clips=[str(x) for x in b.get("clips", [])], effects=bool(b.get("effects", True)),
+                     captions=bool(b.get("captions", True)),
+                     assign={str(k): [str(x) for x in v] for k, v in (b.get("assign") or {}).items()})
+        return {"ok": True}
+
+    @app.post("/api/jobs/{jid}/layers")
+    async def start_layers(jid: str, request: Request) -> dict[str, str]:
+        """Separate the project's reel into layers: a job of its own, kept with the project."""
+        job = job_or_404(jid)
+        if job["options"].get("kind") != "remake":
+            raise ReelForgeError("This project is already its layers.", "")
+        old = job["options"].get("layers_job")
+        if old and store.get(old):
+            return {"id": old}
+        if not Path(job["source"]).is_file():
+            raise ReelForgeError("The reel's file is gone.", "Drop the reel in again.")
+        b = await request.json()
+        child = worker.submit(job["source"], RunOptions(source=job["source"], out_root=out_root, inpaint=bool(b.get("remove_text"))),
+                              parent=jid)
+        store.set_option(jid, layers_job=child)
+        return {"id": child}
+
+    @app.post("/api/jobs/{jid}/verdict")
+    async def verdict(jid: str, request: Request) -> dict[str, Any]:
+        job = job_or_404(jid)
+        b = await request.json()
+        v = {k: int(x) for k, x in (b.get("verdict") or {}).items() if k in ("zooms", "transitions", "text", "effects", "clips")}
+        return {"learned": taste.learn_verdict(remake.load_plan(layout_of(job).root), v, str(b.get("note") or ""),
+                                               job.get("title") or job["options"].get("name", ""))}
+
+    @app.get("/api/taste")
+    def get_taste() -> dict[str, Any]:
+        t = taste.load()
+        return {"edits": t["edits"], "zoom": t["zoom"], "log": t["log"][::-1][:60], "notes": t["notes"][::-1][:30],
+                "tr": t["tr"], "fx": t["fx"], "text": t["text"], "names": taste.NAMES}
+
+    @app.delete("/api/taste")
+    def forget_taste() -> dict[str, bool]:
+        taste.reset()
+        return {"ok": True}
+
+    @app.get("/api/jobs/{jid}/plan")
+    def get_plan(jid: str) -> dict[str, Any]:
+        E = remake.load_plan(layout_of(job_or_404(jid)).root)
+        shots = []
+        for i, s in enumerate(E["shots"]):
+            now = next((k for k, o in enumerate(s.get("options", [])) if o["src"] == s["src"] and o["t"] == s["t"]), None)
+            shots.append({"i": i, "start": E["shots"][i - 1]["end"] / E["fps"] if i else 0, "end": s["end"] / E["fps"], "option": now,
+                          "clip": Path(s["src"]).name, "options": [Path(o["src"]).name for o in s.get("options", [])],
+                          "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None})
+        return {"shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
+                "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "behind": bool(w.get("behind"))}
+                          for k, w in enumerate(E["words"])]}
+
+    @app.get("/api/jobs/{jid}/shot/{i}/{k}")
+    def shot_still(jid: str, i: int, k: int) -> FileResponse:
+        """What option k of shot i looks like."""
+        import hashlib
+
+        from ..ffmpeg import ffmpeg as ff
+
+        root = layout_of(job_or_404(jid)).root
+        E = remake.load_plan(root)
+        try:
+            o = E["shots"][i]["options"][k]
+        except IndexError:
+            raise HTTPException(404, "no such shot") from None
+        w, h = E["pic"][2:]
+        cx, cy, cw = o["crop"]
+        ch = int(cw * h / w) // 2 * 2
+        out = root / "render" / "stills" / (hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()[:16] + ".jpg")
+        if not out.is_file():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            ff(["-ss", f"{o['t'] + .2:.2f}", "-i", o["src"], "-frames:v", "1", "-vf",
+                f"crop={cw}:{ch}:{int(cx - cw / 2)}:{int(cy - ch / 2)},scale=240:-2,eq=gamma=1.15", str(out)], what="still")
+        return FileResponse(out)
+
+    @app.put("/api/jobs/{jid}/plan")
+    async def put_plan(jid: str, request: Request) -> dict[str, bool]:
+        job = job_or_404(jid)
+        if job["status"] in ("queued", "running"):
+            raise ReelForgeError("This reel is still being edited.", "Wait until it is done.")
+        root = layout_of(job).root
+        body = await request.json()
+        try:
+            shots, words = body.get("shots", []), body.get("words", [])
+            E = remake.edit_plan(remake.load_plan(root), shots, words)
+            taste.learn_changes(remake.load_plan(root), shots, words)
+        except (IndexError, KeyError, TypeError, ValueError) as exc:
+            raise ReelForgeError("That change does not fit this edit.", "Reload the page and try again.") from exc
+        remake.save_plan(root, E)
+        worker.again(jid, phase="render")
+        return {"ok": True}
 
     # ------------------------------------------------------------------ review (UI v2)
     @app.get("/api/jobs/{jid}/review")
@@ -331,6 +531,13 @@ def _public(job: dict[str, Any]) -> dict[str, Any]:
     d = {k: job.get(k) for k in ("id", "created", "started", "finished", "status", "source", "reel_id", "out_dir",
                                  "title", "duration", "device", "error", "stages")}
     d["options"] = {k: job["options"].get(k) for k in ("mode", "inpaint", "motion", "apply_motion", "text_layers")}
+    d["kind"] = job["options"].get("kind", "rebuild")
+    if d["kind"] == "remake":
+        d["layers_job"] = job["options"].get("layers_job")
+        d["phase"] = job["options"].get("phase", "study")
+        d["labels"] = [{"key": k, "label": remake.LABELS[k]} for k in remake.PHASES[d["phase"]]]
+        d["edited"] = bool(job.get("out_dir")) and (Path(job["out_dir"]) / "final.mp4").is_file()
+        d["title"] = job.get("title") or job["options"].get("name")
     d["has_thumb"] = bool(job.get("out_dir")) and (Path(job["out_dir"]) / "media" / "thumb.jpg").is_file()
     return d
 

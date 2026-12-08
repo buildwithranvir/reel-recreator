@@ -1,80 +1,103 @@
 @import "tailwindcss";
 
-/* ReelForge design tokens: cool "ink" neutrals, one warm ember accent (the forge), semantic greens/ambers/reds. */
+/* A dark green edit suite, black film, and one yellow for "go". The neutral and ember scales are remapped, so every screen
+   shares the same palette. */
+@font-face { font-family: "Familjen"; src: url("/fonts/FamiljenGrotesk-400.ttf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Familjen"; src: url("/fonts/FamiljenGrotesk-600.ttf"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Big Shoulders"; src: url("/fonts/BigShoulders-800.ttf"); font-weight: 800; font-display: swap; }
+
 @theme {
-  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --font-sans: "Familjen", "Segoe UI", system-ui, sans-serif;
+  --font-poster: "Big Shoulders", "Familjen", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
 
-  --color-neutral-50: #f6f7f9;
-  --color-neutral-100: #eceef2;
-  --color-neutral-200: #d5d9e0;
-  --color-neutral-300: #b3b9c4;
-  --color-neutral-400: #8b93a1;
-  --color-neutral-500: #697180;
-  --color-neutral-600: #4b5260;
-  --color-neutral-700: #343a46;
-  --color-neutral-800: #232832;
-  --color-neutral-900: #161a22;
-  --color-neutral-950: #0c0e13;
+  --color-neutral-50: #fbfdf8;
+  --color-neutral-100: #f1f6ee;
+  --color-neutral-200: #dfe9e0;
+  --color-neutral-300: #c6d8cd;
+  --color-neutral-400: #a6c2b6;
+  --color-neutral-500: #86a89a;
+  --color-neutral-600: #55746a;
+  --color-neutral-700: #35544b;
+  --color-neutral-800: #233d36;
+  --color-neutral-900: #0d211c;
+  --color-neutral-950: #132b25;
 
-  --color-ember-50: #fff4ed;
-  --color-ember-100: #ffe5d4;
-  --color-ember-200: #ffc7a8;
-  --color-ember-300: #ffa070;
-  --color-ember-400: #ff7a45;
-  --color-ember-500: #f75c25;
-  --color-ember-600: #e2431a;
-  --color-ember-700: #bb3217;
-  --color-ember-800: #952a1a;
-  --color-ember-900: #782619;
-  --color-ember-950: #41100a;
+  --color-ember-50: #fff3f0;
+  --color-ember-100: #ffe3dd;
+  --color-ember-200: #ffc9be;
+  --color-ember-300: #ffa796;
+  --color-ember-400: #ff7a61;
+  --color-ember-500: #f4533a;
+  --color-ember-600: #d93e27;
+  --color-ember-700: #b22f1b;
+  --color-ember-800: #8c2717;
+  --color-ember-900: #6f2116;
+  --color-ember-950: #3d0f08;
+
+  --color-film: #060a08;
+  --color-ink: #231d10;
+  --color-go: #ffd23f;
 }
 
+:root { color-scheme: dark; }
 html, body, #root { height: 100%; }
 body {
-  font-size: 13px;
-  background:
-    radial-gradient(1200px 500px at 85% -10%, rgb(247 92 37 / 0.08), transparent 60%),
-    radial-gradient(900px 400px at -10% 110%, rgb(96 120 255 / 0.05), transparent 60%),
-    var(--color-neutral-950);
+  font-size: 15px;
+  color: var(--color-neutral-100);
+  background-color: var(--color-neutral-950);
   -webkit-font-smoothing: antialiased;
 }
-::selection { background: rgb(247 92 37 / 0.35); }
-::-webkit-scrollbar { width: 8px; height: 8px; }
-::-webkit-scrollbar-thumb { background: var(--color-neutral-700); border-radius: 4px; }
+::selection { background: var(--color-go); color: var(--color-ink); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--color-neutral-700); }
 ::-webkit-scrollbar-track { background: transparent; }
-input[type="radio"], input[type="checkbox"] { accent-color: var(--color-ember-500); }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--color-go); }
+:focus-visible { outline: 3px solid var(--color-go); outline-offset: 2px; }
+select.field option { background: var(--color-neutral-900); color: var(--color-neutral-100); }
 
 @layer components {
-  .card {
-    @apply rounded-xl border border-neutral-800 bg-neutral-900/60 backdrop-blur-sm;
-  }
+  .card { @apply bg-neutral-900/70; }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3.5 py-2
-      font-medium text-neutral-200 transition-colors hover:border-neutral-500 hover:bg-neutral-800
-      disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-[3px] border-2 border-neutral-600 px-3.5 py-1.5 font-semibold
+      text-neutral-100 transition-colors hover:border-neutral-100 disabled:cursor-not-allowed disabled:opacity-40;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-ember-500 px-4 py-2 font-semibold text-white
-      shadow-[0_0_0_1px_rgb(255_255_255/0.08)_inset,0_8px_24px_-8px_rgb(247_92_37/0.6)] transition-colors
-      hover:bg-ember-400 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-[3px] bg-go px-5 py-2 font-semibold text-ink transition-colors
+      hover:bg-white disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400;
   }
-  .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-900/80 px-2.5 py-1 text-xs
-      text-neutral-400;
-  }
+  .chip { @apply inline-flex items-center gap-1.5 bg-neutral-900/80 px-2.5 py-1 text-xs text-neutral-300; }
   .field {
-    @apply w-full rounded-lg border border-neutral-800 bg-neutral-950/60 px-3 py-2 text-neutral-100 outline-none
-      transition-colors placeholder:text-neutral-600 focus:border-ember-500/60 disabled:opacity-40;
+    @apply w-full rounded-[3px] border-2 border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-100 outline-none
+      placeholder:text-neutral-500 focus:border-go disabled:opacity-40;
   }
   .checker {
-    background-color: #1b1f27;
-    background-image: linear-gradient(45deg, #242a35 25%, transparent 25%), linear-gradient(-45deg, #242a35 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #242a35 75%), linear-gradient(-45deg, transparent 75%, #242a35 75%);
+    background-color: #1b1f1d;
+    background-image: linear-gradient(45deg, #252b28 25%, transparent 25%), linear-gradient(-45deg, #252b28 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #252b28 75%), linear-gradient(-45deg, transparent 75%, #252b28 75%);
     background-size: 12px 12px;
     background-position: 0 0, 0 6px, 6px -6px, -6px 0;
   }
-  .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-neutral-500;
+  .eyebrow { @apply text-[13px] font-semibold text-neutral-400; }
+  .poster { @apply font-poster font-extrabold uppercase leading-[0.9] tracking-[-0.01em] text-white; }
+
+  .heading { @apply text-[21px] font-semibold leading-tight text-white; }
+  .page-title { @apply text-[34px] font-semibold leading-tight tracking-tight text-white; }
+
+  /* film: black band with perforations along both edges */
+  .film { @apply relative bg-film py-[22px]; }
+  .film::before, .film::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    height: 12px;
+    background: repeating-linear-gradient(90deg, transparent 0 9px, var(--perf, var(--color-neutral-950)) 9px 18px);
+    pointer-events: none;
   }
+  .film::before { top: 5px; }
+  .film::after { bottom: 5px; }
 }
+
+@keyframes run { to { background-position: -18px 0; } }
+.film-run::before, .film-run::after { background-size: 18px 100%; animation: run 0.5s linear infinite; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }

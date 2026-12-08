@@ -1,0 +1,87 @@
+"""The user's raw clips: where they are, and what is in each of them (kept in a cache, so a clip is looked at once)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from ..paths import reelforge_home
+from . import needs, vision
+
+log = logging.getLogger(__name__)
+VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+RATE = 2.5  # looks per second
+VERSION = 4
+
+
+def home() -> Path:
+    """Where uploaded clips go."""
+    p = reelforge_home() / "clips"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def folders() -> list[Path]:
+    """The upload folder plus any folder listed in clip_folders.json."""
+    f = reelforge_home() / "clip_folders.json"
+    extra = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
+    return [home(), *[Path(x) for x in extra if Path(x).is_dir()]]
+
+
+def clip_id(p: Path) -> str:
+    st = p.stat()
+    return hashlib.sha1(f"{VERSION}|{p.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:14]
+
+
+def clips() -> dict[str, Path]:
+    out = {}
+    for d in folders():
+        for p in sorted(d.rglob("*")):
+            if p.suffix.lower() in VIDEO and p.is_file():
+                out[clip_id(p)] = p
+    return out
+
+
+def _cache(cid: str) -> Path:
+    d = reelforge_home() / "clips_index"
+    d.mkdir(parents=True, exist_ok=True)
+    return d / cid
+
+
+def thumb(cid: str, p: Path) -> Path:
+    out = _cache(cid).with_suffix(".jpg")
+    if not out.is_file():
+        from ..ffmpeg import thumbnail
+
+        thumbnail(p, out, at=vision.size_of(p)[2] * .4)
+    return out
+
+
+def look(cid: str, p: Path) -> dict:
+    """{w, h, dur, t[], lum[], sharp[], move[], faces[], emb[n, 512]} one row per look."""
+    jf, nf = _cache(cid).with_suffix(".json"), _cache(cid).with_suffix(".npy")
+    if jf.is_file() and nf.is_file():
+        d = json.loads(jf.read_text(encoding="utf-8"))
+        d["emb"] = np.load(nf)
+        return d
+    w, h, dur = vision.size_of(p)
+    k = 640 / max(w, h)
+    sw, sh = int(w * k) // 2 * 2, int(h * k) // 2 * 2
+    fr = vision.sample(p, RATE, sw, sh)
+    g = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in fr]
+    move = [float(cv2.absdiff(a, b).mean()) for a, b in zip(g, g[1:])]
+    d = dict(w=w, h=h, dur=dur, t=[round(i / RATE, 3) for i in range(len(fr))], lum=[float(x.mean()) / 255 for x in g],
+             sharp=[float(cv2.Laplacian(x, cv2.CV_32F).var() / (x.var() + 60)) for x in g],
+             move=move + move[-1:] if move else [0.0] * len(g), faces=[vision.faces(f) for f in fr],
+             lit=[float((x > 46).mean()) for x in g])
+    d["flipped"] = [vision.upside_down(f) for f in fr]  # the phone was the wrong way round here
+    emb = vision.embed(list(fr))
+    d["good"] = [round(float(x), 4) for x in needs.quality(emb)]
+    np.save(nf, emb)
+    jf.write_text(json.dumps(d), encoding="utf-8")
+    d["emb"] = emb
+    return d

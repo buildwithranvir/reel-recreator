@@ -1,108 +1,85 @@
 import { useState } from "react";
 import { DEFAULT_ENGINE, REPO_URL, engineUrl, setEngineUrl } from "../api";
+import HowItWorks from "../components/HowItWorks";
+import { Dot } from "../components/Logo";
 
-// Shown by the hosted web app while it cannot reach the ReelForge engine on this computer.
+/** The web app's front page, until it reaches ReelForge on this computer. */
 export default function Connect({ checking, onRetry }: { checking: boolean; onRetry: () => void }) {
   const [url, setUrl] = useState(engineUrl() || DEFAULT_ENGINE);
   const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
-  const engine = engineUrl() || DEFAULT_ENGINE;
-  const code = "rounded bg-neutral-800 px-1.5 py-0.5 font-mono text-[12px] text-neutral-100";
-
   return (
-    <div className="mx-auto max-w-4xl space-y-8 px-6 py-12" data-testid="connect">
-      <div className="space-y-4">
-        <div className="eyebrow">Open-source · local-first · GPU</div>
-        <h1 className="max-w-3xl text-4xl font-semibold leading-[1.1] tracking-tight text-white">
-          Turn a downloaded reel into an <span className="text-ember-400">editable timeline</span>.
-        </h1>
-        <p className="max-w-2xl text-[15px] leading-relaxed text-neutral-400">
-          ReelForge splits the reel at its cuts, separates music and vocals, finds the beats, reads the on-screen
-          captions and transcribes speech, then writes a project you open in FilmCraft or Adobe Premiere Pro. The
-          analysis runs on your own computer. This page only talks to the ReelForge engine on your machine, so your
-          videos never leave it.
-        </p>
-        <div className="flex flex-wrap gap-2 pt-1">
-          {["Cuts + transitions", "Music / vocal stems", "Beat markers", "On-screen text (OCR)", "Speech transcript", "Confidence per layer"].map((f) => (
-            <span key={f} className="chip">{f}</span>
+    <div className="px-5 pb-20 pt-12 lg:px-12 lg:pt-16" data-testid="connect">
+      <div className="grid items-start gap-x-16 gap-y-10 lg:grid-cols-[1fr_440px]">
+        <div>
+          <h1 className="poster text-[clamp(48px,7.4vw,108px)]">
+            Recreate any reel
+            <br />
+            with your clips
+          </h1>
+          <p className="mt-6 max-w-[50ch] text-[18px] leading-snug text-neutral-200">
+            ReelForge studies a reel, tells you what to film, and edits your clips the same way. It runs on your own computer, so your videos never leave it.
+          </p>
+        </div>
+
+        <div className="bg-film p-6">
+          <h2 className="flex items-center gap-2.5 text-[18px] font-semibold text-white">
+            <Dot tone={checking ? "busy" : "warn"} />
+            Start ReelForge to continue
+          </h2>
+          <ol className="mt-4 space-y-3 text-[15px] leading-snug text-neutral-200">
+            <li>
+              <b className="text-white">Open it.</b> Double-click the ReelForge icon on your desktop. This page connects by itself.
+            </li>
+            <li>
+              <b className="text-white">Say yes.</b> If the browser asks to reach your local network, allow it. That is ReelForge on your computer.
+            </li>
+            <li>
+              <b className="text-white">New here?</b>{" "}
+              {REPO_URL ? (
+                <a className="underline underline-offset-4 hover:text-white" href={REPO_URL} target="_blank" rel="noreferrer">
+                  Get ReelForge on GitHub
+                </a>
+              ) : (
+                "Install ReelForge"
+              )}{" "}
+              and run <code className="bg-neutral-900 px-1.5 py-0.5 font-mono text-[13px]">setup.ps1</code>. It needs a Windows PC, ideally with an NVIDIA graphics card.
+            </li>
+          </ol>
+          <button type="button" data-testid="retry" onClick={onRetry} className="btn-primary mt-5">
+            Connect
+          </button>
+          {isSafari && <p className="mt-4 text-[14px] text-ember-300">Safari blocks this. Use Chrome, Edge or Firefox.</p>}
+          <details className="mt-5 text-[14px] text-neutral-300">
+            <summary className="cursor-pointer">Engine address (advanced)</summary>
+            <div className="mt-3 flex gap-2">
+              <input aria-label="Engine address" data-testid="engine-url" className="field font-mono text-[13px]" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <button
+                type="button"
+                className="btn shrink-0"
+                onClick={() => {
+                  setEngineUrl(url);
+                  onRetry();
+                }}
+              >
+                Save & retry
+              </button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div className="film mt-16 -mx-5 lg:-mx-12" aria-hidden>
+        <div className="flex gap-1.5 overflow-hidden px-1.5">
+          {[3, 1, 2, 5, 1, 1, 4, 2, 1, 3, 2].map((w, i) => (
+            <div key={i} className={`h-[110px] rounded-[3px] ${i === 3 ? "bg-go" : "bg-neutral-800"}`} style={{ flex: w }} />
           ))}
         </div>
       </div>
 
-      <div className="card flex flex-wrap items-center gap-3 border-amber-700/40 bg-amber-950/20 p-4">
-        <span className={`inline-block h-2.5 w-2.5 rounded-full ${checking ? "animate-pulse bg-amber-400" : "bg-amber-600"}`} />
-        <div className="min-w-0 flex-1">
-          <div className="font-medium text-amber-200">
-            Waiting for the engine at <code className="font-mono text-amber-100">{engine}</code>
-          </div>
-          <div className="text-xs text-neutral-400">This page checks again every few seconds and connects on its own.</div>
-        </div>
-        <button type="button" data-testid="retry" onClick={onRetry} className="btn-primary">
-          Check again now
-        </button>
+      <div className="mt-14">
+        <HowItWorks />
       </div>
-
-      <ol className="grid gap-3 md:grid-cols-3">
-        <li className="card space-y-2 p-4">
-          <div className="eyebrow">Step 1 · first time only</div>
-          <div className="font-medium text-white">Install ReelForge</div>
-          <div className="text-neutral-400">
-            On a Windows PC (NVIDIA GPU recommended), get the project
-            {REPO_URL ? (
-              <>
-                {" "}from{" "}
-                <a className="text-ember-300 hover:underline" href={REPO_URL} target="_blank" rel="noreferrer">
-                  GitHub
-                </a>
-              </>
-            ) : null}{" "}
-            and run <code className={code}>setup.ps1</code>.
-          </div>
-        </li>
-        <li className="card space-y-2 p-4">
-          <div className="eyebrow">Step 2</div>
-          <div className="font-medium text-white">Start the engine</div>
-          <div className="text-neutral-400">
-            Double-click <code className={code}>ReelForge UI.cmd</code> in the project folder and keep its window
-            open.
-          </div>
-        </li>
-        <li className="card space-y-2 p-4">
-          <div className="eyebrow">Step 3</div>
-          <div className="font-medium text-white">Allow the connection</div>
-          <div className="text-neutral-400">
-            If the browser asks whether this site may access devices on your local network, allow it: that is the
-            engine on your own computer.
-          </div>
-        </li>
-      </ol>
-
-      {isSafari && (
-        <div className="rounded-xl border border-red-800 bg-red-950/30 p-3 text-sm text-red-300">
-          Safari blocks secure websites from reaching local apps. Use Chrome, Edge or Firefox, or open the local UI at{" "}
-          <code>http://127.0.0.1:8765</code>.
-        </div>
-      )}
-
-      <details className="card p-4 text-sm">
-        <summary className="cursor-pointer text-neutral-400">Engine address (advanced)</summary>
-        <div className="mt-3 flex gap-2">
-          <input data-testid="engine-url" className="field font-mono text-[12px]" value={url} onChange={(e) => setUrl(e.target.value)} />
-          <button
-            type="button"
-            className="btn shrink-0"
-            onClick={() => {
-              setEngineUrl(url);
-              onRetry();
-            }}
-          >
-            Save & retry
-          </button>
-        </div>
-        <div className="mt-2 text-xs text-neutral-500">
-          Default {DEFAULT_ENGINE}. Change it only if you started the engine with a different <code>--port</code>.
-        </div>
-      </details>
     </div>
   );
 }

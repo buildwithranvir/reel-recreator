@@ -84,3 +84,11 @@ if (-not $SkipModels) {
 
 Say "reelforge doctor"
 uv run --no-sync reelforge doctor
+
+Say "ReelForge icon on your desktop"
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'ReelForge.lnk'))
+$s.TargetPath = (Resolve-Path '.venv\Scripts\pythonw.exe').Path
+$s.Arguments = '"' + (Resolve-Path 'scripts\ReelForge.pyw').Path + '"'
+$s.WorkingDirectory = (Get-Location).Path
+$s.IconLocation = (Resolve-Path 'src\reelforge\reelforge.ico').Path
+$s.Save()

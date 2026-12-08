@@ -1,21 +1,21 @@
+/** A frame of film with the one that matters lit up. */
 export default function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="rf-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#ffa070" />
-          <stop offset="1" stopColor="#e2431a" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8" fill="#161a22" stroke="#343a46" />
-      <rect x="7" y="6" width="5" height="20" rx="1.5" fill="url(#rf-g)" />
-      <rect x="14" y="10" width="5" height="16" rx="1.5" fill="url(#rf-g)" opacity=".75" />
-      <rect x="21" y="14" width="5" height="12" rx="1.5" fill="url(#rf-g)" opacity=".5" />
+      <rect x="1" y="5" width="30" height="22" rx="3" fill="#070908" />
+      <rect x="9" y="11" width="14" height="10" rx="1.5" fill="#ffd23f" />
+      <path d="M1 11h6v10H1zM25 11h6v10h-6z" fill="#3a5a51" />
+      {[4, 10, 16, 22].map((x) => (
+        <g key={x} fill="#cfe0d8">
+          <rect x={x} y="7" width="3" height="2" rx=".6" />
+          <rect x={x} y="23" width="3" height="2" rx=".6" />
+        </g>
+      ))}
     </svg>
   );
 }
 
 export function Dot({ tone }: { tone: "ok" | "warn" | "off" | "busy" }) {
-  const c = { ok: "bg-emerald-400", warn: "bg-amber-400", off: "bg-neutral-600", busy: "bg-ember-400 animate-pulse" }[tone];
-  return <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${c}`} />;
+  const c = { ok: "bg-emerald-400", warn: "bg-amber-400", off: "bg-neutral-600", busy: "bg-go animate-pulse" }[tone];
+  return <span className={`inline-block h-2 w-2 shrink-0 rounded-full ${c}`} />;
 }

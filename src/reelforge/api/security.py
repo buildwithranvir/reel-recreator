@@ -21,7 +21,7 @@ import re
 from typing import Any, Awaitable, Callable
 
 # The hosted web app (Vercel production domain). Preview deployments are deliberately not trusted.
-HOSTED_UI_ORIGINS: tuple[str, ...] = ("https://reelforge-hq.vercel.app", "https://reelforge-mu-bice.vercel.app")
+HOSTED_UI_ORIGINS: tuple[str, ...] = ("https://cutlikethis.vercel.app", "https://reelforge-hq.vercel.app", "https://reelforge-mu-bice.vercel.app")
 
 CSRF_HEADER = "x-reelforge"
 _LOCAL_ORIGIN = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")

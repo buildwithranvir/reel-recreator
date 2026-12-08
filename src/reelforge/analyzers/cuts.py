@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from ..device import DeviceInfo, free_gpu_memory
-from ..frames import load_frames
+from ..frames import load_frames, scaled_size
 from ..models import Boundary, CutsResult, ProbeResult
 from . import Progress, report
 
@@ -141,13 +141,94 @@ def boundaries_from_predictions(single: np.ndarray, many: np.ndarray, diffs: np.
     return dedup
 
 
+# ----------------------------------------------------------------------------- fast cuts
+
+def _blocks_moved(a: np.ndarray, b: np.ndarray) -> float:
+    """How much of picture a cannot be found again in b, close to where it was: near 0 for any camera move, 0.3 and more
+    for a cut. Blind to brightness, so a flash is not a cut. NaN when a is plain."""
+    import cv2
+
+    A, B = (a - a.mean()) / (a.std() + 6), (b - b.mean()) / (b.std() + 6)
+    B = cv2.copyMakeBorder(B, 5, 5, 5, 5, cv2.BORDER_REPLICATE)
+    miss, weight = [], []
+    for y in range(0, 48, 9):
+        for x in range(0, 90, 10):
+            t = A[y:y + 10, x:x + 12]
+            if t.std() < .12:
+                continue
+            found = cv2.matchTemplate(B[y:y + t.shape[0] + 10, x:x + t.shape[1] + 10], t, cv2.TM_CCOEFF_NORMED)
+            miss.append(1 - float(found.max()))
+            weight.append(float(t.std()))
+    return float(np.average(miss, weights=weight)) if len(miss) >= 4 else float("nan")
+
+
+def _colours(f: np.ndarray) -> np.ndarray:
+    import cv2
+
+    h = cv2.calcHist([cv2.cvtColor(f, cv2.COLOR_RGB2HSV)], [0, 1, 2], None, [12, 4, 6], [0, 180, 0, 256, 0, 256])
+    return cv2.GaussianBlur((h / h.sum()).reshape(12, 24), (0, 0), .6)
+
+
+def fast_scores(fr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(content change, colour change) from frame k-1 to k. fr: (n, 54, 96, 3), the picture without its bars."""
+    import cv2
+
+    n = len(fr)
+    g = [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY).astype(np.float32) for f in fr]
+    col = [_colours(f) for f in fr]
+    move, tint = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    for k in range(1, n):
+        tint[k] = np.abs(col[k] - col[k - 1]).sum() / 2
+        m = _blocks_moved(g[k - 1], g[k])
+        if tint[k] > .5:  # a blank or blurred frame at the cut: look one further on both sides
+            m = np.fmax(m, _blocks_moved(g[max(0, k - 2)], g[min(n - 1, k + 1)]))
+        if np.isnan(m):  # nothing but a plain colour
+            m = .5 if tint[k] > .6 else 0.0
+        a, b = cv2.GaussianBlur(g[k - 1], (0, 0), 1), cv2.GaussianBlur(g[k], (0, 0), 1)
+        if a.std() > 8 and b.std() > 8 and np.corrcoef(a.ravel(), b.ravel())[0, 1] < -.5:
+            m = 0.0  # the colours turned over: an effect on the same shot
+        move[k] = m
+    return move, tint
+
+
+def fast_cuts(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float]]:
+    """[(first frame of the new shot, confidence)] for hard cuts, however close together."""
+    move, tint = fast_scores(fr)
+    n, total = len(fr), move + tint
+    found = []
+    for k in range(2, n - 2):
+        near = float(single[max(0, k - 2):k + 2].max())
+        if (move[k] >= .24 and tint[k] >= .09 and total[k] >= .42 or near > .5 and move[k] > .15 and total[k] >= .34)                 and total[k] >= total[k - 1:k + 2].max() - 1e-6:
+            found.append(k)
+    # something that shows for a few frames and gives the same shot back (a flash, a card) is not two cuts
+    gone = set()
+    for a, b in zip(found, found[1:]):
+        if b - a <= 4 and a not in gone:
+            import cv2
+
+            x, y = (cv2.cvtColor(fr[q], cv2.COLOR_RGB2GRAY).astype(np.float32) for q in (a - 1, min(n - 1, b + 1)))
+            if _blocks_moved(x, y) < .2 and np.abs(_colours(fr[a - 1]) - _colours(fr[min(n - 1, b + 1)])).sum() / 2 < .3:
+                gone |= {a, b}
+    return [(k, float(np.clip(.5 + (total[k] - .42), .5, .99))) for k in found if k not in gone]
+
+
 def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Progress = None) -> CutsResult:
     fps = probe.fps
-    report(progress, 0.02, "decoding frames (48x27)")
-    frames48 = load_frames(video, 48, 27)
-    n = len(frames48)
+    import cv2
+
+    from ..editor.study import picture
+
+    report(progress, 0.02, "decoding frames")
+    w, h = scaled_size(probe.width, probe.height, 256)
+    small = load_frames(video, w, h)
+    n = len(small)
     if n == 0:
         raise ValueError("no frames decoded")
+    px, py, pw, ph = picture(small)  # bars around the picture made it too small to see cuts in
+    x0, y0, x1, y1 = int(px * w), int(py * h), int((px + pw) * w), int((py + ph) * h)
+    frames96 = np.stack([cv2.resize(q[y0:y1, x0:x1], (96, 54), interpolation=cv2.INTER_AREA) for q in small])
+    del small
+    frames48 = np.stack([cv2.resize(q, (48, 27), interpolation=cv2.INTER_AREA) for q in frames96])
     f = frames48.astype(np.int16)
     diffs = np.zeros(n, np.float32)
     diffs[1:] = np.abs(f[1:] - f[:-1]).mean(axis=(1, 2, 3))
@@ -165,12 +246,29 @@ def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Prog
         sd = []
 
     boundaries = boundaries_from_predictions(single, many, diffs, fps, sd)
+    report(progress, 0.8, "looking for fast cuts")
+    for k, conf in fast_cuts(frames96, single):
+        b = next((b for b in boundaries if abs(b.frame - k) <= 2 and b.type == "hard" and "fast" not in b.sources), None)
+        if b is None and any(q.type == "gradual" and q.start_frame <= k <= q.end_frame and q.confidence >= ACCEPT_THRESHOLD
+                             for q in boundaries):
+            continue
+        if b is None:
+            b = Boundary(frame=k, time=k / fps, type="hard", confidence=0, start_frame=k, end_frame=k)
+            boundaries.append(b)
+        b.frame = b.start_frame = b.end_frame = k
+        b.time, b.confidence = k / fps, round(max(b.confidence, conf), 4)
+        b.sources.append("fast")
+    sure = [b.frame for b in boundaries if "fast" in b.sources]
+    for b in boundaries:  # flashes and turned-over colours beside a cut look like more cuts
+        if b.type == "hard" and "fast" not in b.sources and (any(0 < abs(b.frame - k) <= 4 for k in sure) or b.confidence < .7):
+            b.confidence = min(b.confidence, .45)
+    boundaries.sort(key=lambda b: b.frame)
     accepted = [b for b in boundaries if b.confidence >= ACCEPT_THRESHOLD]
-    both = [b for b in accepted if len(b.sources) == 2]
+    both = [b for b in accepted if len(b.sources) >= 2]
     agreement = len(both) / len(accepted) if accepted else 1.0
     if n != probe.frame_count:
         notes.append(f"decoded {n} frames vs {probe.frame_count} from ffprobe; using decoded count.")
     report(progress, 1.0, f"{len(accepted)} cuts")
     return CutsResult(fps=fps, frame_count=n, boundaries=boundaries, accepted_threshold=ACCEPT_THRESHOLD,
-                      detector="transnetv2-pytorch + scenedetect ContentDetector", agreement=round(agreement, 3),
+                      detector="transnetv2-pytorch + scenedetect ContentDetector + fast cuts", agreement=round(agreement, 3),
                       notes=notes)

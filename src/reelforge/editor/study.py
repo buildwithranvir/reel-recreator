@@ -1,0 +1,128 @@
+"""Study the reference reel: where the picture is, how every shot zooms, and how one shot becomes the next."""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+from ..frames import load_frames, scaled_size
+from . import vision
+
+
+def picture(fr: np.ndarray) -> tuple[float, float, float, float]:
+    """(x, y, w, h), 0..1: the part that moves. Black or static bars around it are left out."""
+    s = fr[np.linspace(0, len(fr) - 1, min(40, len(fr))).astype(int)].astype(np.float32).mean(3)
+    act = s.std(0) > 5
+
+    def run(v):
+        on = np.concatenate([[0], (v > .35).astype(int), [0]])
+        a, b = np.nonzero(np.diff(on) == 1)[0], np.nonzero(np.diff(on) == -1)[0]
+        if not len(a):
+            return 0.0, 1.0
+        k = int(np.argmax(b - a))
+        return a[k] / len(v), b[k] / len(v)
+
+    y0, y1 = run(act.mean(1))
+    H = act.shape[0]
+    x0, x1 = run(act[int(y0 * H):max(int(y0 * H) + 1, int(y1 * H))].mean(0))
+    if y1 - y0 > .88 or y1 - y0 < .2:
+        y0, y1 = 0.0, 1.0
+    if x1 - x0 > .9 or x1 - x0 < .3:
+        x0, x1 = 0.0, 1.0
+    return float(x0), float(y0), float(x1 - x0), float(y1 - y0)
+
+
+def _rate(a, b, ma):
+    """Growth of the picture from one frame to the next (log), or None."""
+    p = cv2.goodFeaturesToTrack(a, 400, .01, 6, mask=ma)
+    if p is None or len(p) < 20:
+        return None
+    q, s, _ = cv2.calcOpticalFlowPyrLK(a, b, p, None, winSize=(25, 25), maxLevel=4)
+    r, s2, _ = cv2.calcOpticalFlowPyrLK(b, a, q, None, winSize=(25, 25), maxLevel=4)
+    g = (s[:, 0] == 1) & (s2[:, 0] == 1) & (np.abs(r - p).reshape(-1, 2).max(1) < 1)
+    if g.sum() < 15:
+        return None
+    M, i = cv2.estimateAffinePartial2D(p[g], q[g], ransacReprojThreshold=1.5)
+    if M is None or i.mean() < .4:
+        return None
+    return float(np.log(max(.2, np.hypot(M[0, 0], M[1, 0]))))
+
+
+def zoom_curve(rates: list, n: int, cap: float = .20) -> list[float]:
+    """The shot's zoom as log scale per frame, from what could be measured."""
+    flat = [round(float(x), 5) for x in np.linspace(0, min(.02, .0012 * n), n)]
+    v = np.array([np.nan if r is None else r for r in rates], np.float32)
+    if len(v) < 2 or np.isnan(v).mean() > .5:
+        return flat
+    idx = np.arange(len(v))
+    ok = ~np.isnan(v)
+    v = np.interp(idx, idx[ok], v[ok])
+    if len(v) >= 3:
+        p = np.pad(v, 1, mode="edge")
+        v = np.median(np.stack([p[:-2], p[1:-1], p[2:]]), 0)
+    v = np.clip(v, -.06, .06)
+    if abs(v.sum()) / (np.abs(v).sum() + 1e-6) < .6:  # a moving hand, not a zoom
+        v = np.full_like(v, np.clip(v.mean() * .5, -.002, .002))
+    else:
+        v = np.convolve(np.pad(v, 2, mode="edge"), np.array([.06, .24, .4, .24, .06]), "valid")
+    c = np.concatenate([[0], np.cumsum(v)])
+    span = float(np.ptp(c))
+    if span < .006:
+        return flat
+    if span > cap:
+        c *= cap / span
+    return [round(float(x), 5) for x in np.interp(np.linspace(0, len(c) - 1, n), np.arange(len(c)), c)]
+
+
+def transition(g: np.ndarray, c: int, a0: int, b1: int, rates: list) -> str | None:
+    """How the reference goes over the cut at frame c. a0..c and c..b1 are the two shots; g: grey frames."""
+    lum = lambda k: float(g[k].mean()) / 255  # noqa: E731
+    level = lambda a, b: float(np.median([lum(k) for k in range(a, max(a + 1, b))]))  # noqa: E731
+    if max(lum(k) for k in range(max(a0, c - 2), min(b1, c + 3))) > max(level(a0, c), level(c, b1)) + .16:
+        return "flash"
+    r = [rates[k] for k in range(max(a0, c - 3), min(len(rates), c + 3)) if k != c - 1 and rates[k] is not None]
+    big = max(r, key=abs, default=0.0)
+    if abs(big) > .045:
+        return "zoomin" if big > 0 else "zoomout"
+    fine = lambda k, d: float(np.abs(cv2.Sobel(g[k], cv2.CV_32F, 1 - d, d)).mean())  # noqa: E731
+    for e, (lo, hi) in ((c - 1, (a0, c)), (c, (c, b1))):
+        if hi - lo < 5:
+            continue
+        rx = fine(e, 0) / (np.median([fine(k, 0) for k in range(lo, hi)]) + 1e-3)
+        ry = fine(e, 1) / (np.median([fine(k, 1) for k in range(lo, hi)]) + 1e-3)
+        if rx < .5 and ry > rx * 1.4:
+            return "whipl"
+        if ry < .5 and rx > ry * 1.4:
+            return "whipu"
+        if rx < .45 and ry < .45:
+            return "zoomin"
+    return None
+
+
+def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None) -> dict:
+    """{pic, n, shots: [{a, b, curve, tr, lum, move, face, emb, ...}]}"""
+    w, h = scaled_size(probe.width, probe.height, 480)
+    fr = load_frames(video, w, h)[..., ::-1]
+    pic = picture(fr)
+    x0, y0, x1, y1 = int(pic[0] * w), int(pic[1] * h), int((pic[0] + pic[2]) * w), int((pic[1] + pic[3]) * h)
+    fr = np.ascontiguousarray(fr[:, y0:y1, x0:x1])
+    g = np.stack([cv2.cvtColor(f, cv2.COLOR_BGR2GRAY) for f in fr])
+    n = len(fr)
+    rates = []
+    for k in range(n - 1):  # captions are painted on top and do not zoom: white letters are not tracked
+        white = cv2.dilate((g[k] > 215).astype(np.uint8), np.ones((9, 9)))
+        rates.append(_rate(g[k], g[k + 1], ((1 - white) * 255).astype(np.uint8) if white.mean() < .4 else None))
+        if k % 40 == 0:
+            progress(.9 * k / n, "measuring the zooms")
+    edges = [0, *sorted({c for c in cut_frames if 2 <= c <= n - 3}), n]
+    shots = []
+    for i, (a, b) in enumerate(zip(edges, edges[1:])):
+        m = (a + b) // 2
+        f = vision.faces(fr[m])
+        mv = [float(cv2.absdiff(g[k], g[k + 1]).mean()) for k in range(a, b - 1)]
+        shots.append(dict(a=a, b=b, curve=zoom_curve(rates[a:b - 1], b - a), lum=float(g[a:b].mean()) / 255,
+                          move=float(np.mean(mv)) if mv else 0.0, face=f[0] if f else None,
+                          warm=float(fr[m][..., 2].mean() - fr[m][..., 0].mean()) / 255,
+                          tr=transition(g, a, edges[i - 1], b, rates) if i else None))
+    for s, e in zip(shots, vision.embed([fr[(s["a"] + s["b"]) // 2] for s in shots])):
+        s["emb"] = e
+    return dict(pic=pic, n=n, shots=shots)

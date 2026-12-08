@@ -69,11 +69,13 @@ class RunResult:
 
 
 class _Ctx:
-    def __init__(self, on_event: Optional[EventFn], cancel: Optional[threading.Event]) -> None:
+    def __init__(self, on_event: Optional[EventFn], cancel: Optional[threading.Event],
+                 stages: Optional[list[str]] = None, labels: Optional[dict[str, str]] = None) -> None:
+        self.labels = labels or STAGE_LABELS
         self.on_event = on_event
         self.cancel = cancel
         self.live: dict[str, Any] = {}
-        self.reports: dict[str, StageReport] = {s: StageReport(name=s) for s in STAGES}
+        self.reports: dict[str, StageReport] = {s: StageReport(name=s) for s in stages or STAGES}
 
     def emit(self, **ev: Any) -> None:
         path = os.environ.get("REELFORGE_PROGRESS")  # a file the live status page follows
@@ -111,7 +113,7 @@ class _Ctx:
         rep = self.reports[stage]
         rep.status = "running"
         self.emit(type="stage", stage=stage, status="running")
-        log.info("== %s", STAGE_LABELS[stage])
+        log.info("== %s", self.labels[stage])
         t0 = time.perf_counter()
         try:
             result = fn()

@@ -1,7 +1,7 @@
 [project]
 name = "reelforge"
 version = "0.1.0"
-description = "Reconstruct a downloaded Instagram Reel as an editable Adobe Premiere Pro timeline (local-only)."
+description = "Recreate any reel with your own clips, or separate it into layers. Runs on your own computer."
 requires-python = ">=3.11,<3.12"
 dependencies = [
     "torch==2.11.0",
