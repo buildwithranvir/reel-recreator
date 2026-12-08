@@ -237,7 +237,11 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
                                   what="converting to 30 fps")
                     p = probe(lay.source)
             ffmpeg.thumbnail(lay.source, lay.thumbnail, at=min(1.0, p.duration / 3))
-            ffmpeg.extract_wav(lay.source, lay.original_wav)
+            if p.has_audio:
+                ffmpeg.extract_wav(lay.source, lay.original_wav)
+            else:  # a silent reel gets a silent song
+                lay.original_wav.parent.mkdir(parents=True, exist_ok=True)
+                ffmpeg.ffmpeg(["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{p.duration:.3f}", str(lay.original_wav)], what="silent sound")
             return p
 
         pr = ctx.run("import", opening, fatal=True, summarize=lambda r: (f"{r.width}x{r.height}, {r.duration:.1f} s", None))

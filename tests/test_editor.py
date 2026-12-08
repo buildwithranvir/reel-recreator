@@ -463,3 +463,27 @@ def test_moving_captions_keeps_a_line_in_order():
             assert x0 >= 0 and x1 <= 1920 and y0 >= 0 and y1 <= 1080
     E = remake.edit_plan(E, [], [dict(i=1, spot=2)])
     assert len({d["y"] for d in E["words"][:4]}) == 1 and E["words"][0]["y"] < 400
+
+
+def test_training_forgives_a_hiccup(home, monkeypatch):
+    from reelforge.editor import trainer
+
+    for n in ("a.mp4", "b.mp4"):
+        (trainer.home() / "reels" / n).write_bytes(n.encode())
+    t, seen = trainer.Trainer(lambda: False), []
+
+    def practise(p):
+        seen.append(p.name)
+        if len(seen) > 8:
+            raise SystemExit
+        if p.name == "a.mp4":
+            raise RuntimeError("out of memory")
+        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done"))
+
+    monkeypatch.setattr(t, "_practise", practise)
+    monkeypatch.setattr(trainer.time, "sleep", lambda s: None)
+    monkeypatch.setattr(t.wake, "wait", lambda s: (_ for _ in ()).throw(SystemExit))
+    with pytest.raises(SystemExit):
+        t._loop()
+    assert seen == ["a.mp4", "b.mp4", "a.mp4", "a.mp4"]  # the others first, three tries, then it stops
+    assert [r["state"] for r in t.public()["reels"]] == ["failed", "done"]

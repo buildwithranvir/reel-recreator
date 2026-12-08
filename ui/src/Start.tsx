@@ -52,7 +52,7 @@ export default function Start({ up, jobs, onJobs }: { up: boolean; jobs: Job[]; 
 
   return (
     <div
-      className="flex min-h-full flex-col"
+      className={`flex min-h-full flex-col ${jobs.length ? "" : "bg-blue"}`}
       onDragOver={(e) => {
         e.preventDefault();
         if (up) setDrag(true);

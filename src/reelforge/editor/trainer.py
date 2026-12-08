@@ -188,8 +188,8 @@ class Trainer:
         have = [(p, s["reels"].get(rid(p), {})) for p in reels()]
         fit = [(p, r) for p, r in have if r.get("state") != "failed"]
         new = [p for p, r in fit if not r.get("passes")]
-        if new:
-            return new[0]
+        if new:  # one that went wrong waits until the others had their turn
+            return min(new, key=lambda q: s["reels"].get(rid(q), {}).get("tries", 0))
         if not fit:
             return None
         low = min(r["passes"] for _, r in fit)
@@ -213,7 +213,20 @@ class Trainer:
             except Exception as exc:
                 log.exception("training on %s failed", p)
                 if p is not None and p.exists():
-                    self._change(lambda s: s["reels"].setdefault(rid(p), {}).update(state="failed", error=str(getattr(exc, "message", exc))[:200]))
+                    why = str(getattr(exc, "message", exc))[:200]
+
+                    def put(s: dict) -> None:  # one hiccup is forgiven; the next reel goes first
+                        r = s["reels"].setdefault(rid(p), {})
+                        r["tries"] = r.get("tries", 0) + 1
+                        r.update(error=why, state="failed" if r["tries"] >= 3 else "waiting")
+
+                    self._change(put)
+                    try:
+                        from . import vision
+
+                        vision.free()
+                    except Exception:
+                        pass
             finally:
                 self.now = {}
                 _awake(False)
@@ -265,7 +278,7 @@ class Trainer:
         def put(s: dict) -> None:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
-            r.update(state="done", first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
+            r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
                      gain=last - (before if before is not None else first), error=None)
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
