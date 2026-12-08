@@ -344,7 +344,7 @@ def behind(words: list[dict], scene: Scene, stars: dict[int, str], most: int = 2
         cap, half = size * .86, width(txt, HEAVY, size, 40) / 2 / pw
         y = float(np.clip((top + .16) * ph + cap / 2, cap + .04 * ph, ph * .96))
         hid = float(al[int(max(0, (y - cap) / ph) * h):int(min(1, y / ph) * h), int((.5 - half) * w):int((.5 + half) * w)].mean())
-        if not .08 < hid < .42:
+        if not .08 < hid < .36:
             continue
         d.update(t=txt, font=HEAVY, size=size, x=px + pw / 2, y=round(py + y, 1), al="c", tr=40, style="chrome", behind=True, an="soft")
         done.append(d["a"])

@@ -25,7 +25,7 @@ ReelForge does two things with a reel you have downloaded:
 Both live in one app, in one project per reel. Everything runs on your own computer: no video is uploaded anywhere.
 
 ```mermaid
-flowchart LR
+flowchart TB
     A([Drop a reel]) --> B[ReelForge takes it apart]
     B --> C{What do you want?}
     C -->|The same edit, with me| D[Shot list:<br/>what to film]
@@ -105,9 +105,9 @@ flowchart TB
         direction LR
         R1[Steady, frame<br/>and grade] --> R2[Zoom and<br/>transitions] --> R3[Mask the person] --> R4[Draw the words] --> R5[Video and<br/>CapCut project]
     end
-    T[(Your taste)] --> P
-    S --> P --> R
-    R -->|ratings and changes| T
+    S ==> P ==> R
+    R -->|your ratings and changes| T[(Your taste)]
+    T -. guides the next plan .-> P
 
     classDef step fill:#132b25,stroke:#55746a,color:#f1f6ee
     classDef store fill:#ffd23f,stroke:#132b25,color:#231d10
