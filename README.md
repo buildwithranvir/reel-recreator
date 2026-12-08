@@ -22,7 +22,7 @@ ReelForge does two things with a reel you have downloaded:
 | **Recreate it** | The same song, cuts, zooms, transitions and captions, edited with **your own clips**. A finished video and a CapCut project. |
 | **Separate it** | The original in pieces: music, vocals, captions as editable text in the matching font, and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft. |
 
-Both live in one app, in one project per reel. Everything runs on your own computer: no video is uploaded anywhere.
+Both live on one page. Everything runs on your own computer: no video is uploaded anywhere.
 
 ```mermaid
 flowchart TB
@@ -74,18 +74,20 @@ sequenceDiagram
     App->>PC: Learn, and render again
 ```
 
-1. **Drop a reel** on the home page. Within a minute or so you see every shot on a strip of film.
-2. **Read the shot list.** It groups shots that were filmed in one go, shows which ones your clips already cover, and tells you how to film the rest. *Copy the list for my phone* puts it on the clipboard.
-3. **Add your clips**, one per scene. Scenes you skip are filled from your other clips.
-4. **Press Edit it.** You get a video, a CapCut project, and a side-by-side comparison with the reel.
-5. **Change anything**: swap a clip, pick another transition, zoom or effect, fix or move a caption.
-6. **Rate it.** The next edit is planned with what you said.
+1. **Add a reel.** Within a minute or so every shot is on the timeline.
+2. **Film what is listed under Clips.** Shots filmed in one go are one clip, clips you already have are ticked off, and each comes with how to film it. *Copy list* puts it on your clipboard. Skip any you like.
+3. **Press Make my edit.**
+4. **Change anything.** Click a shot to pick another clip, transition, zoom or effect. Click a word to fix or move it. Press *Apply*.
+5. **Rate it.** The next edit follows what you said.
+6. **Open in CapCut**, or save the video.
 
-| Tab | What it holds |
+It is one screen: the video, the timeline under it, one panel beside it, and one blue button that always does the next thing.
+
+| Panel | What it holds |
 |---|---|
-| **Shot list** | The reel's shots, what to film, and your clips |
-| **Edit** | Your version, its CapCut project, and every control to change it |
-| **Layers** | The original's music, vocals, text and timelines |
+| **Clips** | What to film, and your clips |
+| **Change** | The shot or word you clicked, and the rating |
+| **Export** | Your edit, and the original's separated layers |
 
 ---
 
@@ -182,13 +184,13 @@ flowchart LR
     class A,B,C,D step
 ```
 
-Ratings and changes shift how often each transition, effect and text style is used, how strong the zooms are, and which moments of your clips get picked. The **Learning** page shows all of it and can reset it. It tunes choices; it does not invent new effects or rewrite its own code.
+Ratings and changes shift how often each transition, effect and text style is used, how strong the zooms are, and which moments of your clips get picked. It is all kept in one file on your computer (`taste.json`). It tunes choices; it does not invent new effects or rewrite its own code.
 
 ---
 
 ## Separate the layers
 
-The **Layers** tab rebuilds the original's structure. A reel is one flattened video, so this is a reconstruction, with a confidence score per layer in `report.md`.
+**Export → Separate layers** rebuilds the original's structure. A reel is one flattened video, so this is a reconstruction, with a confidence score per layer in `report.md`.
 
 ```mermaid
 flowchart LR
@@ -233,8 +235,6 @@ flowchart LR
 | `report.md`, `report.json` | What was rebuilt, how, and how far to trust it |
 
 </details>
-
-**Check and correct** opens the review screen: solo the stems, delete or add cuts, fix captions, and write every project again without analysing the reel a second time.
 
 ---
 
@@ -358,7 +358,7 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 - An edit can only be as good as its clips. A few clips will repeat over a long reel.
 - In a recreated CapCut project, words, zooms and transitions are part of the clips: move, trim or delete them there, or change them in ReelForge.
 - Reading captions is the slow step. A short reel takes minutes; a 30 second one can take 15 or more.
-- Very stylised or handwritten captions can be misread. Fix them under *Captions* in the Edit tab.
+- Very stylised or handwritten captions can be misread. Click the word on the timeline to fix it.
 - Paid fonts come back as their closest free match.
 - Layers are a reconstruction: colour grades, speed ramps and baked-in effects stay in the picture.
 

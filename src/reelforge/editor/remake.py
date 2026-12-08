@@ -25,9 +25,9 @@ from ..probe import normalize_cfr, probe
 log = logging.getLogger(__name__)
 PHASES = {"study": ["import", "cuts", "study", "stems", "speech", "ocr"], "edit": ["clips", "plan", "render", "capcut"],
           "render": ["render", "capcut"]}  # take the reel apart; make the edit; make it again after changes by hand
-LABELS = {"import": "Open the reel", "cuts": "Find every cut", "stems": "Separate the vocals", "speech": "Listen to the words",
-          "ocr": "Read the captions", "study": "Measure zooms and transitions", "clips": "Watch your clips",
-          "plan": "Plan the edit", "render": "Edit the video", "capcut": "Build the CapCut project"}
+LABELS = {"import": "Opening the reel", "cuts": "Finding every cut", "stems": "Separating the vocals", "speech": "Listening to the words",
+          "ocr": "Reading the captions", "study": "Measuring zooms and transitions", "clips": "Watching your clips",
+          "plan": "Planning the edit", "render": "Editing the video", "capcut": "Building the CapCut project"}
 
 
 @dataclass

@@ -386,6 +386,48 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         store.set_option(jid, layers_job=child)
         return {"id": child}
 
+    preview_lock = threading.Lock()
+
+    @app.get("/api/jobs/{jid}/preview/{which}")
+    def preview(jid: str, which: str) -> FileResponse:
+        """The reel or the edit, made small and with a key frame every few pictures: moving through it is instant."""
+        from ..ffmpeg import ffmpeg as ff
+
+        root = layout_of(job_or_404(jid)).root
+        src = {"source": root / "media" / "source.mp4", "final": root / "final.mp4"}.get(which)
+        if src is None or not src.is_file():
+            raise HTTPException(404, "no such video")
+        out = root / "stills" / f"{which}-{src.stat().st_mtime_ns}.mp4"
+        with preview_lock:
+            if not out.is_file():
+                out.parent.mkdir(parents=True, exist_ok=True)
+                for old in out.parent.glob(f"{which}-*.mp4"):
+                    try:
+                        old.unlink()
+                    except OSError:  # still being watched
+                        pass
+                tmp = out.with_suffix(".part.mp4")
+                ff(["-i", str(src), "-vf", "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-g", "3", "-bf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                    "-movflags", "+faststart", str(tmp)], what="preview")
+                tmp.replace(out)
+        return FileResponse(out, media_type="video/mp4")
+
+    @app.post("/api/jobs/{jid}/adopt")
+    def adopt(jid: str) -> dict[str, str]:
+        """Make a project of a reel that has only been taken apart, keeping its layers."""
+        job = job_or_404(jid)
+        if job["options"].get("kind") == "remake":
+            return {"id": jid}
+        media = Path(job["out_dir"] or "") / "media" / "source.mp4"
+        src = Path(job["source"]) if Path(job["source"]).is_file() else media
+        if not src.is_file():
+            raise ReelForgeError("The reel's file is gone.", "Add the reel again.")
+        new = worker.submit_remake(remake.RemakeOptions(str(src), out_root, name=job.get("title") or src.stem))
+        store.set_option(new, layers_job=jid)
+        store.set_option(jid, parent=new)
+        return {"id": new}
+
     @app.post("/api/jobs/{jid}/verdict")
     async def verdict(jid: str, request: Request) -> dict[str, Any]:
         job = job_or_404(jid)
@@ -407,7 +449,10 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     @app.get("/api/jobs/{jid}/plan")
     def get_plan(jid: str) -> dict[str, Any]:
-        E = remake.load_plan(layout_of(job_or_404(jid)).root)
+        root = layout_of(job_or_404(jid)).root
+        E = remake.load_plan(root)
+        if all(Path(o["src"]).is_file() for q in E["shots"] for o in q.get("options", [])):
+            warm(jid, root, E)
         shots = []
         for i, s in enumerate(E["shots"]):
             now = next((k for k, o in enumerate(s.get("options", [])) if o["src"] == s["src"] and o["t"] == s["t"]), None)
@@ -415,31 +460,55 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                           "clip": Path(s["src"]).name, "options": [Path(o["src"]).name for o in s.get("options", [])],
                           "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None})
         return {"shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
-                "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "behind": bool(w.get("behind"))}
+                "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "end": w["b"] / E["fps"], "behind": bool(w.get("behind"))}
                           for k, w in enumerate(E["words"])]}
 
-    @app.get("/api/jobs/{jid}/shot/{i}/{k}")
-    def shot_still(jid: str, i: int, k: int) -> FileResponse:
-        """What option k of shot i looks like."""
+    def still_of(root: Path, E: dict, i: int, k: int) -> Path:
         import hashlib
 
         from ..ffmpeg import ffmpeg as ff
 
-        root = layout_of(job_or_404(jid)).root
-        E = remake.load_plan(root)
-        try:
-            o = E["shots"][i]["options"][k]
-        except IndexError:
-            raise HTTPException(404, "no such shot") from None
+        o = E["shots"][i]["options"][k]
         w, h = E["pic"][2:]
         cx, cy, cw = o["crop"]
         ch = int(cw * h / w) // 2 * 2
-        out = root / "render" / "stills" / (hashlib.sha1(json.dumps(o, sort_keys=True).encode()).hexdigest()[:16] + ".jpg")
+        out = root / "stills" / (hashlib.sha1(json.dumps([o["src"], o["t"], o["crop"], w, h]).encode()).hexdigest()[:16] + ".jpg")
         if not out.is_file():
             out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_name(f"{out.stem}-{uuid.uuid4().hex[:6]}.jpg")
             ff(["-ss", f"{o['t'] + .2:.2f}", "-i", o["src"], "-frames:v", "1", "-vf",
-                f"crop={cw}:{ch}:{int(cx - cw / 2)}:{int(cy - ch / 2)},scale=240:-2,eq=gamma=1.15", str(out)], what="still")
-        return FileResponse(out)
+                f"crop={cw}:{ch}:{int(cx - cw / 2)}:{int(cy - ch / 2)},scale=240:-2,eq=gamma=1.15", str(tmp)], what="still")
+            tmp.replace(out)
+        return out
+
+    warming: set[str] = set()
+
+    def warm(jid: str, root: Path, E: dict) -> None:
+        if jid in warming:
+            return
+        warming.add(jid)
+
+        def work() -> None:
+            try:
+                for k in range(8):
+                    for i, q in enumerate(E["shots"]):
+                        if k < len(q.get("options", [])):
+                            still_of(root, E, i, k)
+            except Exception as exc:  # only pictures: they are made again when asked for
+                log.info("stills: %s", exc)
+            finally:
+                warming.discard(jid)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    @app.get("/api/jobs/{jid}/shot/{i}/{k}")
+    def shot_still(jid: str, i: int, k: int) -> FileResponse:
+        """What option k of shot i looks like."""
+        root = layout_of(job_or_404(jid)).root
+        try:
+            return FileResponse(still_of(root, remake.load_plan(root), i, k))
+        except IndexError:
+            raise HTTPException(404, "no such shot") from None
 
     @app.put("/api/jobs/{jid}/plan")
     async def put_plan(jid: str, request: Request) -> dict[str, bool]:

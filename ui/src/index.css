@@ -1,103 +1,42 @@
 @import "tailwindcss";
 
-/* A dark green edit suite, black film, and one yellow for "go". The neutral and ember scales are remapped, so every screen
-   shares the same palette. */
-@font-face { font-family: "Familjen"; src: url("/fonts/FamiljenGrotesk-400.ttf"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Familjen"; src: url("/fonts/FamiljenGrotesk-600.ttf"); font-weight: 600 700; font-display: swap; }
-@font-face { font-family: "Big Shoulders"; src: url("/fonts/BigShoulders-800.ttf"); font-weight: 800; font-display: swap; }
+/* One white workbench, one black stage. Blue is what you can do or have done; red is where you are in time. All other
+   colour comes from the footage. */
+@font-face { font-family: "Onest"; src: url("/fonts/Onest-400.ttf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Onest"; src: url("/fonts/Onest-500.ttf"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Onest"; src: url("/fonts/Onest-600.ttf"); font-weight: 600 700; font-display: swap; }
 
 @theme {
-  --font-sans: "Familjen", "Segoe UI", system-ui, sans-serif;
-  --font-poster: "Big Shoulders", "Familjen", sans-serif;
-  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
-
-  --color-neutral-50: #fbfdf8;
-  --color-neutral-100: #f1f6ee;
-  --color-neutral-200: #dfe9e0;
-  --color-neutral-300: #c6d8cd;
-  --color-neutral-400: #a6c2b6;
-  --color-neutral-500: #86a89a;
-  --color-neutral-600: #55746a;
-  --color-neutral-700: #35544b;
-  --color-neutral-800: #233d36;
-  --color-neutral-900: #0d211c;
-  --color-neutral-950: #132b25;
-
-  --color-ember-50: #fff3f0;
-  --color-ember-100: #ffe3dd;
-  --color-ember-200: #ffc9be;
-  --color-ember-300: #ffa796;
-  --color-ember-400: #ff7a61;
-  --color-ember-500: #f4533a;
-  --color-ember-600: #d93e27;
-  --color-ember-700: #b22f1b;
-  --color-ember-800: #8c2717;
-  --color-ember-900: #6f2116;
-  --color-ember-950: #3d0f08;
-
-  --color-film: #060a08;
-  --color-ink: #231d10;
-  --color-go: #ffd23f;
+  --font-sans: "Onest", "Segoe UI", system-ui, sans-serif;
+  --color-ink: #14151a;
+  --color-soft: #5c5f6b;
+  --color-line: #e3e4e9;
+  --color-wash: #f4f5f7;
+  --color-blue: #2149f5;
+  --color-bluewash: #edf1ff;
+  --color-now: #f2382c;
 }
 
-:root { color-scheme: dark; }
+:root { color-scheme: light; }
 html, body, #root { height: 100%; }
-body {
-  font-size: 15px;
-  color: var(--color-neutral-100);
-  background-color: var(--color-neutral-950);
-  -webkit-font-smoothing: antialiased;
-}
-::selection { background: var(--color-go); color: var(--color-ink); }
-::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: var(--color-neutral-700); }
-::-webkit-scrollbar-track { background: transparent; }
-input[type="radio"], input[type="checkbox"] { accent-color: var(--color-go); }
-:focus-visible { outline: 3px solid var(--color-go); outline-offset: 2px; }
-select.field option { background: var(--color-neutral-900); color: var(--color-neutral-100); }
+body { font-size: 15px; line-height: 1.45; color: var(--color-ink); background: #fff; -webkit-font-smoothing: antialiased; }
+button, select, summary { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+h1, h2, h3 { text-wrap: balance; }
+:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; }
 
 @layer components {
-  .card { @apply bg-neutral-900/70; }
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-[3px] border-2 border-neutral-600 px-3.5 py-1.5 font-semibold
-      text-neutral-100 transition-colors hover:border-neutral-100 disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white px-3.5 font-medium text-ink
+      hover:border-soft disabled:opacity-45 disabled:hover:border-line;
   }
-  .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-[3px] bg-go px-5 py-2 font-semibold text-ink transition-colors
-      hover:bg-white disabled:cursor-not-allowed disabled:bg-neutral-700 disabled:text-neutral-400;
+  .btn-main {
+    @apply inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg bg-blue px-5 font-semibold text-white hover:bg-ink
+      disabled:bg-wash disabled:text-soft;
   }
-  .chip { @apply inline-flex items-center gap-1.5 bg-neutral-900/80 px-2.5 py-1 text-xs text-neutral-300; }
-  .field {
-    @apply w-full rounded-[3px] border-2 border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-100 outline-none
-      placeholder:text-neutral-500 focus:border-go disabled:opacity-40;
-  }
-  .checker {
-    background-color: #1b1f1d;
-    background-image: linear-gradient(45deg, #252b28 25%, transparent 25%), linear-gradient(-45deg, #252b28 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, #252b28 75%), linear-gradient(-45deg, transparent 75%, #252b28 75%);
-    background-size: 12px 12px;
-    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
-  }
-  .eyebrow { @apply text-[13px] font-semibold text-neutral-400; }
-  .poster { @apply font-poster font-extrabold uppercase leading-[0.9] tracking-[-0.01em] text-white; }
-
-  .heading { @apply text-[21px] font-semibold leading-tight text-white; }
-  .page-title { @apply text-[34px] font-semibold leading-tight tracking-tight text-white; }
-
-  /* film: black band with perforations along both edges */
-  .film { @apply relative bg-film py-[22px]; }
-  .film::before, .film::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    height: 12px;
-    background: repeating-linear-gradient(90deg, transparent 0 9px, var(--perf, var(--color-neutral-950)) 9px 18px);
-    pointer-events: none;
-  }
-  .film::before { top: 5px; }
-  .film::after { bottom: 5px; }
+  .link { @apply font-medium text-blue underline-offset-4 hover:underline; }
+  .field { @apply h-9 w-full min-w-0 rounded-lg border border-line bg-white px-2.5 text-ink placeholder:text-soft hover:border-soft; }
+  .title { @apply text-[19px] font-semibold leading-tight tracking-[-0.01em]; }
 }
 
-@keyframes run { to { background-position: -18px 0; } }
-.film-run::before, .film-run::after { background-size: 18px 100%; animation: run 0.5s linear infinite; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }

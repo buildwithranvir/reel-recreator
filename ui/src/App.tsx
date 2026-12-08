@@ -1,104 +1,41 @@
-import { useEffect, useState } from "react";
-import { api, HOSTED, type Health } from "./api";
-import Logo, { Dot } from "./components/Logo";
-import Clips from "./screens/Clips";
-import Connect from "./screens/Connect";
-import Home from "./screens/Home";
-import Learning from "./screens/Learning";
-import Project, { type Tab } from "./screens/Project";
-import ReviewScreen from "./screens/Review";
+import { useCallback, useEffect, useState } from "react";
+import { api, HOSTED, type Job } from "./api";
+import Editor from "./Editor";
+import Start from "./Start";
 
-type Route =
-  | { name: "home" }
-  | { name: "clips" }
-  | { name: "learning" }
-  | { name: "project"; id: string; tab: Tab | null }
-  | { name: "review"; id: string };
+const idOf = () => window.location.hash.match(/^#\/(?:project|job)\/([\w-]+)/)?.[1] ?? null;
 
-function parse(hash: string): Route {
-  const [page, id, tab] = hash.replace(/^#\/?/, "").split("/");
-  if ((page === "project" || page === "job") && id) return { name: "project", id, tab: tab === "shots" || tab === "edit" || tab === "layers" ? tab : null };
-  if (page === "review" && id) return { name: "review", id };
-  if (page === "clips") return { name: "clips" };
-  if (page === "learning") return { name: "learning" };
-  return { name: "home" };
+export function go(id: string | null) {
+  window.location.hash = id ? `/project/${id}` : "/";
 }
 
-export function go(path: string) {
-  window.location.hash = path;
-}
-
+/** One page: choose a reel, then edit it. */
 export default function App() {
-  const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
-  const [health, setHealth] = useState<Health | null>(null);
-  const [engineDown, setEngineDown] = useState(false);
-  const [checking, setChecking] = useState(true);
-  const [tick, setTick] = useState(0);
+  const [id, setId] = useState(idOf);
+  const [up, setUp] = useState<boolean | null>(null); // is ReelForge running on this computer?
+  const [jobs, setJobs] = useState<Job[] | null>(null);
 
   useEffect(() => {
-    const on = () => setRoute(parse(window.location.hash));
+    const on = () => setId(idOf());
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
-  // The hosted web app keeps checking, so it connects as soon as ReelForge starts on this computer.
-  useEffect(() => {
-    let alive = true;
-    const check = () => {
-      setChecking(true);
+  const refresh = useCallback(
+    () =>
       api
-        .health()
-        .then((h) => alive && (setHealth(h), setEngineDown(false)))
-        .catch(() => alive && (setHealth(null), setEngineDown(true)))
-        .finally(() => alive && setChecking(false));
-    };
-    check();
-    const t = window.setInterval(check, engineDown ? 3000 : 20000);
-    return () => {
-      alive = false;
-      window.clearInterval(t);
-    };
-  }, [tick, engineDown]);
-
-  const nav = (label: string, href: string, here: boolean) => (
-    <a href={href} aria-current={here ? "page" : undefined} className={`border-b-2 py-4 font-semibold ${here ? "border-go text-white" : "border-transparent text-neutral-300 hover:text-white"}`}>
-      {label}
-    </a>
+        .jobs()
+        .then((j) => (setJobs(j), setUp(true)))
+        .catch(() => setUp(false)),
+    [],
   );
-  const offline = HOSTED && !health;
+  useEffect(() => {
+    refresh();
+    const t = window.setInterval(refresh, up === false ? 3000 : 10000);
+    return () => window.clearInterval(t);
+  }, [refresh, up, id]);
 
-  return (
-    <div className="flex h-full flex-col">
-      <header className="flex shrink-0 items-center gap-x-5 border-b border-neutral-800 px-5 sm:gap-x-8 lg:px-12">
-        <a href="#/" className="flex items-center gap-2.5" aria-label="ReelForge home">
-          <Logo size={28} />
-          <span className="hidden text-[18px] font-semibold text-white sm:inline">ReelForge</span>
-        </a>
-        {!offline && (
-          <nav className="flex gap-x-5 text-[15px] sm:gap-x-7">
-            {nav("Projects", "#/", route.name === "home" || route.name === "project" || route.name === "review")}
-            {nav("My clips", "#/clips", route.name === "clips")}
-            {nav("Learning", "#/learning", route.name === "learning")}
-          </nav>
-        )}
-        <div data-testid="engine-status" className="ml-auto flex items-center gap-2 py-4 text-[13px] text-neutral-300">
-          <Dot tone={engineDown ? "warn" : health ? "ok" : "busy"} />
-          <span data-testid={health ? "device" : undefined}>{engineDown ? "Not running" : health ? "Ready" : "Connecting"}</span>
-        </div>
-      </header>
-      <main className="min-h-0 flex-1 overflow-auto">
-        {offline ? (
-          <Connect checking={checking} onRetry={() => setTick((n) => n + 1)} />
-        ) : (
-          <>
-            {route.name === "home" && <Home />}
-            {route.name === "clips" && <Clips />}
-            {route.name === "learning" && <Learning />}
-            {route.name === "project" && <Project key={route.id} id={route.id} tab={route.tab} health={health} />}
-            {route.name === "review" && <ReviewScreen id={route.id} />}
-          </>
-        )}
-      </main>
-    </div>
-  );
+  if (up === null) return null;
+  if (id && (up || !HOSTED)) return <Editor key={id} id={id} jobs={jobs ?? []} down={!up} onJobs={refresh} />;
+  return <Start up={up} jobs={jobs ?? []} onJobs={refresh} />;
 }
