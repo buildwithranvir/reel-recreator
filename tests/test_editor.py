@@ -595,3 +595,88 @@ def test_copies_of_a_clip_count_once(home):
     (mine / "y.mp4").write_bytes(b"another!!")
     got = library.clips()
     assert len(got) == 2 and all(mine in p.parents for p in got.values())
+
+
+# ------------------------------------------------------------------ filmed transitions
+
+def views(seed, n=24):
+    import cv2
+
+    big = cv2.resize(np.random.default_rng(seed).integers(40, 255, (14, 24), np.uint8), (340, 220), interpolation=cv2.INTER_CUBIC)
+    return np.stack([big[10:190, 10:330]] * n)
+
+
+def seen_as(g, c):
+    from reelforge.editor import moves
+
+    return moves.how(np.repeat(g[..., None], 3, 3), g, c, 0, len(g), .4)
+
+
+def test_a_plain_cut_and_a_fade_are_no_filmed_transition(monkeypatch):
+    monkeypatch.setattr("reelforge.editor.vision.faces", lambda q: [])
+    g = np.concatenate([views(1), views(2)])
+    assert seen_as(g, 24) is None
+    fade = g.copy()
+    for k in range(6):
+        fade[18 + k] = (fade[18 + k] * (1 - (k + 1) / 6)).astype(np.uint8)
+        fade[24 + k] = (fade[24 + k] * (k / 6)).astype(np.uint8)
+    assert seen_as(fade, 24) is None
+
+
+def test_a_covered_lens_is_seen(monkeypatch):
+    monkeypatch.setattr("reelforge.editor.vision.faces", lambda q: [])
+    g = np.concatenate([views(1), views(2)])
+    for k in range(6):  # a palm from the right, and off again
+        g[18 + k, :, 320 - int(320 * (k + 1) / 6):] = 12
+        g[24 + k, :, int(320 * k / 6):] = 12
+    assert seen_as(g, 24) == "cover"
+
+
+def test_a_whip_and_a_hand_are_told_apart(monkeypatch):
+    import cv2
+
+    g = np.concatenate([views(1), views(2)])
+    for k in (22, 23, 24):
+        g[k] = cv2.blur(g[k], (101, 1))
+    monkeypatch.setattr("reelforge.editor.vision.faces", lambda q: [])
+    assert seen_as(g, 24) == "whip"
+    monkeypatch.setattr("reelforge.editor.vision.faces", lambda q: [(.5, .4, .1, .2)])
+    assert seen_as(g, 24) == "hand"
+
+
+def test_every_filmed_transition_gets_one_card():
+    shots = [dict(a=i * 30, b=i * 30 + 30, emb=unit(1, i), tr="flash", how=h) for i, h in enumerate((None, "cover", "hand", "cover"))]
+    rows = [r for r in needs.shot_list(shots, 30, {}) if r.get("move")]
+    assert [r["title"] for r in rows] == ["Cover the lens", "Hand swipe"] and all(r["quick"] and r["tip"] for r in rows)
+
+
+def test_a_covered_lens_joins_two_clips():
+    from reelforge.editor import moves
+
+    bright, dark = np.random.default_rng(0).integers(60, 250, (64, 64)).astype(np.float32), np.full((64, 64), 8, np.float32)
+    assert moves.cover_runs([bright] * 60 + [dark] * 6, 30) == [dict(a=2.0, b=2.167)]
+    assert moves.cover_runs([bright] * 60, 30) == [] and moves.cover_runs([dark] * 60, 30) == []
+    base = dict(w=1920, h=1080, t=[0.0, 1.0, 2.0], faces=[[], [], []], lum=[.4] * 3, dur=3.0)
+    lib = {"a.mp4": {**base, "covers": [dict(a=2.0, b=2.9)]}, "b.mp4": {**base, "covers": [dict(a=0.0, b=.3)]}}
+    shots = [dict(end=e, src="x.mp4", t=0.0, tr="flash", options=[]) for e in (30, 60, 100)]
+    ref = [dict(), dict(), dict(how="cover")]
+    look = lambda p, f, t: dict(src=p, t=round(t, 4), sp=1.0)  # noqa: E731
+    assert moves.plan_cover(shots, ref, lib, 30, look, {0, 1, 2}) == []  # the user's own choices stay
+    assert moves.plan_cover(shots, ref, lib, 30, look, set()) == [2]
+    assert [s["src"] for s in shots[1:]] == ["a.mp4", "b.mp4"] and shots[2]["t"] == .3 and "tr" not in shots[2]
+    assert abs(shots[1]["t"] + 1 - 2.0 - 1 / 30) < 1e-3 and [s["end"] for s in shots] == [30, 60, 100]
+
+
+def test_a_match_cut_keeps_the_face_in_its_spot():
+    from reelforge.editor import moves
+
+    base = dict(w=3840, h=2160, t=[0.0, .4, .8, 1.2], dur=4.0)
+    lib = {"a.mp4": {**base, "faces": [[(.5, .4, .1, .25)]] * 4}, "b.mp4": {**base, "faces": [[(.54, .42, .1, .22)]] * 4}}
+    shot = lambda src, end: dict(src=src, t=0.0, sp=1.0, crop=[1920, 1080, 3840], at=[.5, .4], end=end, options=[], tr="flash")  # noqa: E731
+    shots = [shot("a.mp4", 30), shot("b.mp4", 60)]
+    assert moves.plan_match(shots, [{}, {}], lib, 30, 16 / 9, set()) == []
+    assert moves.plan_match(shots, [{}, dict(how="match")], lib, 30, 16 / 9, set()) == [1]
+    x, y, w = shots[1]["crop"]
+    h = w * 9 / 16
+    assert abs((.54 * 3840 - x) / w + .5 - .5) < .03 and x - w / 2 >= -1 and x + w / 2 <= 3841 and y - h / 2 >= -1 and y + h / 2 <= 2161
+    assert w >= .77 * 3840 and "tr" not in shots[1]

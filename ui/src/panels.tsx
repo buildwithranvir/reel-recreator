@@ -207,7 +207,7 @@ function Card({ job, row, clip, clips, onPick, onAdded, onError }: CardsProps & 
               {busy ? "Adding…" : "Add clip"}
             </button>
           )}
-          <figcaption className={`mt-1 text-[14px] ${clip ? "font-semibold text-blue" : "text-soft"}`}>{clip ? "Your clip" : row.quick ? "Optional, on screen for a blink" : `Film ${row.seconds} seconds`}</figcaption>
+          <figcaption className={`mt-1 text-[14px] ${clip ? "font-semibold text-blue" : "text-soft"}`}>{clip ? "Your clip" : row.move ? "Optional transition" : row.quick ? "Optional, on screen for a blink" : `Film ${row.seconds} seconds`}</figcaption>
         </figure>
       </div>
       <h2 className="title mt-2">{row.title}</h2>

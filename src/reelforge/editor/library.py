@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from ..paths import reelforge_home
-from . import hand, needs, vision
+from . import hand, moves, needs, vision
 
 log = logging.getLogger(__name__)
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
@@ -74,12 +74,18 @@ def thumb(cid: str, p: Path) -> Path:
 
 
 def _moves(d: dict, p: Path) -> None:
-    """Hand swipes and whips in the clip."""
+    """Hand swipes, whips and a covered lens in the clip."""
+    if "swings" not in d:
+        try:
+            d.update(hand.find(p, d["dur"]))
+        except Exception as exc:  # the clip can still be used for everything else
+            log.warning("%s: no look for hand swipes: %s", p.name, exc)
+            d.update(swings=[], whips=[])
     try:
-        d.update(hand.find(p, d["dur"]))
-    except Exception as exc:  # the clip can still be used for everything else
-        log.warning("%s: no look for hand swipes: %s", p.name, exc)
-        d.update(swings=[], whips=[])
+        d["covers"] = moves.covers(p, d["dur"])
+    except Exception as exc:
+        log.warning("%s: no look for a covered lens: %s", p.name, exc)
+        d["covers"] = []
 
 
 def look(cid: str, p: Path) -> dict:
@@ -88,7 +94,7 @@ def look(cid: str, p: Path) -> dict:
     if jf.is_file() and nf.is_file():
         d = json.loads(jf.read_text(encoding="utf-8"))
         d["emb"] = np.load(nf)
-        if "swings" not in d:  # looked at before hand swipes were known
+        if "swings" not in d or "covers" not in d:  # looked at before these were known
             _moves(d, p)
             jf.write_text(json.dumps({k: v for k, v in d.items() if k != "emb"}), encoding="utf-8")
         return d

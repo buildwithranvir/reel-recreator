@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import moves
+
 SAME = .815  # shots this alike were filmed in one go
 HAVE, KIN = .79, .62  # a clip this alike will do; or this alike and the same kind of shot
 LEAVE_OUT = {"Text on black", "You getting ready"}
@@ -64,12 +66,16 @@ def shot_list(shots: list[dict], fps: float, lib: dict[str, dict]) -> list[dict]
             if sim >= HAVE or sim >= KIN and kinds.count(kind) >= .15 * len(kinds):
                 fit[cid] = sim
         score.append(fit)
-    turns = [k for k, q in enumerate(shots) if str(q.get("tr") or "").startswith("whip")]
-    if turns:  # the reel swings from one shot to the next: the hand swipe
-        rows.append(dict(id=len(rows), shots=[], title="Hand swipe", at=shots[turns[0]]["a"] / fps, seconds=5, quick=True,
-                         clip=next((cid for cid, c in lib.items() if c.get("swings")), None),
-                         tip="Stand still 2 seconds, then sweep your hand across the lens, left to right, and swing the phone with it. "
-                             "Film a second clip that starts with the phone swinging the same way onto you."))
+    seen: dict[str, int] = {}
+    for k, q in enumerate(shots):  # older studies only know that the picture swings
+        kind = q["how"] if "how" in q else "hand" if str(q.get("tr") or "").startswith("whip") else None
+        if kind in moves.CARDS:
+            seen.setdefault(kind, k)
+    has = {"hand": "swings", "whip": "whips", "cover": "covers"}
+    for kind, k in seen.items():  # one card for every filmed transition in the reel
+        title, tip = moves.CARDS[kind]
+        rows.append(dict(id=len(rows), shots=[], title=title, tip=tip, at=shots[k]["a"] / fps, seconds=5, quick=True, move=True,
+                         clip=next((cid for cid, c in lib.items() if c.get(has.get(kind))), None)))
         score.append({})
     pairs = sorted(((v, i, cid) for i, f in enumerate(score) for cid, v in f.items()), reverse=True)
     taken = set()

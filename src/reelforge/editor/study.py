@@ -5,7 +5,7 @@ import cv2
 import numpy as np
 
 from ..frames import load_frames, scaled_size
-from . import vision
+from . import moves, vision
 
 
 def picture(fr: np.ndarray) -> tuple[float, float, float, float]:
@@ -134,4 +134,6 @@ def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None) ->
                           tr=transition(g, a, edges[i - 1], b, rates) if i else None))
     for s, e in zip(shots, vision.embed([fr[(s["a"] + s["b"]) // 2] for s in shots])):
         s["emb"] = e
+    for p, s in zip(shots, shots[1:]):  # transitions that were filmed, not added
+        s["how"] = moves.how(fr, g, s["a"], p["a"], s["b"], float(np.asarray(p["emb"]) @ np.asarray(s["emb"])))
     return dict(pic=pic, n=n, shots=shots)

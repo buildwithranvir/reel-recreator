@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import ImageFont
 
-from . import base, hand, taste, vision
+from . import base, hand, moves, taste, vision
 from .base import FONTS
 
 SANS, KEY, HEAVY = "InterTight-700", "InterTight-800", "Anton-400"
@@ -414,7 +414,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         d.update(end=s["b"], curve=calm(s["curve"], .09 * tst["zoom"]))
         if i:
             short = min(s["b"] - s["a"], st["shots"][i - 1]["b"] - st["shots"][i - 1]["a"])
-            tr = s["tr"]
+            tr = "spin" if s.get("how") == "spin" else s["tr"]
             if tr in ("whipl", "whipu") and i % 2:
                 tr = {"whipl": "whipr", "whipu": "whipd"}[tr]
             if tr is None and short >= 6:
@@ -428,11 +428,13 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         d["gain"] = round(d["gain"] * tst["gain"], 3)
         d["options"] = [dress(s["warm"], q, lib[q["src"]], aspect, glow) for q in pk]
         shots.append(d)
+    own = {i for i, paths in (assign or {}).items() if paths and shots[i]["src"] in paths}
+    glance = lambda path, face, t: dress(0.0, dict(src=path, t=t, sp=1.0, face=tuple(face) if face else None, lum=float(np.median(lib[path]["lum"])), f={}),  # noqa: E731
+                                         lib[path], aspect, glow)
     if tst["tr"].get("hand", 1) > 0:
-        own = {i for i, paths in (assign or {}).items() if paths and shots[i]["src"] in paths}
-        glance = lambda path, face, t: dress(0.0, dict(src=path, t=t, sp=1.0, face=tuple(face), lum=float(np.median(lib[path]["lum"])), f={}),  # noqa: E731
-                                             lib[path], aspect, glow)
         hand.plan(shots, st["shots"], lib, fps, aspect, glance, own)
+    moves.plan_cover(shots, st["shots"], lib, fps, glance, own)
+    moves.plan_match(shots, st["shots"], lib, fps, aspect, own)
     if effects:  # the person lights up as a shot begins
         can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
         want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0

@@ -165,6 +165,17 @@ def _fine(clip: dict, t: float) -> bool:
     return min(clip["good"][k] for k in near) > -.03 and not any(clip["flipped"][k] for k in near)
 
 
+def crowded(clip: dict, t: float, secs: float) -> float:
+    """How much faces fill the picture there, or are cut off by its edge: 0 is fine."""
+    worst = 0.0
+    for k, q in enumerate(clip["t"]):
+        if t - .3 <= q <= t + secs + .3:
+            for x, y, fw, fh in clip.get("faces", [()] * (k + 1))[k]:
+                cut = fh > .25 and (y - fh / 2 < .03 or y + fh / 2 > .97 or x - fw / 2 < .02 or x + fw / 2 > .98)
+                worst = max(worst, 6 * max(0.0, fh - .45) + .8 * cut)
+    return worst
+
+
 def plan(shots: list[dict], ref: list[dict], lib: dict, fps: int, aspect: float, dress, taken: set[int]) -> int:
     """Use the hand sweeps in the clips at the cuts that suit them best. Changes shots; returns how many were used.
     dress(clip path, face, start time) makes a shot's look; taken: shots whose clip the user chose."""
@@ -182,9 +193,9 @@ def plan(shots: list[dict], ref: list[dict], lib: dict, fps: int, aspect: float,
             a, b = length(i - 1), length(i)
             start = s["b"] - (a + post) * step  # the first frame of shot i-1
             if i in taken or i - 1 in taken or start < 0 or a < max(8, seen + 3) or b < 8 or any(abs(i - u) < 2 for u in used) \
-                    or any(abs(shots[i - 1]["end"] - shots[u - 1]["end"]) < 3 * fps for u in used):
+                    or any(abs(shots[i - 1]["end"] - shots[u - 1]["end"]) < (1 if ref[i].get("how") == "hand" else 3) * fps for u in used):
                 continue
-            mark = 2.0 * (ref[i]["tr"] in ("whipl", "whipr", "whipu", "whipd", "zoomin")) + .6 * (ref[i]["tr"] is not None) + min(1.5, a / fps) + min(1.0, b / fps)
+            mark = 1.5 * (ref[i].get("how") in ("hand", "whip")) + 2.0 * (ref[i]["tr"] in ("whipl", "whipr", "whipu", "whipd", "zoomin")) + .6 * (ref[i]["tr"] is not None) + min(1.5, a / fps) + min(1.0, b / fps)
             if best is None or mark > best[0]:
                 best = (mark, i, start)
         if best is None:
@@ -202,7 +213,8 @@ def plan(shots: list[dict], ref: list[dict], lib: dict, fps: int, aspect: float,
                 size = abs(float(np.log(max(.02, x["face"][3]) / max(.02, s["face"][3]))))
                 alike = float(lib[path]["emb"][0] @ c["emb"][min(len(c["t"]) - 1, int(x["times"][x["a"]] * 2.5))])
                 meant = x["a"] < 15 and c["dur"] < 8  # filmed for this: a short clip that starts with the swing
-                turn.append((3 * far + size + .6 * alike + .9 * turned.count(q) - .6 * meant, q, x))
+                turn.append((3 * far + size + .6 * alike + .9 * turned.count(q) - .6 * meant
+                             + crowded(c, x["times"][x["a"]], need / fps), q, x))
         if not turn:
             continue
         _, q, x = min(turn, key=lambda v: v[0])

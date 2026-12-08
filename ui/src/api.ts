@@ -65,6 +65,7 @@ export interface ShotRow {
   at: number;
   clip: string | null;
   quick: boolean;
+  move?: boolean; // a transition to film
 }
 
 export interface ShotListData {
