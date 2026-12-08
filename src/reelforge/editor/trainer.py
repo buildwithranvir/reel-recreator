@@ -1,0 +1,286 @@
+"""Train the model: give it reels, and it practises on them by itself.
+
+For every reel, over and over: take it apart, make an edit with the user's clips, look for mistakes, fix them, look again. What
+it finds out is kept:
+  - which qualities make a clip the right pick (weights in taste.json, moved towards every pick that won),
+  - which moments of the clips are good or bad,
+  - how captions must look to be readable,
+  - how to see cuts: it knows exactly where the cuts of its own edits are, so it can check its own cut finder on them. New
+    settings are used only if they also do no worse on reels whose cuts were marked by hand.
+It starts by itself when there is something to do, stops when a whole pass over the reels brings nothing more, and steps aside
+at once when the user edits.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import shutil
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import numpy as np
+
+from ..errors import Cancelled
+from ..paths import reelforge_home
+from . import taste
+
+log = logging.getLogger(__name__)
+VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
+ROUNDS = 5
+ENOUGH = .4  # a pass that brings less than this (points on average) was the last
+LABELS = Path(__file__).with_name("cutlabels.npz")
+
+
+def home() -> Path:
+    p = reelforge_home() / "training"
+    (p / "reels").mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def reels() -> list[Path]:
+    return sorted((p for p in (home() / "reels").iterdir() if p.suffix.lower() in VIDEO), key=lambda p: p.stat().st_mtime)
+
+
+def rid(p: Path) -> str:
+    return f"{p.name}|{p.stat().st_size}"
+
+
+# ------------------------------------------------------------------ cuts
+
+def cut_settings() -> dict:
+    from ..analyzers.cuts import FAST
+
+    return dict(FAST)
+
+
+def f1(samples: list[dict], move: float, tot: float) -> float:
+    """How well cut settings find known cuts, over all samples (by weight)."""
+    marks, weights = [], []
+    for s in samples:
+        mv, tn, sg = s["move"], s["tint"], s["single"]
+        t = mv + tn
+        near = np.maximum.reduce([np.roll(sg, k) for k in (-1, 0, 1, 2)])
+        ok = ((mv >= move) & (tn >= .09) & (t >= tot)) | ((near > .5) & (mv > .15) & (t >= tot - .08))
+        ok &= t >= np.maximum(np.roll(t, 1), np.roll(t, -1)) - 1e-6
+        ok[:2] = ok[-2:] = False
+        found, known = np.nonzero(ok)[0], np.asarray(s["cuts"])
+        hit = sum(any(abs(k - f) <= 1 for f in found) for k in known)
+        real = sum(any(abs(k - f) <= 1 for k in known) for f in found)
+        p, r = real / max(1, len(found)), hit / max(1, len(known))
+        marks.append(2 * p * r / max(1e-6, p + r) if len(known) else float(not len(found)))
+        weights.append(s.get("weight", 1.0))
+    return float(np.average(marks, weights=weights)) if marks else 0.0
+
+
+def hand_marked() -> list[dict]:
+    if not LABELS.is_file():
+        return []
+    z = np.load(LABELS)
+    return [dict(move=z[f"move{k}"], tint=z[f"tint{k}"], single=z[f"single{k}"], cuts=z[f"cuts{k}"], weight=2.0) for k in range(int(z["n"]))]
+
+
+def tune_cuts() -> str | None:
+    """Better settings for the cut finder, if the edits made so far show any. Returns what changed, in words."""
+    own = []
+    for f in sorted((home() / "cuts").glob("*.npz")):
+        z = np.load(f)
+        own.append(dict(move=z["move"], tint=z["tint"], single=z["single"], cuts=z["cuts"], weight=1.0))
+    if not own:
+        return None
+    marked = hand_marked()
+    now = cut_settings()
+    base, safe = f1(own + marked, now["move"], now["total"]), f1(marked, now["move"], now["total"]) if marked else 0.0
+    best = (base, now["move"], now["total"])
+    for mv in np.arange(.18, .321, .02):
+        for tot in np.arange(.34, .521, .02):
+            got = f1(own + marked, mv, tot)
+            if got > best[0] + .002 and (not marked or f1(marked, mv, tot) >= safe - .001):
+                best = (got, round(float(mv), 3), round(float(tot), 3))
+    if best[0] <= base + .002:
+        return None
+    from ..analyzers import cuts
+
+    cuts.save_fast(best[1], best[2])
+    return f"Finds cuts better: {base * 100:.1f} to {best[0] * 100:.1f} out of 100."
+
+
+def remember_cuts(name: str, video: Path, E: dict) -> None:
+    """The cuts of an edit it made are known exactly: keep them to check the cut finder on."""
+    import cv2
+
+    from ..analyzers import cuts
+    from ..device import detect_device
+    from ..frames import load_frames
+
+    px, py, pw, ph = E["pic"]
+    fr = load_frames(video, E["w"], E["h"])[:, py:py + ph, px:px + pw]
+    f96 = np.stack([cv2.resize(q, (96, 54), interpolation=cv2.INTER_AREA) for q in fr])
+    single, _ = cuts.transnet_predict(np.stack([cv2.resize(q, (48, 27), interpolation=cv2.INTER_AREA) for q in f96]), detect_device())
+    mv, tn = cuts.fast_scores(f96)
+    d = home() / "cuts"
+    d.mkdir(exist_ok=True)
+    np.savez_compressed(d / f"{name}.npz", move=mv, tint=tn, single=single, cuts=[s["end"] for s in E["shots"][:-1]])
+
+
+# ------------------------------------------------------------------ practising
+
+class Trainer:
+    """One thread. busy(): is the user's own work waiting or running?"""
+
+    def __init__(self, busy: Callable[[], bool]) -> None:
+        self.busy = busy
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self.now: dict[str, Any] = {}
+        self.thread = threading.Thread(target=self._loop, name="trainer", daemon=True)
+
+    # ---- state
+    def _file(self) -> Path:
+        return home() / "state.json"
+
+    def state(self) -> dict:
+        try:
+            s = json.loads(self._file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            s = {}
+        return {"reels": {}, "paused": False, "lessons": [], "curve": [], **s}
+
+    def _change(self, fn: Callable[[dict], None]) -> None:
+        with self.lock:
+            s = self.state()
+            fn(s)
+            tmp = self._file().with_suffix(".tmp")
+            tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(self._file())
+
+    def public(self) -> dict:
+        s = self.state()
+        out = []
+        for p in reels():
+            r = s["reels"].get(rid(p), {})
+            out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
+                        "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error")})
+        todo = self._next() is not None
+        what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
+        return {"reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
+
+    def pause(self, on: bool) -> None:
+        self._change(lambda s: s.update(paused=on))
+        self.wake.set()
+
+    def remove(self, name: str) -> bool:
+        p = next((q for q in reels() if q.name == name), None)
+        if p is None or self.now.get("reel") == name:
+            return False
+        p.unlink()
+        return True
+
+    # ---- which reel next
+    def _next(self) -> Path | None:
+        """New reels first; then another pass over all of them, as long as the last pass helped."""
+        s = self.state()
+        if s["paused"]:
+            return None
+        have = [(p, s["reels"].get(rid(p), {})) for p in reels()]
+        fit = [(p, r) for p, r in have if r.get("state") != "failed"]
+        new = [p for p, r in fit if not r.get("passes")]
+        if new:
+            return new[0]
+        if not fit:
+            return None
+        low = min(r["passes"] for _, r in fit)
+        behind = [p for p, r in fit if r["passes"] == low]
+        if len(behind) < len(fit):  # a pass is under way
+            return behind[0]
+        gain = np.mean([r.get("gain", 0.0) for _, r in fit])
+        return behind[0] if gain > ENOUGH and low < 8 else None
+
+    def _loop(self) -> None:
+        time.sleep(5)
+        while True:
+            p = None
+            try:
+                p = None if self.busy() else self._next()
+                if p is not None:
+                    _awake(True)
+                    self._practise(p)
+            except Cancelled:
+                log.info("training steps aside")
+            except Exception as exc:
+                log.exception("training on %s failed", p)
+                if p is not None and p.exists():
+                    self._change(lambda s: s["reels"].setdefault(rid(p), {}).update(state="failed", error=str(getattr(exc, "message", exc))[:200]))
+            finally:
+                self.now = {}
+                _awake(False)
+            if p is None or self.busy():
+                self.wake.wait(4)
+                self.wake.clear()
+
+    # ---- one reel
+    def _practise(self, p: Path) -> None:
+        from . import critic, plan, remake, vision
+
+        key = rid(p)
+
+        class Stop:  # looks like a threading.Event: set when the user needs the computer, or pauses
+            @staticmethod
+            def is_set() -> bool:
+                return self.busy() or self.state()["paused"]
+
+        def say(text: str, part: float = 0.0) -> None:
+            if Stop.is_set():
+                raise Cancelled()
+            self.now = {"reel": p.name, "text": text, "part": round(part, 3)}
+
+        say("Opening the reel")
+        labels = {**remake.LABELS}
+        root = home() / "work"
+
+        def on(ev: dict) -> None:
+            if ev.get("type") == "stage" and ev.get("status") == "running":
+                self.now = {"reel": p.name, "text": labels.get(ev["stage"], ""), "part": 0.0}
+            elif ev.get("type") == "progress":
+                self.now = {**self.now, "reel": p.name, "part": ev["progress"]}
+
+        opts = remake.RemakeOptions(str(p), root, phase="study")
+        rep = remake.run(opts, on_event=on, cancel=Stop())  # type: ignore[arg-type]
+        say("Choosing clips")
+        pr, sd, lib, ev, fixed, lay = remake.prepare(rep.out_dir, [], lambda i, n: say("Watching your clips", i / n))
+        E = plan.make(sd, lib, ev, fixed, round(pr.fps), (pr.width, pr.height), lay.original_wav, True)
+        best, marks, got = critic.improve(E, sd["shots"], rep.out_dir / "practice", ROUNDS, say)
+        say("Learning from it", .5)
+        said = taste.learn_practice(got["pairs"], got["changes"], best)
+        small = critic.small(best)
+        remember_cuts(rep.reel_id, rep.out_dir / "practice" / "final.mp4", small)
+        said += [x for x in [tune_cuts()] if x]
+        shutil.rmtree(rep.out_dir / "practice", ignore_errors=True)
+        vision.free()
+        first, last = got["scores"][0], got["scores"][-1]
+
+        def put(s: dict) -> None:
+            r = s["reels"].setdefault(key, {})
+            before = r.get("best")
+            r.update(state="done", first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
+                     gain=last - (before if before is not None else first), error=None)
+            for t in said:
+                s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
+            s["lessons"] = s["lessons"][-200:]
+            known = [q["best"] for q in s["reels"].values() if q.get("best")]
+            s["curve"].append({"when": time.time(), "reel": p.stem, "start": first, "end": last, "avg": round(float(np.mean(known)), 1)})
+            s["curve"] = s["curve"][-300:]
+
+        self._change(put)
+
+
+def _awake(on: bool) -> None:
+    """Keep the computer from falling asleep while it practises (the screen may go dark)."""
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x1 if on else 0))
+        except Exception:  # pragma: no cover
+            pass

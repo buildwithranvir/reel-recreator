@@ -20,6 +20,9 @@ START = {
     "zoom": 1.0,
     "moments": {},  # "clip|half seconds": liked (+) or thrown out (-)
     "used": {},  # "clip|half seconds": how often it has been used
+    "weights": {"sim": 1.0, "face": 1.0, "sharp": 1.0, "light": 1.0, "you": 1.0, "again": 1.0, "reuse": 1.0},  # how clips are chosen
+    "size": 1.0,  # of captions
+    "rules": [],  # what the user wrote: [{id, when, text, say, effect}]
     "edits": 0,
     "log": [],
     "notes": [],
@@ -35,6 +38,26 @@ def _path() -> Path:
 
 
 def load() -> dict:
+    """What to plan with: everything learned, then the user's own rules, which always win."""
+    t = _raw()
+    t.update(gain=1.0, spot=None, captions=True, swap={}, face=1)
+    for r in t["rules"]:
+        e = r["effect"]
+        for part in ("tr", "fx", "text"):
+            for k, x in e.get(part, {}).items():
+                if k in t[part]:
+                    t[part][k] = round(t[part][k] * x, 3)
+        for k in ("zoom", "size", "gain"):
+            if k in e:
+                t[k] = round(min(2.0, t[k] * e[k]), 3)
+        for k in ("spot", "captions", "face"):
+            if k in e:
+                t[k] = e[k]
+        t["swap"].update(e.get("swap", {}))
+    return t
+
+
+def _raw() -> dict:
     t = json.loads(json.dumps(START))
     if _path().is_file():
         try:
@@ -72,7 +95,7 @@ def _say(t: dict, text: str) -> None:
 def learn_used(E: dict) -> None:
     """A new edit is done: show its moments less next time."""
     with _lock:
-        t = load()
+        t = _raw()
         for s in E["shots"]:
             k = key(s["src"], s["t"])
             t["used"][k] = t["used"].get(k, 0) + 1
@@ -83,7 +106,7 @@ def learn_used(E: dict) -> None:
 def learn_changes(old: dict, shots: list[dict], words: list[dict]) -> None:
     """The user changed an edit by hand. old: the plan before."""
     with _lock:
-        t = load()
+        t = _raw()
         for c in shots:
             s = old["shots"][int(c["i"])]
             if c.get("option") is not None:
@@ -120,7 +143,7 @@ def learn_verdict(E: dict, verdict: dict, note: str, reel: str) -> list[str]:
     """verdict: {zooms, transitions, text, effects, clips: 1 or -1}. Returns what was learned, in words."""
     said = []
     with _lock:
-        t = load()
+        t = _raw()
         v = {k: (1 if x > 0 else -1) for k, x in verdict.items() if x}
         if "zooms" in v:
             t["zoom"] = round(min(1.5, max(.2, t["zoom"] * (1.08 if v["zooms"] > 0 else .7))), 3)
@@ -149,3 +172,72 @@ def learn_verdict(E: dict, verdict: dict, note: str, reel: str) -> list[str]:
 def reset() -> None:
     with _lock:
         _path().unlink(missing_ok=True)
+
+
+# ------------------------------------------------------------------ the user's rules
+
+def add_rule(text: str, say: str, effect: dict) -> dict:
+    with _lock:
+        t = _raw()
+        # saying the same thing again replaces it; the opposite takes its place
+        same = lambda q: {p: sorted(v) if isinstance(v, dict) else None for p, v in q.items()}  # noqa: E731
+        t["rules"] = [r for r in t["rules"] if same(r["effect"]) != same(effect)]
+        rule = {"id": f"{time.time_ns():x}", "when": time.time(), "text": text[:300], "say": say, "effect": effect}
+        t["rules"].append(rule)
+        _save(t)
+    return rule
+
+
+def drop_rule(rid: str) -> bool:
+    with _lock:
+        t = _raw()
+        n = len(t["rules"])
+        t["rules"] = [r for r in t["rules"] if r["id"] != rid]
+        _save(t)
+        return len(t["rules"]) < n
+
+
+def add_note(text: str, reel: str) -> None:
+    with _lock:
+        t = _raw()
+        t["notes"].append({"when": time.time(), "reel": reel, "text": text.strip()[:1000]})
+        _save(t)
+
+
+# ------------------------------------------------------------------ what practice teaches (editor/trainer.py)
+
+def learn_practice(pairs: list, changes: list[dict], E: dict) -> list[str]:
+    """pairs: [(what the better pick was like, what the worse one was like)]. Returns what was learned, in words."""
+    said = []
+    with _lock:
+        t = _raw()
+        w = t["weights"]
+        before = dict(w)
+        for win, lose in pairs:
+            for k in w:
+                w[k] = round(min(2.5, max(.4, w[k] + .12 * max(-1.0, min(1.0, lose.get(k, 0) - win.get(k, 0))))), 4)
+        moved = [k for k in w if abs(w[k] - before[k]) > .03]
+        names = {"sim": "looking like the reel", "face": "matching faces", "sharp": "sharpness", "light": "matching the light", "you": "showing you",
+                 "again": "variety", "reuse": "not repeating clips"}
+        if moved:
+            k = max(moved, key=lambda q: abs(w[q] - before[q]))
+            said.append(f"Choosing clips: {names[k]} counts {'more' if w[k] > before[k] else 'less'} now.")
+        bad = [c for c in changes if c.get("bad")]
+        for c in bad:
+            a, b = key(*c["bad"]), key(*c["good"])
+            t["moments"][a] = round(max(-3, t["moments"].get(a, 0) - .5), 2)
+            t["moments"][b] = round(min(3, t["moments"].get(b, 0) + .25), 2)
+        if bad:
+            said.append(f"Replaced {len(bad)} weak {'shot' if len(bad) == 1 else 'shots'}. One {bad[0]['why']}.")
+        hard = [c for c in changes if c.get("how")]
+        n = max(1, len(E["words"]))
+        if sum(c["how"] == "bigger" for c in hard) / n > .12 and t["size"] < 1.3:
+            t["size"] = round(min(1.3, t["size"] * 1.05), 3)
+            said.append("Captions were too small to read. They are a little bigger now.")
+        if sum(c["how"] == "plain" for c in hard) / n > .25 and t["text"]["glass"] > .6:
+            t["text"]["glass"] = round(max(.6, t["text"]["glass"] * .95), 3)
+            said.append("Some see-through captions were hard to read. Fewer of them.")
+        elif hard:
+            said.append(f"Made {len(hard)} {'caption' if len(hard) == 1 else 'captions'} easier to read.")
+        _save(t)
+    return said

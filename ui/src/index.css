@@ -1,42 +1,47 @@
 @import "tailwindcss";
 
-/* One white workbench, one black stage. Blue is what you can do or have done; red is where you are in time. All other
-   colour comes from the footage. */
+/* Every step has its own colour, so you always know where you are: drop is blue, the reel in pieces is black, clips are yellow,
+   the edit is white, training is coral. */
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-400.ttf"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-500.ttf"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-600.ttf"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Gabarito"; src: url("/fonts/Gabarito-900.ttf"); font-weight: 900; font-display: swap; }
 
 @theme {
   --font-sans: "Onest", "Segoe UI", system-ui, sans-serif;
-  --color-ink: #14151a;
-  --color-soft: #5c5f6b;
-  --color-line: #e3e4e9;
-  --color-wash: #f4f5f7;
-  --color-blue: #2149f5;
-  --color-bluewash: #edf1ff;
+  --color-ink: #0e0f16;
+  --color-soft: #595c68;
+  --color-line: #e2e3e9;
+  --color-wash: #f3f4f7;
+  --color-blue: #2a3cff;
+  --color-bluewash: #ecefff;
+  --color-sun: #ffd22e;
+  --color-coral: #ff6a4d;
   --color-now: #f2382c;
 }
 
 :root { color-scheme: light; }
 html, body, #root { height: 100%; }
-body { font-size: 15px; line-height: 1.45; color: var(--color-ink); background: #fff; -webkit-font-smoothing: antialiased; }
+body { font-size: 16px; line-height: 1.45; color: var(--color-ink); background: #fff; -webkit-font-smoothing: antialiased; }
 button, select, summary { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; }
 h1, h2, h3 { text-wrap: balance; }
-:focus-visible { outline: 2px solid var(--color-blue); outline-offset: 2px; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
 
 @layer components {
+  .display { font-family: "Gabarito", "Onest", sans-serif; font-weight: 900; letter-spacing: -0.025em; line-height: 0.98; }
+  .huge { @apply text-[clamp(40px,6.2vw,84px)]; }
   .btn {
-    @apply inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-line bg-white px-3.5 font-medium text-ink
-      hover:border-soft disabled:opacity-45 disabled:hover:border-line;
+    @apply inline-flex h-10 items-center justify-center whitespace-nowrap rounded-xl border-2 border-current px-4 font-semibold
+      hover:bg-ink/10 disabled:opacity-45;
   }
   .btn-main {
-    @apply inline-flex h-10 items-center justify-center whitespace-nowrap rounded-lg bg-blue px-5 font-semibold text-white hover:bg-ink
-      disabled:bg-wash disabled:text-soft;
+    @apply inline-flex h-[52px] items-center justify-center whitespace-nowrap rounded-2xl bg-ink px-7 text-[18px] font-semibold text-white
+      hover:bg-blue disabled:bg-ink/25 disabled:text-ink/60;
   }
-  .link { @apply font-medium text-blue underline-offset-4 hover:underline; }
-  .field { @apply h-9 w-full min-w-0 rounded-lg border border-line bg-white px-2.5 text-ink placeholder:text-soft hover:border-soft; }
-  .title { @apply text-[19px] font-semibold leading-tight tracking-[-0.01em]; }
+  .link { @apply font-semibold underline underline-offset-4 hover:no-underline; }
+  .field { @apply w-full min-w-0 rounded-xl border-2 border-line bg-white px-3 py-2 text-ink placeholder:text-soft hover:border-soft; }
+  .title { @apply text-[20px] font-semibold leading-tight tracking-[-0.01em]; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }

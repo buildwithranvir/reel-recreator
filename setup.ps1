@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  ReelForge setup for Windows. Idempotent: safe to re-run.
+  Reel Recreator setup for Windows. Idempotent: safe to re-run.
 .DESCRIPTION
   Checks uv, Python 3.11, ffmpeg, git, Node LTS and the NVIDIA driver; installs what's missing with winget
   (asks first unless -Yes); installs the pinned Python env (CUDA 12.8 PyTorch on NVIDIA machines), builds the web
@@ -53,7 +53,7 @@ if (-not (Has node))    {
 if (Has nvidia-smi) {
   "GPU:     $((nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader) -join '; ')"
 } else {
-  Write-Warning "No NVIDIA driver found (nvidia-smi missing). ReelForge will run on CPU. For an NVIDIA GPU install the driver from https://www.nvidia.com/Download/index.aspx (the CUDA toolkit is NOT needed)."
+  Write-Warning "No NVIDIA driver found (nvidia-smi missing). Reel Recreator will run on CPU. For an NVIDIA GPU install the driver from https://www.nvidia.com/Download/index.aspx (the CUDA toolkit is NOT needed)."
 }
 
 Say "Python 3.11 (user-level, via uv)"
@@ -85,10 +85,10 @@ if (-not $SkipModels) {
 Say "reelforge doctor"
 uv run --no-sync reelforge doctor
 
-Say "ReelForge icon on your desktop"
-$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'ReelForge.lnk'))
+Say "Reel Recreator icon on your desktop"
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Reel Recreator.lnk'))
 $s.TargetPath = (Resolve-Path '.venv\Scripts\pythonw.exe').Path
-$s.Arguments = '"' + (Resolve-Path 'scripts\ReelForge.pyw').Path + '"'
+$s.Arguments = '"' + (Resolve-Path 'scripts\Reel Recreator.pyw').Path + '"'
 $s.WorkingDirectory = (Get-Location).Path
 $s.IconLocation = (Resolve-Path 'src\reelforge\reelforge.ico').Path
 $s.Save()

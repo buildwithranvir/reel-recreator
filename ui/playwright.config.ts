@@ -25,7 +25,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       // a fresh DB per run (the server already holds it open by the time globalSetup runs, so never delete it there)
-      env: { REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels") },
+      env: { REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels"), REELFORGE_CAPCUT_INSTALL: "0" },
     },
     {
       // the hosted (Vercel) build, served from another origin: every engine call is cross-origin (CORS + CSRF header)

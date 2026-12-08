@@ -1,74 +1,169 @@
 import { useEffect, useRef, useState } from "react";
-import { api, netError, type ApiErrorBody, type Clip, type Job, type Plan, type ShotChange, type ShotListData, type ShotRow, type WordChange } from "./api";
-import Problem from "./components/Problem";
+import { api, netError, type ApiErrorBody, type Asked, type Clip, type Job, type Parts, type Plan, type ShotChange, type ShotListData, type ShotRow, type WordChange } from "./api";
 import { Toggle } from "./components/Toggle";
-import type { Picked } from "./Timeline";
 
 type Fail = (e: ApiErrorBody | null) => void;
+const hide = (e: React.SyntheticEvent<HTMLImageElement>) => (e.currentTarget.style.visibility = "hidden");
 
-// ------------------------------------------------------------------ Clips: what to film
+// ------------------------------------------------------------------ the reel in pieces
 
-interface ClipsProps {
-  job: Job;
-  list: ShotListData | null;
-  clips: Clip[];
-  clipOf: (r: ShotRow) => string | null;
-  onPick: (row: number, clip: string) => void;
-  onAdded: () => Promise<unknown>;
-  onLibrary: () => void;
-  captions: boolean;
-  effects: boolean;
-  onCaptions: (v: boolean) => void;
-  onEffects: (v: boolean) => void;
-  onError: Fail;
-}
+const SOUND: Record<string, string> = { vocals: "Vocals", music: "Music" };
 
-export function ClipsPanel(p: ClipsProps) {
-  const [copied, setCopied] = useState(false);
-  if (!p.list) return <p className="text-soft">Your list of clips to film appears here once the cuts are found.</p>;
-  const todo = p.list.rows.filter((r) => !p.clipOf(r) && !r.quick);
-  const rest = p.list.rows.filter((r) => p.clipOf(r) || r.quick);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText([`Film for “${p.job.title}”:`, ...todo.map((r, i) => `${i + 1}. ${r.title}, ${r.seconds} seconds. ${r.tip}`)].join("\n"));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      p.onError({ code: "", message: "The list could not be copied.", fix: "Your browser blocked it." });
-    }
-  }
+export function Pieces({ job, list, onError, onChange }: { job: Job; list: ShotListData | null; onError: Fail; onChange: () => void }) {
+  const [parts, setParts] = useState<Parts | null>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const ready = job.phase !== "study" || job.stages.import?.status === "done";
+  const state = job.stages.ocr?.status ?? job.phase;
+  useEffect(() => {
+    if (list) api.parts(job.id).then(setParts).catch(() => undefined);
+  }, [job.id, list, state, job.stages.stems?.status]);
+  const jump = (t: number) => {
+    const v = video.current;
+    if (!v) return;
+    v.currentTime = t + 0.02;
+    v.play().catch(() => undefined);
+  };
+  const sounds = parts?.sounds.filter((k) => SOUND[k]) ?? [];
 
   return (
-    <div data-testid="shot-list">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="title" data-testid="need">
-          {todo.length ? `Film ${todo.length} ${todo.length === 1 ? "clip" : "clips"}` : "You have every clip"}
-        </h2>
-        {todo.length > 0 && (
-          <button type="button" className="link text-[14px]" onClick={copy}>
-            {copied ? "Copied" : "Copy list"}
-          </button>
-        )}
+    <div className="mt-7 grid items-start gap-8 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
+      <div>
+        {ready && <video ref={video} src={api.previewUrl(job.id, "source")} data-testid="video" controls playsInline className="max-h-[52vh] w-full rounded-3xl bg-black ring-1 ring-white/20" />}
+        {!list && <p className="mt-4 text-[18px] text-white/80">Finding every cut. This takes about a minute.</p>}
       </div>
-      <p className="mt-1 text-soft">{todo.length ? "Skip any you like. Other clips fill the gaps." : "Ready when you are."}</p>
-      <ul className="mt-3 divide-y divide-line">
-        {[...todo, ...rest].map((r) => (
-          <Row key={r.id} {...p} row={r} clip={p.clipOf(r)} />
-        ))}
-      </ul>
-      <div className="mt-4 border-t border-line pt-2">
-        <Toggle label="Add captions" on={p.captions} onChange={p.onCaptions} />
-        <Toggle label="Add flashes on me" on={p.effects} onChange={p.onEffects} />
-        <button type="button" className="link mt-2" onClick={p.onLibrary}>
-          See all my clips ({p.clips.length})
-        </button>
-      </div>
+      {list && (
+        <div className="space-y-8">
+          <section>
+            <h2 className="title">
+              {list.shots.length} shots
+            </h2>
+            <ul className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+              {list.shots.map((s, i) => (
+                <li key={i}>
+                  <button type="button" data-testid="piece" aria-label={`Play shot ${i + 1}`} onClick={() => jump(s.start)} className="group relative block w-full overflow-hidden rounded-xl bg-white/15 hover:ring-[3px] hover:ring-sun">
+                    <img src={api.refUrl(job.id, Math.round(((s.start + s.end) / 2) * 1000))} alt="" width={120} height={68} loading="lazy" onError={hide} className="aspect-video w-full object-cover" />
+                    <span className="absolute bottom-1 left-1 rounded-md bg-black/75 px-1.5 text-[13px] tabular-nums">{(s.end - s.start).toFixed(1)} s</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          {sounds.length > 0 && (
+            <section>
+              <h2 className="title">Sound</h2>
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+                {sounds.map((k) => (
+                  <li key={k}>
+                    <div className="flex justify-between">
+                      {SOUND[k]}
+                      <a className="link text-[15px]" href={api.fileUrl(job.id, k, true)}>
+                        Save
+                      </a>
+                    </div>
+                    <audio controls preload="none" src={api.fileUrl(job.id, k)} aria-label={SOUND[k]} className="mt-1.5 h-10 w-full" />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <section>
+            <h2 className="title">Captions</h2>
+            <p className="mt-2 text-[18px] leading-relaxed text-white/80">
+              {!parts?.words ? "Reading them now. You can go on without waiting." : parts.words.length ? parts.words.map((w) => w.t).join(" ") : "This reel has none."}
+            </p>
+          </section>
+          <Layers job={job} onError={onError} onChange={onChange} />
+        </div>
+      )}
     </div>
   );
 }
 
-function Row({ job, row, clip, clips, onPick, onAdded, onError }: ClipsProps & { row: ShotRow; clip: string | null }) {
+/** The original as a project that can be edited: made by a job of its own. */
+function Layers({ job, onError, onChange }: { job: Job; onError: Fail; onChange: () => void }) {
+  const [made, setMade] = useState<Job | null>(null);
+  const [clean, setClean] = useState(false);
+  const [note, setNote] = useState("");
+  const lid = job.layers_job;
+  useEffect(() => {
+    if (!lid) return;
+    let alive = true;
+    let t = 0;
+    const look = () =>
+      api
+        .job(lid)
+        .then((j) => {
+          if (!alive) return;
+          setMade(j);
+          if (j.status === "queued" || j.status === "running") t = window.setTimeout(look, 2000);
+        })
+        .catch(() => alive && (t = window.setTimeout(look, 4000)));
+    look();
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [lid]);
+  const all = Object.values(made?.stages ?? {});
+  const pct = Math.round((100 * all.filter((s) => s.status === "done" || s.status === "skipped").length) / Math.max(1, all.length));
+  const stopped = made?.status === "failed" || made?.status === "cancelled";
+
+  return (
+    <details className="rounded-2xl bg-white/10 p-5">
+      <summary className="font-semibold">Get the original as an editable project</summary>
+      <p className="mt-2 text-white/80">Every shot, caption and sound on its own layer, for CapCut or Premiere Pro.</p>
+      {!lid || stopped ? (
+        <>
+          <div className="mt-2 max-w-sm">
+            <Toggle label="Also remove its text (slower)" on={clean} onChange={setClean} />
+          </div>
+          <button type="button" data-testid="start-layers" className="btn mt-2 hover:bg-white/15" onClick={() => (stopped && lid ? api.retry(lid) : api.startLayers(job.id, clean)).then(() => (setMade(null), onChange())).catch((e) => onError(netError(e)))}>
+            {stopped ? "Try again" : "Make it"}
+          </button>
+        </>
+      ) : made?.status === "done" ? (
+        <div className="mt-3 flex flex-wrap gap-2" data-testid="layers">
+          <button type="button" className="btn hover:bg-white/15" onClick={() => api.openCapcut(lid).then(() => setNote("Opening CapCut…")).catch((e) => onError(netError(e)))}>
+            Open in CapCut
+          </button>
+          <a className="btn hover:bg-white/15" href={api.fileUrl(lid, "premiere_xml", true)}>
+            Save for Premiere Pro
+          </a>
+          <span role="status">{note}</span>
+        </div>
+      ) : (
+        <p className="mt-3" data-testid="layers-status">
+          {made?.status === "running" ? `Making it: ${pct}%` : "Waiting to start…"}
+        </p>
+      )}
+    </details>
+  );
+}
+
+// ------------------------------------------------------------------ the clips to film
+
+interface CardsProps {
+  job: Job;
+  rows: ShotRow[];
+  clips: Clip[];
+  clipOf: (r: ShotRow) => string | null;
+  onPick: (row: number, clip: string) => void;
+  onAdded: () => Promise<unknown>;
+  onError: Fail;
+}
+
+export function ClipCards(p: CardsProps) {
+  const rank = (r: ShotRow) => (p.clipOf(r) ? 2 : r.quick ? 1 : 0);
+  return (
+    <ul className="mt-8 grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {[...p.rows].sort((a, b) => rank(a) - rank(b) || a.id - b.id).map((r) => (
+        <Card key={r.id} {...p} row={r} clip={p.clipOf(r)} />
+      ))}
+    </ul>
+  );
+}
+
+function Card({ job, row, clip, clips, onPick, onAdded, onError }: CardsProps & { row: ShotRow; clip: string | null }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -91,7 +186,7 @@ function Row({ job, row, clip, clips, onPick, onAdded, onError }: ClipsProps & {
   return (
     <li
       data-testid="need-row"
-      className="py-3"
+      className="rounded-3xl bg-white p-4"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault();
@@ -100,29 +195,39 @@ function Row({ job, row, clip, clips, onPick, onAdded, onError }: ClipsProps & {
       }}
     >
       <div className="flex gap-3">
-        <img src={clip ? api.clipThumb(clip) : api.refUrl(job.id, Math.round(row.at * 1000))} alt="" width={96} height={60} className="h-[60px] w-24 shrink-0 rounded-md bg-black object-cover" />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <h3 className="truncate font-semibold">{row.title}</h3>
-            <span className={`shrink-0 text-[14px] ${clip ? "font-medium text-blue" : "text-soft"}`}>{clip ? "Added" : row.quick ? "Optional" : `${row.seconds} s`}</span>
-          </div>
-          {!clip && <p className="text-[14px] leading-snug text-soft">{row.tip}</p>}
-          <div className="mt-1 flex flex-wrap gap-x-4 text-[14px]">
-            <button type="button" className="link" disabled={busy} onClick={() => input.current?.click()}>
-              {busy ? "Adding…" : clip ? "Replace" : "Add clip"}
+        <figure className="min-w-0 flex-1">
+          <img src={api.refUrl(job.id, Math.round(row.at * 1000))} alt="" width={200} height={112} onError={hide} className="aspect-video w-full rounded-xl bg-line object-cover" />
+          <figcaption className="mt-1 text-[14px] text-soft">In the reel</figcaption>
+        </figure>
+        <figure className="min-w-0 flex-1">
+          {clip ? (
+            <img src={api.clipThumb(clip)} alt="" width={200} height={112} className="aspect-video w-full rounded-xl object-cover ring-[3px] ring-blue" />
+          ) : (
+            <button type="button" disabled={busy} onClick={() => input.current?.click()} className="grid aspect-video w-full place-items-center rounded-xl border-2 border-dashed border-ink/40 text-[15px] font-semibold hover:border-ink hover:bg-sun">
+              {busy ? "Adding…" : "Add clip"}
             </button>
-            {clips.length > 0 && (
-              <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
-                Use one I have
-              </button>
-            )}
-          </div>
-        </div>
+          )}
+          <figcaption className={`mt-1 text-[14px] ${clip ? "font-semibold text-blue" : "text-soft"}`}>{clip ? "Your clip" : row.quick ? "Optional, on screen for a blink" : `Film ${row.seconds} seconds`}</figcaption>
+        </figure>
+      </div>
+      <h2 className="title mt-2">{row.title}</h2>
+      {!clip && <p className="mt-1 text-[15px] leading-snug text-soft">{row.tip}</p>}
+      <div className="mt-2 flex gap-4 text-[15px]">
+        {clip && (
+          <button type="button" className="link" disabled={busy} onClick={() => input.current?.click()}>
+            {busy ? "Adding…" : "Replace"}
+          </button>
+        )}
+        {clips.length > 0 && (
+          <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+            Use one I have
+          </button>
+        )}
       </div>
       {open && (
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
+        <div className="mt-3 grid grid-cols-4 gap-1.5">
           {clips.map((c) => (
-            <button key={c.id} type="button" aria-label={c.name} title={c.name} className={`overflow-hidden rounded-md ${c.id === clip ? "ring-2 ring-blue" : "hover:opacity-80"}`} onClick={() => (onPick(row.id, c.id), setOpen(false))}>
+            <button key={c.id} type="button" aria-label={c.name} title={c.name} className={`overflow-hidden rounded-lg ${c.id === clip ? "ring-[3px] ring-blue" : "hover:opacity-80"}`} onClick={() => (onPick(row.id, c.id), setOpen(false))}>
               <img src={api.clipThumb(c.id)} alt="" width={80} height={56} loading="lazy" className="h-14 w-full object-cover" />
             </button>
           ))}
@@ -133,7 +238,97 @@ function Row({ job, row, clip, clips, onPick, onAdded, onError }: ClipsProps & {
   );
 }
 
-// ------------------------------------------------------------------ Change: the chosen shot or word
+// ------------------------------------------------------------------ changes, in words
+
+const IDEAS = ["Less zoom", "Bigger captions", "More flashes on me", "Captions at the bottom", "Make it brighter"];
+
+export function Ask({ job, disabled, onAgain, onError }: { job: Job; disabled: boolean; onAgain: () => void; onError: Fail }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const key = `reelforge.asked.${job.id}`;
+  const [said, setSaid] = useState<{ text: string; got: Asked }[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+
+  async function send() {
+    const t = text.trim();
+    if (!t) return;
+    setBusy(true);
+    onError(null);
+    try {
+      const got = await api.ask(job.id, t);
+      const all = [{ text: t, got }, ...said].slice(0, 10);
+      setSaid(all);
+      sessionStorage.setItem(key, JSON.stringify(all));
+      setText("");
+      if (got.again) onAgain();
+    } catch (e) {
+      onError(netError(e));
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section data-testid="ask">
+      <h2 className="title" id="ask-title">
+        What should change?
+      </h2>
+      <form
+        className="mt-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          aria-labelledby="ask-title"
+          data-testid="ask-text"
+          rows={3}
+          className="field resize-none"
+          placeholder="Write it your way, like “less zoom and bigger captions”…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              if (!disabled && !busy) send();
+            }
+          }}
+        />
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {IDEAS.map((i) => (
+            <button key={i} type="button" className="rounded-full bg-wash px-3 py-1 text-[14px] hover:bg-sun" onClick={() => setText((t) => (t.trim() ? `${t.trim().replace(/[.,]$/, "")}, ${i.toLowerCase()}` : i))}>
+              {i}
+            </button>
+          ))}
+        </div>
+        <button type="submit" data-testid="ask-send" className="btn-main mt-3 h-11 w-full text-[16px]" disabled={disabled || busy || !text.trim()}>
+          {busy ? "Sending…" : "Change it"}
+        </button>
+      </form>
+      <ul aria-live="polite" className="mt-4 space-y-3 empty:hidden">
+        {said.map((s, k) => (
+          <li key={k} data-testid="answer">
+            <p className="text-soft">“{s.text}”</p>
+            {s.got.done.length > 0 && (
+              <p className="font-semibold">
+                {s.got.done.map((d) => d.say).join(" ")} {s.got.done.some((d) => d.always) && <span className="font-normal text-blue">Saved to its memory.</span>}
+              </p>
+            )}
+            {s.got.lost.length > 0 && <p>I didn’t understand “{s.got.lost.join("”, “")}”. Try naming one thing: zooms, captions, flashes, transitions, brightness or a shot number.</p>}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 text-soft">You can also click any shot or word on the timeline.</p>
+    </section>
+  );
+}
+
+// ------------------------------------------------------------------ one shot, one word
 
 const TR: Record<string, string> = {
   flash: "Flash", whipl: "Whip left", whipr: "Whip right", whipu: "Whip up", whipd: "Whip down", zoomin: "Zoom through", zoomout: "Zoom back",
@@ -143,94 +338,21 @@ const FX: Record<string, string> = { pflash: "White flash on me", light: "Soft l
 const ZOOM: [string, string][] = [["reference", "Same as the reel"], ["none", "None"], ["in", "Slowly in"], ["out", "Slowly out"]];
 const SPOT = ["Centre", "Bottom", "Top", "Left", "Right", "Bottom left", "Bottom right"];
 
-interface ChangeProps {
-  job: Job;
-  plan: Plan | null;
-  picked: Picked;
-  shots: Record<number, ShotChange>;
-  words: Record<number, WordChange>;
-  onShot: (i: number, c: ShotChange) => void;
-  onWord: (i: number, c: WordChange) => void;
-  onDone: () => void;
-  onError: Fail;
-}
-
-export function ChangePanel({ job, plan, picked, shots, words, onShot, onWord, onDone, onError }: ChangeProps) {
-  if (!plan)
-    return (
-      <>
-        <h2 className="title">Nothing to change yet</h2>
-        <p className="mt-1 text-soft">Make your edit first. Then click any shot or word on the timeline to change it.</p>
-      </>
-    );
-  const shot = picked?.kind === "shot" ? plan.shots.find((s) => s.i === picked.i) : undefined;
-  const word = picked?.kind === "word" ? plan.words.find((w) => w.i === picked.i) : undefined;
-
-  if (shot) {
-    const c = shots[shot.i] ?? {};
-    const now = c.option ?? shot.option;
-    return (
-      <div data-testid="shot-panel">
-        <div className="flex items-baseline justify-between">
-          <h2 className="title">Shot {shot.i + 1}</h2>
-          <button type="button" className="link text-[14px]" onClick={onDone}>
-            Done
-          </button>
-        </div>
-        <h3 className="mb-2 mt-4 font-medium">Clip</h3>
-        <div className="grid grid-cols-3 gap-2">
-          {shot.options.map((name, k) => (
-            <button key={k} type="button" data-testid="option" aria-pressed={k === now} aria-label={`Use ${name}`} className={`overflow-hidden rounded-md bg-line ${k === now ? "ring-[3px] ring-blue" : "hover:opacity-80"}`} onClick={() => onShot(shot.i, { option: k })}>
-              <img src={api.shotUrl(job.id, shot.i, k)} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} width={120} height={68} loading="lazy" className="aspect-video w-full object-cover" />
-            </button>
-          ))}
-        </div>
-        {shot.i > 0 && (
-          <Choice label="Transition" value={(c.tr !== undefined ? c.tr : shot.tr) ?? ""} onChange={(v) => onShot(shot.i, { tr: v || null })} options={[["", "None"], ...plan.transitions.map((t): [string, string] => [t, TR[t] ?? t])]} />
-        )}
-        <Choice label="Zoom" value={c.zoom ?? shot.zoom} onChange={(v) => onShot(shot.i, { zoom: v })} options={ZOOM} />
-        <Choice label="Effect" value={(c.fx !== undefined ? c.fx : shot.fx) ?? ""} onChange={(v) => onShot(shot.i, { fx: v || null })} options={[["", "None"], ...plan.effects.map((f): [string, string] => [f, FX[f] ?? f])]} />
-      </div>
-    );
-  }
-
-  if (word) {
-    const c = words[word.i] ?? {};
-    return (
-      <div data-testid="word-panel">
-        <div className="flex items-baseline justify-between">
-          <h2 className="title">Caption</h2>
-          <button type="button" className="link text-[14px]" onClick={onDone}>
-            Done
-          </button>
-        </div>
-        <label className="mt-4 block">
-          <span className="mb-1 block font-medium">Text</span>
-          <input data-testid="word-text" className="field" autoComplete="off" disabled={c.deleted} value={c.t ?? word.t} onChange={(e) => onWord(word.i, { t: e.target.value })} />
-        </label>
-        {!word.behind && (
-          <Choice label="Position" value={c.spot == null ? "" : String(c.spot)} onChange={(v) => onWord(word.i, { spot: v === "" ? null : Number(v) })} options={[["", "Leave it"], ...SPOT.map((s, k): [string, string] => [String(k), s])]} />
-        )}
-        <button type="button" className="btn mt-5" onClick={() => onWord(word.i, { deleted: !c.deleted })}>
-          {c.deleted ? "Keep this caption" : "Delete this caption"}
-        </button>
-      </div>
-    );
-  }
-
+function Head({ title, onDone }: { title: string; onDone: () => void }) {
   return (
-    <>
-      <h2 className="title">Change anything</h2>
-      <p className="mt-1 text-soft">Click a shot or a word on the timeline.</p>
-      <Rate job={job} onError={onError} />
-    </>
+    <div className="flex items-baseline justify-between">
+      <h2 className="title">{title}</h2>
+      <button type="button" className="link" onClick={onDone}>
+        Done
+      </button>
+    </div>
   );
 }
 
 function Choice({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: [string, string][] }) {
   return (
     <label className="mt-4 block">
-      <span className="mb-1 block font-medium">{label}</span>
+      <span className="mb-1 block font-semibold">{label}</span>
       <select className="field" value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, t]) => (
           <option key={v} value={v}>
@@ -242,188 +364,38 @@ function Choice({ label, value, onChange, options }: { label: string; value: str
   );
 }
 
-const ASK: [string, string][] = [["clips", "Clips"], ["transitions", "Transitions"], ["zooms", "Zooms"], ["text", "Captions"], ["effects", "Flashes"]];
-
-function Rate({ job, onError }: { job: Job; onError: Fail }) {
-  const [v, setV] = useState<Record<string, number>>({});
-  const [note, setNote] = useState("");
-  const [learned, setLearned] = useState<string[] | null>(null);
-
-  async function send() {
-    try {
-      setLearned((await api.verdict(job.id, { verdict: v, note })).learned);
-    } catch (e) {
-      onError(netError(e));
-    }
-  }
-
+export function ShotPanel({ job, plan, shot, change: c, onChange, onDone }: { job: Job; plan: Plan; shot: Plan["shots"][number]; change: ShotChange; onChange: (c: ShotChange) => void; onDone: () => void }) {
+  const now = c.option ?? shot.option;
   return (
-    <section data-testid="rate" className="mt-7 border-t border-line pt-5">
-      <h3 className="font-semibold">Rate this edit</h3>
-      {learned ? (
-        <p role="status" className="mt-2 text-soft">
-          Saved for your next edit. {learned.join(" ")}
-        </p>
-      ) : (
-        <>
-          <p className="text-soft">Your next edit will follow it.</p>
-          <ul className="mt-2">
-            {ASK.map(([k, label]) => (
-              <li key={k} role="group" aria-label={label} className="flex items-center justify-between py-1">
-                {label}
-                <span className="flex gap-1">
-                  {([[1, "Good"], [-1, "Bad"]] as const).map(([x, t]) => (
-                    <button key={t} type="button" aria-pressed={v[k] === x} className={`h-8 rounded-lg px-3 font-medium ${v[k] === x ? "bg-ink text-white" : "text-soft hover:bg-wash hover:text-ink"}`} onClick={() => setV({ ...v, [k]: v[k] === x ? 0 : x })}>
-                      {t}
-                    </button>
-                  ))}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <input aria-label="Note" className="field mt-2" autoComplete="off" placeholder="Add a note…" value={note} onChange={(e) => setNote(e.target.value)} />
-          <button type="button" className="btn mt-3" disabled={!note.trim() && !Object.values(v).some(Boolean)} onClick={send}>
-            Save rating
+    <div data-testid="shot-panel">
+      <Head title={`Shot ${shot.i + 1}`} onDone={onDone} />
+      <h3 className="mb-2 mt-4 font-semibold">Clip</h3>
+      <div className="grid grid-cols-3 gap-2">
+        {shot.options.map((name, k) => (
+          <button key={k} type="button" data-testid="option" aria-pressed={k === now} aria-label={`Use ${name}`} className={`overflow-hidden rounded-lg bg-line ${k === now ? "ring-[3px] ring-blue" : "hover:opacity-80"}`} onClick={() => onChange({ option: k })}>
+            <img src={api.shotUrl(job.id, shot.i, k)} alt="" width={120} height={68} loading="lazy" onError={hide} className="aspect-video w-full object-cover" />
           </button>
-        </>
-      )}
-    </section>
-  );
-}
-
-// ------------------------------------------------------------------ Export: the edit, and the original's layers
-
-const SOUND: [string, string][] = [["vocals", "Vocals"], ["music", "Music"], ["drums", "Drums"], ["bass", "Bass"]];
-const FILES: [string, string][] = [["premiere_xml", "Premiere Pro timeline"], ["captions_srt", "Captions"], ["clean", "Video without text"]];
-
-export function ExportPanel({ job, onChange, onError }: { job: Job; onChange: () => void; onError: Fail }) {
-  const [note, setNote] = useState("");
-  const capcut = (id: string) => {
-    onError(null);
-    api.openCapcut(id).then(() => setNote("Opening CapCut…")).catch((e) => onError(netError(e)));
-  };
-  return (
-    <>
-      <h2 className="title">Your edit</h2>
-      {job.edited ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <button type="button" className="btn" onClick={() => capcut(job.id)}>
-            Open in CapCut
-          </button>
-          <a className="btn" href={api.fileUrl(job.id, "final", true)}>
-            Save video
-          </a>
-        </div>
-      ) : (
-        <p className="mt-1 text-soft">Appears here once it’s made.</p>
-      )}
-      <p role="status" className="mt-2 text-soft empty:hidden">
-        {note}
-      </p>
-      <section className="mt-7 border-t border-line pt-5">
-        <h2 className="title">The original reel</h2>
-        <Layers job={job} onChange={onChange} onError={onError} onCapcut={capcut} />
-      </section>
-    </>
-  );
-}
-
-function Layers({ job, onChange, onError, onCapcut }: { job: Job; onChange: () => void; onError: Fail; onCapcut: (id: string) => void }) {
-  const [made, setMade] = useState<Job | null>(null);
-  const [clean, setClean] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const lid = job.layers_job;
-
-  useEffect(() => {
-    if (!lid) return;
-    let alive = true;
-    let t = 0;
-    const look = () =>
-      api
-        .job(lid)
-        .then((j) => {
-          if (!alive) return;
-          setMade(j);
-          if (j.status === "queued" || j.status === "running") t = window.setTimeout(look, 2000);
-        })
-        .catch(() => alive && (t = window.setTimeout(look, 4000)));
-    look();
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [lid]);
-
-  async function start() {
-    setBusy(true);
-    try {
-      await api.startLayers(job.id, clean);
-      onChange();
-    } catch (e) {
-      onError(netError(e));
-    }
-    setBusy(false);
-  }
-
-  if (!lid || made?.status === "failed" || made?.status === "cancelled")
-    return (
-      <>
-        {lid && <Problem error={made?.error ?? { code: "", message: "This was stopped.", fix: "" }} className="mt-2 rounded-lg" />}
-        <p className="mt-1 text-soft">Split it into vocals, music, captions and shots.</p>
-        <div className="mt-2">
-          <Toggle label="Also remove its text (slower)" on={clean} onChange={setClean} />
-        </div>
-        <button type="button" data-testid="start-layers" className="btn mt-2" disabled={busy} onClick={start}>
-          {busy ? "Starting…" : "Separate layers"}
-        </button>
-      </>
-    );
-  if (!made) return <p className="mt-1 text-soft">Loading…</p>;
-  if (made.status !== "done") {
-    const all = Object.values(made.stages);
-    const done = all.filter((s) => s.status === "done" || s.status === "skipped").length;
-    return (
-      <div className="mt-2" data-testid="layers-status">
-        <Bar value={done / Math.max(1, all.length)} />
-        <p className="mt-2 text-soft">{made.status === "queued" ? "Waiting to start…" : "Separating layers… You can keep working."}</p>
+        ))}
       </div>
-    );
-  }
-  const files = made.files ?? {};
-  return (
-    <div data-testid="layers">
-      <button type="button" className="btn mt-3" onClick={() => onCapcut(made.id)}>
-        Open its layers in CapCut
-      </button>
-      <ul className="mt-4 space-y-3">
-        {SOUND.filter(([k]) => files[k]).map(([k, label]) => (
-          <li key={k}>
-            <div className="flex justify-between">
-              <span className="font-medium">{label}</span>
-              <a className="link text-[14px]" href={api.fileUrl(made.id, k, true)}>
-                Save
-              </a>
-            </div>
-            <audio controls preload="none" src={api.fileUrl(made.id, k)} aria-label={label} className="mt-1 h-9 w-full" />
-          </li>
-        ))}
-        {FILES.filter(([k]) => files[k]).map(([k, label]) => (
-          <li key={k} className="flex justify-between">
-            <span className="font-medium">{label}</span>
-            <a className="link text-[14px]" href={api.fileUrl(made.id, k, true)}>
-              Save
-            </a>
-          </li>
-        ))}
-      </ul>
+      {shot.i > 0 && <Choice label="Transition" value={(c.tr !== undefined ? c.tr : shot.tr) ?? ""} onChange={(v) => onChange({ tr: v || null })} options={[["", "None"], ...plan.transitions.map((t): [string, string] => [t, TR[t] ?? t])]} />}
+      <Choice label="Zoom" value={c.zoom ?? shot.zoom} onChange={(v) => onChange({ zoom: v })} options={ZOOM} />
+      <Choice label="Effect" value={(c.fx !== undefined ? c.fx : shot.fx) ?? ""} onChange={(v) => onChange({ fx: v || null })} options={[["", "None"], ...plan.effects.map((f): [string, string] => [f, FX[f] ?? f])]} />
     </div>
   );
 }
 
-export function Bar({ value }: { value: number }) {
+export function WordPanel({ word, change: c, onChange, onDone }: { word: Plan["words"][number]; change: WordChange; onChange: (c: WordChange) => void; onDone: () => void }) {
   return (
-    <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)} className="h-1.5 overflow-hidden rounded-full bg-line">
-      <div className="h-full origin-left rounded-full bg-blue transition-transform duration-500" style={{ transform: `scaleX(${Math.max(0.02, value)})` }} />
+    <div data-testid="word-panel">
+      <Head title="Caption" onDone={onDone} />
+      <label className="mt-4 block">
+        <span className="mb-1 block font-semibold">Text</span>
+        <input data-testid="word-text" className="field" autoComplete="off" disabled={c.deleted} value={c.t ?? word.t} onChange={(e) => onChange({ t: e.target.value })} />
+      </label>
+      {!word.behind && <Choice label="Position" value={c.spot == null ? "" : String(c.spot)} onChange={(v) => onChange({ spot: v === "" ? null : Number(v) })} options={[["", "Leave it"], ...SPOT.map((s, k): [string, string] => [String(k), s])]} />}
+      <button type="button" className="btn mt-5" onClick={() => onChange({ deleted: !c.deleted })}>
+        {c.deleted ? "Keep this caption" : "Delete this caption"}
+      </button>
     </div>
   );
 }
@@ -453,9 +425,9 @@ export function Library({ clips, onClose, onChanged, onError }: { clips: Clip[];
   }
 
   return (
-    <dialog ref={box} onClose={onClose} aria-label="My clips" className="m-auto max-h-[84vh] w-[min(760px,calc(100vw-32px))] overscroll-contain rounded-2xl p-6 backdrop:bg-black/50">
+    <dialog ref={box} onClose={onClose} aria-label="My clips" className="m-auto max-h-[84vh] w-[min(820px,calc(100vw-32px))] overscroll-contain rounded-3xl p-6 backdrop:bg-black/60">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="title">My clips</h2>
+        <h2 className="display text-[28px]">My clips</h2>
         <span className="flex gap-2">
           <button type="button" className="btn" disabled={busy > 0} onClick={() => input.current?.click()}>
             {busy ? `Adding ${busy}…` : "Add clips"}
@@ -469,7 +441,7 @@ export function Library({ clips, onClose, onChanged, onError }: { clips: Clip[];
       <ul className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
         {clips.map((c) => (
           <li key={c.id} className="min-w-0">
-            <img src={api.clipThumb(c.id)} alt="" width={170} height={120} loading="lazy" className="aspect-[4/3] w-full rounded-md bg-black object-cover" />
+            <img src={api.clipThumb(c.id)} alt="" width={170} height={120} loading="lazy" className="aspect-[4/3] w-full rounded-xl bg-line object-cover" />
             <div className="mt-1 flex justify-between gap-2 text-[14px] text-soft">
               <span className="truncate">{c.name}</span>
               {c.removable && (

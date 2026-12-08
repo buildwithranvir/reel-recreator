@@ -1,4 +1,4 @@
-"""Double-click to open ReelForge: starts it if it is not running yet, then opens it in the browser. No console window."""
+"""Double-click to open Reel Recreator: starts it if it is not running yet, then opens it in the browser. No console window."""
 import subprocess
 import sys
 import time

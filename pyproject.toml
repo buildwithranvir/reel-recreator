@@ -31,6 +31,7 @@ dependencies = [
     "fonttools==4.69.1",
     "pycapcut==0.0.4",
     "rapidocr==3.10.0",
+    "rapidfuzz==3.14.7",
 ]
 
 [project.optional-dependencies]

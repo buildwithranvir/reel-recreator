@@ -30,7 +30,7 @@ from ..ingest import check_video_file
 from .security import LocalEngineGuard
 from ..paths import OutputLayout, app_db_path, reelforge_home
 from ..pipeline import RunOptions, regenerate
-from ..editor import library, remake, taste
+from ..editor import library, memory, remake, taste, trainer
 from .jobs import JobStore, Worker, stage_labels
 
 log = logging.getLogger(__name__)
@@ -78,15 +78,17 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     out_root = out_root.resolve()
     store = JobStore(db_path or app_db_path())
     worker = Worker(store, out_root)
+    coach = trainer.Trainer(worker.busy)
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if start_worker:
             worker.start()
+            coach.thread.start()
         yield
 
     app = FastAPI(title="ReelForge", version=__version__, lifespan=lifespan)
     app.add_middleware(LocalEngineGuard)  # host/origin/CSRF checks + CORS for the hosted web app (security.py)
-    app.state.store, app.state.worker = store, worker
+    app.state.store, app.state.worker, app.state.coach = store, worker, coach
 
     @app.exception_handler(ReelForgeError)
     async def _rf_error(_req: Request, exc: ReelForgeError) -> JSONResponse:
@@ -369,6 +371,13 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                      assign={str(k): [str(x) for x in v] for k, v in (b.get("assign") or {}).items()})
         return {"ok": True}
 
+    @app.post("/api/jobs/{jid}/retry")
+    def retry(jid: str) -> dict[str, bool]:
+        """Do the step that stopped again."""
+        job_or_404(jid)
+        worker.again(jid)
+        return {"ok": True}
+
     @app.post("/api/jobs/{jid}/layers")
     async def start_layers(jid: str, request: Request) -> dict[str, str]:
         """Separate the project's reel into layers: a job of its own, kept with the project."""
@@ -436,16 +445,80 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         return {"learned": taste.learn_verdict(remake.load_plan(layout_of(job).root), v, str(b.get("note") or ""),
                                                job.get("title") or job["options"].get("name", ""))}
 
-    @app.get("/api/taste")
-    def get_taste() -> dict[str, Any]:
-        t = taste.load()
-        return {"edits": t["edits"], "zoom": t["zoom"], "log": t["log"][::-1][:60], "notes": t["notes"][::-1][:30],
-                "tr": t["tr"], "fx": t["fx"], "text": t["text"], "names": taste.NAMES}
+    # ---- changes in the user's own words
+    @app.post("/api/jobs/{jid}/ask")
+    async def ask(jid: str, request: Request) -> dict[str, Any]:
+        job = job_or_404(jid)
+        if job["status"] in ("queued", "running"):
+            raise ReelForgeError("It is still working on this reel.", "Wait until it is done.")
+        root = layout_of(job).root
+        text = str((await request.json()).get("text") or "").strip()[:600]
+        has = (root / "plan.json").is_file()
+        E = remake.load_plan(root) if has else None
+        wishes, lost = memory.understand(text, [w["t"] for w in E["words"]] if E else [])
+        done = []
+        for w in wishes:
+            if w["shot"] is not None and (E is None or not 0 <= w["shot"] < len(E["shots"])):
+                lost.append(f"shot {w['shot'] + 1}")
+                continue
+            if E:
+                memory.apply(E, w)
+            if w["always"]:
+                taste.add_rule(text, w["say"], w["effect"])
+            done.append({"say": w["say"], "always": w["always"]})
+        for x in lost:
+            taste.add_note(x, job.get("title") or "")
+        again = bool(done) and E is not None and job["options"].get("phase") != "study"
+        if again:
+            remake.save_plan(root, E)
+            worker.again(jid, phase="render")
+        return {"done": done, "lost": lost, "again": again}
 
-    @app.delete("/api/taste")
-    def forget_taste() -> dict[str, bool]:
-        taste.reset()
+    @app.get("/api/memory")
+    def get_memory() -> list[dict[str, Any]]:
+        return [{k: r[k] for k in ("id", "when", "say")} for r in taste.load()["rules"][::-1]]
+
+    @app.delete("/api/memory/{mid}")
+    def drop_memory(mid: str) -> dict[str, bool]:
+        return {"ok": taste.drop_rule(mid)}
+
+    # ---- train the model
+    @app.get("/api/training")
+    def get_training() -> dict[str, Any]:
+        return {**coach.public(), "clips": len(library.clips())}
+
+    @app.post("/api/training/reels")
+    async def add_training(files: list[UploadFile] = File(...)) -> dict[str, int]:
+        folder = trainer.home() / "reels"
+        for up in files:
+            if Path(up.filename or "").suffix.lower() not in trainer.VIDEO:
+                raise ReelForgeError(f"{up.filename} is not a video.", "Use .mp4 or .mov reels.")
+            p = await keep(up, folder)
+            try:
+                check_video_file(p)
+            except ReelForgeError:
+                p.unlink(missing_ok=True)
+                raise
+        coach.wake.set()
+        return {"added": len(files)}
+
+    @app.delete("/api/training/reels/{name}")
+    def drop_training(name: str) -> dict[str, bool]:
+        if not coach.remove(name):
+            raise ReelForgeError("It is practising on this reel right now.", "Pause training first.")
         return {"ok": True}
+
+    @app.post("/api/training/pause")
+    async def pause_training(request: Request) -> dict[str, bool]:
+        coach.pause(bool((await request.json()).get("on")))
+        return {"ok": True}
+
+    # ---- the reel in pieces
+    @app.get("/api/jobs/{jid}/parts")
+    def get_parts(jid: str) -> dict[str, Any]:
+        root = layout_of(job_or_404(jid)).root
+        words = remake.captions_read(root)
+        return {"words": words, "sounds": [k for k in ("vocals", "music", "drums", "bass", "other") if (root / "stems" / f"{k}.wav").is_file()]}
 
     @app.get("/api/jobs/{jid}/plan")
     def get_plan(jid: str) -> dict[str, Any]:
@@ -459,7 +532,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             shots.append({"i": i, "start": E["shots"][i - 1]["end"] / E["fps"] if i else 0, "end": s["end"] / E["fps"], "option": now,
                           "clip": Path(s["src"]).name, "options": [Path(o["src"]).name for o in s.get("options", [])],
                           "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None})
-        return {"shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
+        return {"marks": E.get("marks"), "shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
                 "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "end": w["b"] / E["fps"], "behind": bool(w.get("behind"))}
                           for k, w in enumerate(E["words"])]}
 

@@ -73,7 +73,33 @@ export interface ShotListData {
   missing: number;
 }
 
+export interface Parts {
+  words: { t: string; start: number }[] | null;
+  sounds: string[];
+}
+
+export interface Asked {
+  done: { say: string; always: boolean }[];
+  lost: string[];
+  again: boolean;
+}
+
+export interface Rule {
+  id: string;
+  when: number;
+  say: string;
+}
+
+export interface Training {
+  status: "training" | "waiting" | "paused" | "idle";
+  now: { reel: string; text: string; part: number } | null;
+  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null }[];
+  lessons: { when: number; reel: string; text: string }[];
+  clips: number;
+}
+
 export interface Plan {
+  marks: { score: number; first: number; fixed: number } | null;
   shots: { i: number; start: number; end: number; option: number | null; options: string[]; tr: string | null; zoom: string; fx: string | null }[];
   words: { i: number; t: string; start: number; end: number; behind: boolean }[];
   transitions: string[];
@@ -143,7 +169,7 @@ async function handle<T>(r: Response): Promise<T> {
 }
 
 export const netError = (e: unknown): ApiErrorBody =>
-  e instanceof ApiError ? e.body : { code: "network", message: "ReelForge isn’t answering.", fix: "Double-click its icon on your desktop to start it." };
+  e instanceof ApiError ? e.body : { code: "network", message: "Reel Recreator isn’t answering.", fix: "Double-click its icon on your desktop to start it." };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 type Ok = { ok: boolean };
@@ -163,7 +189,15 @@ export const api = {
   startEdit: (id: string, b: { assign: Record<string, string[]>; captions: boolean; effects: boolean }) =>
     rf(`/api/jobs/${id}/edit`, json("POST", b)).then((r) => handle<Ok>(r)),
   startLayers: (id: string, removeText: boolean) => rf(`/api/jobs/${id}/layers`, json("POST", { remove_text: removeText })).then((r) => handle<{ id: string }>(r)),
-  verdict: (id: string, b: { verdict: Record<string, number>; note: string }) => rf(`/api/jobs/${id}/verdict`, json("POST", b)).then((r) => handle<{ learned: string[] }>(r)),
+  retry: (id: string) => rf(`/api/jobs/${id}/retry`, { method: "POST" }).then((r) => handle<Ok>(r)),
+  parts: (id: string) => rf(`/api/jobs/${id}/parts`).then((r) => handle<Parts>(r)),
+  ask: (id: string, text: string) => rf(`/api/jobs/${id}/ask`, json("POST", { text })).then((r) => handle<Asked>(r)),
+  memory: () => rf("/api/memory").then((r) => handle<Rule[]>(r)),
+  forget: (id: string) => rf(`/api/memory/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  training: () => rf("/api/training").then((r) => handle<Training>(r)),
+  addTraining: (form: FormData) => rf("/api/training/reels", { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
+  removeTraining: (name: string) => rf(`/api/training/reels/${encodeURIComponent(name)}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  pauseTraining: (on: boolean) => rf("/api/training/pause", json("POST", { on })).then((r) => handle<Ok>(r)),
   plan: (id: string) => rf(`/api/jobs/${id}/plan`).then((r) => handle<Plan>(r)),
   savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[] }) => rf(`/api/jobs/${id}/plan`, json("PUT", c)).then((r) => handle<Ok>(r)),
   clipThumb: (id: string) => u(`/api/clips/${id}/thumb`),

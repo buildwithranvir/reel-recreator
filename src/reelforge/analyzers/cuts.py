@@ -143,6 +143,33 @@ def boundaries_from_predictions(single: np.ndarray, many: np.ndarray, diffs: np.
 
 # ----------------------------------------------------------------------------- fast cuts
 
+FAST = {"move": .24, "total": .42}  # how different two frames must be; moved by training (editor/trainer.py)
+
+
+def _fast_file() -> Path:
+    from ..paths import reelforge_home
+
+    return reelforge_home() / "cuts.json"
+
+
+def load_fast() -> dict:
+    import json
+
+    try:
+        d = json.loads(_fast_file().read_text(encoding="utf-8"))
+        FAST.update(move=float(np.clip(d["move"], .16, .34)), total=float(np.clip(d["total"], .32, .54)))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return FAST
+
+
+def save_fast(move: float, total: float) -> None:
+    import json
+
+    _fast_file().write_text(json.dumps({"move": move, "total": total}), encoding="utf-8")
+    load_fast()
+
+
 def _blocks_moved(a: np.ndarray, b: np.ndarray) -> float:
     """How much of picture a cannot be found again in b, close to where it was: near 0 for any camera move, 0.3 and more
     for a cut. Blind to brightness, so a flash is not a cut. NaN when a is plain."""
@@ -193,12 +220,14 @@ def fast_scores(fr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def fast_cuts(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float]]:
     """[(first frame of the new shot, confidence)] for hard cuts, however close together."""
+    lim = load_fast()
     move, tint = fast_scores(fr)
     n, total = len(fr), move + tint
     found = []
     for k in range(2, n - 2):
         near = float(single[max(0, k - 2):k + 2].max())
-        if (move[k] >= .24 and tint[k] >= .09 and total[k] >= .42 or near > .5 and move[k] > .15 and total[k] >= .34)                 and total[k] >= total[k - 1:k + 2].max() - 1e-6:
+        if (move[k] >= lim["move"] and tint[k] >= .09 and total[k] >= lim["total"] or near > .5 and move[k] > .15
+            and total[k] >= lim["total"] - .08)                 and total[k] >= total[k - 1:k + 2].max() - 1e-6:
             found.append(k)
     # something that shows for a few frames and gives the same shot back (a flash, a card) is not two cuts
     gone = set()
@@ -209,7 +238,7 @@ def fast_cuts(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float]]:
             x, y = (cv2.cvtColor(fr[q], cv2.COLOR_RGB2GRAY).astype(np.float32) for q in (a - 1, min(n - 1, b + 1)))
             if _blocks_moved(x, y) < .2 and np.abs(_colours(fr[a - 1]) - _colours(fr[min(n - 1, b + 1)])).sum() / 2 < .3:
                 gone |= {a, b}
-    return [(k, float(np.clip(.5 + (total[k] - .42), .5, .99))) for k in found if k not in gone]
+    return [(k, float(np.clip(.5 + (total[k] - lim["total"]), .5, .99))) for k in found if k not in gone]
 
 
 def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Progress = None) -> CutsResult:

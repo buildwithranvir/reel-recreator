@@ -108,10 +108,16 @@ class JobStore:
         return [dict(r) for r in rows]
 
     def recover(self) -> list[str]:
-        """After a restart: running jobs are marked interrupted; queued jobs are returned for re-queueing."""
+        """After a restart: edits carry on, other running jobs are marked interrupted; queued jobs are returned for re-queueing."""
         with self._lock, self._conn() as c:
+            for row in c.execute("SELECT id, options FROM jobs WHERE status = 'running'").fetchall():
+                o = json.loads(row["options"])
+                if o.get("kind") == "remake" and o.get("resumed", 0) < 3:
+                    o["resumed"] = o.get("resumed", 0) + 1
+                    c.execute("UPDATE jobs SET status = 'queued', options = ?, stages = ? WHERE id = ?",
+                              (json.dumps(o), json.dumps(blank_stages(o)), row["id"]))
             c.execute("UPDATE jobs SET status = 'failed', finished = ?, error = ? WHERE status = 'running'",
-                      (time.time(), json.dumps({"code": "interrupted", "message": "ReelForge stopped while this job "
+                      (time.time(), json.dumps({"code": "interrupted", "message": "Reel Recreator stopped while this job "
                                                 "was running.", "fix": "Start the job again from New job."})))
             rows = c.execute("SELECT id FROM jobs WHERE status = 'queued' ORDER BY created").fetchall()
         return [r["id"] for r in rows]
@@ -174,10 +180,14 @@ class Worker:
         """Run the next phase of a remake (see remake.PHASES)."""
         job = self.store.get(jid)
         if job["status"] in ("queued", "running"):
-            raise ReelForgeError("ReelForge is still working on this reel.", "Wait until it is done.")
-        o = {**job["options"], **change}
+            raise ReelForgeError("It is still working on this reel.", "Wait until it is done.")
+        o = {**job["options"], "resumed": 0, **change}
         self.store.update(jid, status="queued", options=o, stages=blank_stages(o), error=None, started=None, finished=None)
         self.q.put(jid)
+
+    def busy(self) -> bool:
+        """Is the user's work running or waiting?"""
+        return self.current is not None or not self.q.empty()
 
     def cancel(self, jid: str) -> bool:
         job = self.store.get(jid)

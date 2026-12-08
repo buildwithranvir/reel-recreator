@@ -23,11 +23,11 @@ from ..pipeline import EventFn, RunResult, _Ctx, _load, _save
 from ..probe import normalize_cfr, probe
 
 log = logging.getLogger(__name__)
-PHASES = {"study": ["import", "cuts", "study", "stems", "speech", "ocr"], "edit": ["clips", "plan", "render", "capcut"],
+PHASES = {"study": ["import", "cuts", "study", "stems", "speech", "ocr"], "edit": ["clips", "plan", "check", "render", "capcut"],
           "render": ["render", "capcut"]}  # take the reel apart; make the edit; make it again after changes by hand
 LABELS = {"import": "Opening the reel", "cuts": "Finding every cut", "stems": "Separating the vocals", "speech": "Listening to the words",
           "ocr": "Reading the captions", "study": "Measuring zooms and transitions", "clips": "Watching your clips",
-          "plan": "Planning the edit", "render": "Editing the video", "capcut": "Building the CapCut project"}
+          "plan": "Planning the edit", "check": "Checking its own work", "render": "Editing the video", "capcut": "Building the CapCut project"}
 
 
 @dataclass
@@ -115,7 +115,9 @@ def mend(ocr: Optional[OCRResult], transcript: Optional[TranscriptResult]) -> Op
                     e.start < w.end - .05 and e.end > w.start + .05 and key(e.text) not in {q.key for q in words if q is not w and
                     q.end <= w.start + .05} for e in out if e.kind == "caption"):
                 n = like.model_copy(deep=True)
-                n.text, n.start, n.end = w.text.strip(".,!?").lower(), w.start, max(w.end, w.start + .3)
+                k = words.index(w)  # after the word said before it, however early it was heard
+                before = [e.start for e in out if k and key(e.text) == words[k - 1].key and abs(e.start - w.start) < .6]
+                n.text, n.start, n.end = w.text.strip(".,!?").lower(), max([w.start, *[b + .08 for b in before]]), max(w.end, w.start + .3)
                 out.append(n)
     out.sort(key=lambda e: e.start)
     return ocr.model_copy(update={"events": out})
@@ -150,6 +152,51 @@ def shot_list(root: Path) -> dict:
             "missing": sum(1 for q in rows if q["clip"] is None and not q["quick"]), "pic": d["pic"]}
 
 
+def prepare(root: Path, clips: list[str], step, captions: bool = True):
+    """Everything an edit of a reel that was taken apart needs: (probe, study, library, captions, fixed lines, layout).
+    clips: clip ids, empty = all; step(i, n) is called for every clip."""
+    from . import library
+
+    lay = OutputLayout(root)
+    pr, sd = _load(lay, "probe", ProbeResult), load_study(root)
+    if pr is None:
+        raise ReelForgeError("This reel has not been taken apart yet.", "Drop it in again.")
+    tr, oc = (_load(lay, "transcript", TranscriptResult), _load(lay, "ocr", OCRResult)) if captions else (None, None)
+    want = {k: v for k, v in library.clips().items() if not clips or k in clips}
+    if not want:
+        raise ReelForgeError("There are no clips to edit with.", "Add some of your own videos first.")
+    lib = {}
+    for i, (cid, p) in enumerate(want.items()):
+        step(i, len(want))
+        try:
+            lib[str(p)] = library.look(cid, p)
+        except Exception as exc:  # one broken clip must not stop the edit
+            log.warning("%s could not be read: %s", p.name, exc)
+    if not lib:
+        raise ReelForgeError("None of the clips could be read.", "Try other clips (.mp4 or .mov).")
+    ev, fixed = captions_of(mend(oc, tr), sd["pic"], sd["n"], pr.fps)
+    return pr, sd, lib, ev, fixed, lay
+
+
+def use(s: dict, option: int) -> None:
+    """Play another clip in a shot."""
+    o = s["options"][option]
+    for k in TAKEN:
+        s.pop(k, None)
+        if k in o:
+            s[k] = o[k]
+
+
+def captions_read(root: Path) -> Optional[list[dict]]:
+    """The reel's captions as they will be used, or None while they are not read yet."""
+    lay = OutputLayout(root)
+    oc = _load(lay, "ocr", OCRResult)
+    if oc is None:
+        return None
+    oc = mend(oc, _load(lay, "transcript", TranscriptResult))
+    return [{"t": " ".join(e.text.split()), "start": e.start} for e in oc.events]
+
+
 def load_plan(root: Path) -> dict:
     p = root / "plan.json"
     if not p.is_file():
@@ -164,7 +211,7 @@ def save_plan(root: Path, E: dict) -> None:
 
 
 def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optional[threading.Event] = None) -> RunResult:
-    from . import engine, library, needs, plan, study, taste, vision
+    from . import critic, engine, library, needs, plan, study, taste, vision
 
     configure_model_cache()
     src = Path(opts.source)
@@ -235,34 +282,29 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
     if opts.phase == "render":
         E = load_plan(lay.root)
     else:
-        pr, sd = _load(lay, "probe", ProbeResult), load_study(lay.root)
-        if pr is None:
-            raise ReelForgeError("This reel has not been taken apart yet.", "Drop it in again.")
-        tr, oc = (_load(lay, "transcript", TranscriptResult), _load(lay, "ocr", OCRResult)) if opts.captions else (None, None)
+        load_study(lay.root)
         paths = {k: str(v) for k, v in library.clips().items()}
         assign = {n: [paths[c] for c in opts.assign.get(str(row), []) if c in paths]
-                  for row, g in enumerate(needs.group(sd["shots"])) for n in g}
+                  for row, g in enumerate(needs.group(load_study(lay.root)["shots"])) for n in g}
 
-        def watch():
-            have = library.clips()
-            want = {k: v for k, v in have.items() if not opts.clips or k in opts.clips}
-            if not want:
-                raise ReelForgeError("There are no raw clips to edit with.", "Upload some of your own clips first.")
-            out = {}
-            for i, (cid, p) in enumerate(want.items()):
-                ctx.progress_for("clips")(i / len(want), p.name)
-                try:
-                    out[str(p)] = library.look(cid, p)
-                except Exception as exc:  # one broken clip must not stop the edit
-                    log.warning("%s could not be read: %s", p.name, exc)
-            if not out:
-                raise ReelForgeError("None of the clips could be read.", "Try other clips (.mp4 or .mov).")
-            return out
-
-        lib = ctx.run("clips", watch, fatal=True, summarize=lambda r: (f"{len(r)} clips", None))
-        ev, fixed = captions_of(mend(oc, tr), sd["pic"], sd["n"], pr.fps)
+        pr, sd, lib, ev, fixed, _ = ctx.run(
+            "clips", lambda: prepare(lay.root, opts.clips, lambda i, n: ctx.progress_for("clips")(i / n, ""), opts.captions), fatal=True,
+            summarize=lambda r: (f"{len(r[2])} clips", None))
         E = ctx.run("plan", lambda: plan.make(sd, lib, ev, fixed, round(pr.fps), (pr.width, pr.height), lay.original_wav, opts.effects, assign),
                     fatal=True, summarize=lambda e: (f"{len(e['shots'])} shots, {len(e['words'])} captions", None))
+        for i in assign:  # a clip filmed for this shot is not swapped away
+            if E["shots"][i]["src"] in assign[i]:
+                E["shots"][i]["chosen"] = True
+
+        def check():
+            best, marks, got = critic.improve(E, sd["shots"], lay.root / "practice", 2, lambda t, f: ctx.progress_for("check")(f, t))
+            shutil.rmtree(lay.root / "practice", ignore_errors=True)
+            taste.learn_practice(got["pairs"], got["changes"], best)
+            best["marks"] = {"score": marks["score"], "first": got["scores"][0], "parts": marks["parts"], "fixed": len(got["changes"])}
+            return best
+
+        better = ctx.run("check", check, summarize=lambda e: (f"{e['marks']['fixed']} mistakes fixed", None))
+        E = better or E  # a check that fails must not cost the edit
         save_plan(lay.root, E)
         taste.learn_used(E)
     work = lay.root / "render"
@@ -303,7 +345,7 @@ def draft_of(root: Path) -> Optional[Path]:
 TRANSITIONS = ("flash", "whipl", "whipr", "whipu", "whipd", "zoomin", "zoomout", "spin", "burn", "blink", "mask")
 EFFECTS = ("pflash", "light")
 ZOOMS = {"none": [0.0, 0.0], "in": ("in", .07), "out": ("out", .07)}
-TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow")
+TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow", "f")
 
 
 def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
@@ -315,11 +357,8 @@ def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
         i = int(c["i"])
         s = E["shots"][i]
         if c.get("option") is not None:
-            o = s["options"][int(c["option"])]
-            for k in TAKEN:
-                s.pop(k, None)
-                if k in o:
-                    s[k] = o[k]
+            use(s, int(c["option"]))
+            s["chosen"] = True
         if "tr" in c:
             s.pop("tr", None)
             if c["tr"] in TRANSITIONS:
@@ -349,11 +388,8 @@ def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
             if w > .92 * pw:
                 d["size"] = int(d["size"] * .92 * pw / w)
                 w = .92 * pw
-        if c.get("spot") is not None:
-            sx, sy = plan.SPOTS[int(c["spot"])]
-            m = w / 2 + .035 * pw
-            mid = px + (min(max(sx * pw, m), pw - m) if 2 * m < pw else pw / 2)
-            d["y"] = round(py + min(max(sy * ph, d["size"]), ph * .95) + d["size"] * .3, 1)
         d["x"] = round(mid - (w / 2 if d.get("al") == "l" else 0), 1)
+        if c.get("spot") is not None:
+            plan.move(next((g for g in plan.lines(E["words"]) if any(q is d for q in g)), [d]), E, int(c["spot"]))
     E["words"] = [d for d in E["words"] if not d.get("gone")]
     return E

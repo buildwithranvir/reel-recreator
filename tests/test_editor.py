@@ -240,7 +240,7 @@ def test_api_plan_verdict_taste(client, tmp_path):
     p = client.get(f"/api/jobs/{jid}/plan").json()
     assert [s["option"] for s in p["shots"]] == [0, 0] and p["words"][0]["t"] == "hello"
     assert client.post(f"/api/jobs/{jid}/verdict", json={"verdict": {"zooms": -1}, "note": ""}).json()["learned"]
-    assert client.get("/api/taste").json()["zoom"] < 1
+    assert taste.load()["zoom"] < 1
     assert client.put(f"/api/jobs/{jid}/plan", json={"shots": [{"i": 0, "option": 1}], "words": []}).status_code == 200
     j = client.get(f"/api/jobs/{jid}").json()
     assert j["status"] == "queued" and j["phase"] == "render" and list(j["stages"]) == remake.PHASES["render"]
@@ -281,3 +281,185 @@ def test_layers_belong_to_their_project(client, tmp_path):
     client.app.state.store.update(child, status="cancelled")
     assert client.delete(f"/api/jobs/{jid}").status_code == 200
     assert client.get("/api/jobs").json() == []
+
+
+# ------------------------------------------------------------------ changes in the user's own words
+
+@pytest.mark.parametrize("text, said", [
+    ("less zoom and bigger captions", ["Calmer zooms.", "Bigger captions."]),
+    ("no spins and whips", ["No spins.", "No whips."]),
+    ("captions are too big", ["Smaller captions."]),
+    ("its too dark", ["Brighter."]),
+    ("tranistions are too much", ["Fewer transitions."]),
+    ("more flashes on me, captions at the top", ["More flashes on you.", "Captions at the top."]),
+    ("zooming is shit", ["No zooms."]),
+    ("swap shot 2", ["Another clip for shot 2."]),
+])
+def test_it_understands_plain_words(text, said):
+    from reelforge.editor import memory
+
+    wishes, lost = memory.understand(text)
+    assert [w["say"] for w in wishes] == said and lost == []
+
+
+def test_it_says_when_it_does_not_understand():
+    from reelforge.editor import memory
+
+    wishes, lost = memory.understand("make it better. less zoom")
+    assert [w["say"] for w in wishes] == ["Calmer zooms."] and lost == ["make it better"]
+
+
+def test_rules_are_kept_for_every_edit_and_can_be_taken_back(client, tmp_path):
+    jid = made(client, tmp_path)
+    r = client.post(f"/api/jobs/{jid}/ask", json={"text": "no flashes, bigger captions"}).json()
+    assert [d["say"] for d in r["done"]] == ["No flashes.", "Bigger captions."] and r["again"]
+    E = remake.load_plan(tmp_path / "out" / "r-remake")
+    assert all("tr" not in s for s in E["shots"]) and E["words"][0]["size"] > 90
+    t = taste.load()
+    assert t["tr"]["flash"] == 0 and t["size"] > 1
+    taste.learn_changes(edit(), [dict(i=0, zoom="none")], [])  # learning must not bake the rules in
+    rules = client.get("/api/memory").json()
+    assert len(rules) == 2
+    for x in rules:
+        client.delete(f"/api/memory/{x['id']}")
+    assert taste.load()["tr"]["flash"] > 1 and taste.load()["size"] == 1.0
+
+
+def test_saying_the_opposite_replaces_a_rule():
+    taste.add_rule("no spins", "No spins.", {"tr": {"spin": 0}})
+    taste.add_rule("more spins", "More spins.", {"tr": {"spin": 1.6}})
+    t = taste.load()
+    assert len(t["rules"]) == 1 and t["tr"]["spin"] > .5
+
+
+def test_one_shot_wishes_are_not_remembered(client, tmp_path):
+    jid = made(client, tmp_path)
+    client.post(f"/api/jobs/{jid}/ask", json={"text": "swap shot 2"})
+    assert remake.load_plan(tmp_path / "out" / "r-remake")["shots"][1]["src"] == "C:/b.mp4" and taste.load()["rules"] == []
+
+
+# ------------------------------------------------------------------ checking its own work, and training
+
+def test_a_fix_is_kept_only_when_it_helps(tmp_path, monkeypatch):
+    from reelforge.editor import critic
+
+    marks = iter([.5, .9, .9, .9])  # shot 0 gets better with the other clip
+
+    def review(S, video, ref):
+        m = next(marks)
+        one = lambda x: dict(mark=x, match=x, tone=1.0, light=1.0, clean=1.0, fresh=1.0, lum=.3)  # noqa: E731
+        worse = .4 if S["shots"][1]["src"] == "C:/b.mp4" else .6  # shot 1 gets worse
+        return critic.total(S, [one(m), one(worse)], [dict(mark=1.0, legible=1.0, clear=1.0)])
+
+    monkeypatch.setattr(critic, "review", review)
+    monkeypatch.setattr(engine, "render", lambda *a, **k: None)
+    E = {**edit(), "clips": ""}
+    ref = [dict(lum=.3), dict(lum=.3)]
+    best, rep, got = critic.improve(E, ref, tmp_path / "w", 3)
+    assert best["shots"][0]["src"] == "C:/b.mp4" and best["shots"][1]["src"] == "C:/a.mp4"
+    assert got["scores"][-1] > got["scores"][0] and E["shots"][0]["src"] == "C:/a.mp4"
+
+
+def test_a_clip_the_user_chose_is_not_swapped(tmp_path):
+    from reelforge.editor import critic
+
+    E = edit()
+    E["shots"][0]["chosen"] = True
+    rep = dict(shots=[dict(mark=.1, match=.1, tone=1, light=1, clean=1, fresh=1, lum=.3)] * 2, words=[dict(mark=1, clear=1, legible=1)])
+    critic._fix(E, rep, {}, [dict(lum=.3)] * 2)
+    assert E["shots"][0]["src"] == "C:/a.mp4" and E["shots"][1]["src"] == "C:/b.mp4"
+
+
+def test_practice_moves_the_weights_towards_what_won():
+    w0 = taste.load()["weights"]
+    taste.learn_practice([({"sim": -5.0}, {"sim": -4.2})] * 5, [], edit())
+    w1 = taste.load()["weights"]
+    assert w1["sim"] > w0["sim"] and w1["sim"] <= 2.5 and w1["sharp"] == w0["sharp"]
+
+
+def test_the_cut_finder_is_good_on_hand_marked_reels():
+    from reelforge.editor import trainer
+
+    assert trainer.f1(trainer.hand_marked(), .24, .42) > .93
+
+
+def test_training_never_makes_the_cut_finder_worse(home):
+    from reelforge.editor import trainer
+
+    (trainer.home() / "cuts").mkdir()
+    rng = np.random.default_rng(0)
+    np.savez(trainer.home() / "cuts" / "odd.npz", move=rng.random(100) * .3, tint=rng.random(100) * .3, single=np.zeros(100), cuts=[10, 50])
+    before = trainer.f1(trainer.hand_marked(), **{"move": cuts.FAST["move"], "tot": cuts.FAST["total"]})
+    trainer.tune_cuts()
+    assert trainer.f1(trainer.hand_marked(), cuts.FAST["move"], cuts.FAST["total"]) >= before - .0011
+    cuts.FAST.update(move=.24, total=.42)
+
+
+def test_training_order_and_stopping(home):
+    from reelforge.editor import trainer
+
+    t = trainer.Trainer(lambda: False)
+    assert t._next() is None
+    for n in ("a.mp4", "b.mp4"):
+        (trainer.home() / "reels" / n).write_bytes(n.encode())
+    a, b = trainer.reels()
+    assert t._next() == a
+    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done")}))  # noqa: E731
+    done(a, 3)
+    assert t._next() == b
+    done(b, 3)
+    assert t._next() == a  # it helped: once more
+    done(a, 0)
+    done(b, 0)
+    assert t._next() is None  # nothing more to learn from these
+    (trainer.home() / "reels" / "c.mp4").write_bytes(b"new")
+    assert t._next().name == "c.mp4"
+    t.pause(True)
+    assert t._next() is None and t.public()["status"] == "paused"
+
+
+def test_training_api(client, tmp_path):
+    assert client.get("/api/training").json()["status"] == "idle"
+    assert client.post("/api/training/reels", files={"files": ("x.txt", b"hi")}).status_code == 400
+    assert client.post("/api/training/pause", json={"on": True}).json()["ok"]
+    assert client.get("/api/training").json()["status"] == "paused"
+
+
+def test_an_edit_cut_off_by_a_restart_carries_on(client, tmp_path):
+    jid = made(client, tmp_path)
+    store = client.app.state.store
+    store.update(jid, status="running")
+    assert store.recover() == [jid] and store.get(jid)["status"] == "queued"
+
+
+def test_captions_that_run_into_each_other_are_moved_as_a_line():
+    from reelforge.editor import critic
+
+    E = edit()
+    w = E["words"][0]
+    E["words"] = [{**w, "t": "started"}, {**w, "t": "at", "x": w["x"] + 400}, {**w, "t": "ZERO", "size": 500, "x": 960.0, "al": "c", "behind": True}]
+    assert critic._meet(E["words"][0], E["words"][2]) > .2
+    bad = dict(mark=.6, legible=1.0, clear=0.0)
+    rep = dict(shots=[dict(mark=1, match=1, tone=1, light=1, clean=1, fresh=1, lum=.3)] * 2, words=[bad, bad, dict(mark=1, legible=1, clear=1)])
+    _, did = critic._fix(E, rep, {}, [dict(lum=.3)] * 2)
+    assert did == [((0, 1), "spot")]
+    assert E["words"][0]["y"] == E["words"][1]["y"] != w["y"] and E["words"][2]["y"] == w["y"]
+
+
+def test_moving_captions_keeps_a_line_in_order():
+    from reelforge.editor import critic, memory
+
+    E = edit()
+    w = E["words"][0]
+    E["words"] = [{**w, "t": t, "a": i * 3, "b": 24, "x": 300.0 + 260 * i} for i, t in enumerate(("of", "being", "a", "boss"))] + [{**w, "t": "next", "a": 24, "b": 40}]
+    for text in ("captions at the bottom", "bigger captions", "captions on the left"):
+        for wish in memory.understand(text)[0]:
+            memory.apply(E, wish)
+        line = E["words"][:4]
+        assert [d["t"] for d in sorted(line, key=lambda d: d["x"])] == ["of", "being", "a", "boss"]
+        assert all(critic._meet(a, b) < .05 for a in line for b in line)
+        for d in E["words"]:
+            x0, y0, x1, y1 = critic.box_of(d)
+            assert x0 >= 0 and x1 <= 1920 and y0 >= 0 and y1 <= 1080
+    E = remake.edit_plan(E, [], [dict(i=1, spot=2)])
+    assert len({d["y"] for d in E["words"][:4]}) == 1 and E["words"][0]["y"] < 400

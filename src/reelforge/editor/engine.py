@@ -394,7 +394,8 @@ def paint(bg, m, d, f, cv):
 MASKED = {"pflash", "light", "sil", "cutw", "sticker", "neon", "pop", "trail", "depth"}
 
 
-def render(E, work, progress=lambda t: None, only=None):
+def render(E, work, progress=lambda t: None, quick=False):
+    """quick: only final.mp4, without the layers for CapCut."""
     import shutil
 
     gone = sorted({Path(s["src"]).name for s in E["shots"] if s.get("card") is None and not (E["clips"] / s["src"]).is_file()})
@@ -450,8 +451,8 @@ def render(E, work, progress=lambda t: None, only=None):
             pre = [grade(shoot(r2[k], 0, nxt.get("at", (.5, .42)), pw, ph, ss, lambda u: camera(0, 99, z2, fps, None, None, nxt.get("curve"))),
                          nxt["look"], cv, rr, glow_at(nxt, 0), nxt.get("gain", 1.0)) for k in range(K)]
         rng = np.random.default_rng(n)
-        se = encoder(work / f"shots/shot{n:02}.mp4", W, H, fps)
-        ce = encoder(work / f"shots/cut{n:02}.mov", W, H, fps, True) if behind else None
+        se = None if quick else encoder(work / f"shots/shot{n:02}.mp4", W, H, fps)
+        ce = encoder(work / f"shots/cut{n:02}.mov", W, H, fps, True) if behind and not quick else None
         hist = []
         for i in range(N):
             f = start + i
@@ -482,13 +483,15 @@ def render(E, work, progress=lambda t: None, only=None):
             fade = 1 - np.clip((f - E["fade"][0]) / (E["fade"][1] - E["fade"][0]), 0, 1) if E.get("fade") else 1
             bg = np.full((H, W, 3), s.get("surround", 0), np.uint8)
             bg[py:py + ph, px:px + pw] = g if fade == 1 else (g * fade).astype(np.uint8)
-            se.stdin.write(bg.tobytes())
+            if se:
+                se.stdin.write(bg.tobytes())
             cut = None
-            if ce:
+            if behind:
                 q = np.zeros((H, W), np.float32)
                 q[py:py + ph, px:px + pw] = al[i]
                 cut = np.dstack([bg, (q * 255).astype(np.uint8)])
-                ce.stdin.write(cut.tobytes())
+                if ce:
+                    ce.stdin.write(cut.tobytes())
             out = bg.astype(np.float32)
             act = [(k, d) for k, d in enumerate(words) if d["a"] <= f < d["b"]]
             for beh in (True, False):
@@ -496,17 +499,19 @@ def render(E, work, progress=lambda t: None, only=None):
                     if bool(d.get("behind")) != beh:
                         continue
                     c, a = paint(bg, word_at(d, gl[k], f - d["a"], W, H), d, f, full)
-                    if k not in enc:
-                        enc[k] = encoder(work / f"words/w{k:02}.mov", W, H, fps, True)
-                    enc[k].stdin.write(np.dstack([(c * 255).astype(np.uint8), (a * 255).astype(np.uint8)]).tobytes())
+                    if not quick:
+                        if k not in enc:
+                            enc[k] = encoder(work / f"words/w{k:02}.mov", W, H, fps, True)
+                        enc[k].stdin.write(np.dstack([(c * 255).astype(np.uint8), (a * 255).astype(np.uint8)]).tobytes())
                     out = out * (1 - a[..., None]) + c * 255 * a[..., None]
-                    if f == d["b"] - 1:
+                    if f == d["b"] - 1 and not quick:
                         close(enc.pop(k))
                 if beh and cut is not None and any(d.get("behind") for _, d in act):
                     a = cut[..., 3:].astype(np.float32) / 255
                     out = out * (1 - a) + cut[..., :3] * a
             final.stdin.write(np.clip(out, 0, 255).astype(np.uint8).tobytes())
-        close(se)
+        if se:
+            close(se)
         if ce:
             close(ce)
         start = s["end"]

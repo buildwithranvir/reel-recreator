@@ -33,7 +33,8 @@ def _crop(clip, face, aspect):
     return [int(cx), int(cy), int(cw) // 2 * 2], [round(float(np.clip(a, .2, .8)), 3) for a in at]
 
 
-def choose(shots, lib: dict, fps: float, tst: dict, assign: dict[int, list[str]], stars: set[int] = frozenset()) -> list[list[dict]]:
+def choose(shots, lib: dict, fps: float, tst: dict, assign: dict[int, list[str]], stars: set[int] = frozenset(),
+           wide: bool = False) -> list[list[dict]]:
     """For every shot: possible clip moments, the pick first. lib: {path: look()}; assign: {shot: clips meant for it}."""
     used: list[tuple] = []  # (path, t0, t1)
     ref_sharp = float(np.median(np.concatenate([c["sharp"] for c in lib.values()])))
@@ -57,34 +58,37 @@ def choose(shots, lib: dict, fps: float, tst: dict, assign: dict[int, list[str]]
                 have = [f for f in fs if f]
                 face = have[len(have) // 2] if len(have) >= len(fs) / 2 else None
                 lum = float(np.mean(np.array(c["lum"])[j]))
-                cost = -6.0 * float(np.mean(c["emb"][j] @ s["emb"])) + .45 * ((s["face"] is not None) != (face is not None))
-                cost -= .2 * min(2.0, float(np.mean(np.array(c["sharp"])[j])) / (ref_sharp + 1e-6))
-                cost += .8 * max(0.0, .05 - lum) / .05 + .6 * abs(lum - s["lum"])
-                cost += .01 * abs(float(np.mean(np.array(c["move"])[j])) - s["move"])
-                cost -= .3 * (face is not None and face[3] > .07)
-                cost += 2.5 * max(0.0, (face[3] if face else 0) - .42)  # not just face
+                w = tst["weights"]
+                f = dict(sim=-6.0 * float(np.mean(c["emb"][j] @ s["emb"])), face=.45 * ((s["face"] is not None) != (face is not None)),
+                         sharp=-.2 * min(2.0, float(np.mean(np.array(c["sharp"])[j])) / (ref_sharp + 1e-6)), light=.6 * abs(lum - s["lum"]),
+                         you=-.3 * (face is not None and face[3] > .07), reuse=0.0, again=0.0)
+                cost = .8 * max(0.0, .05 - lum) / .05 + .01 * abs(float(np.mean(np.array(c["move"])[j])) - s["move"])
+                cost += (2.5 if tst["face"] else 6.0) * max(0.0, (face[3] if face else 0) - (.42 if tst["face"] else .3))  # not just face
+                cost += 1.2 * (wide and c["h"] > c["w"] and face is None)  # an upright clip cut down to a wide one loses heads
                 mk = taste.key(path, t)
                 cost -= .5 * tst["moments"].get(mk, 0)
                 cost += min(.3, .06 * tst["used"].get(mk, 0))
                 if si in stars:
                     cost -= 2.2 * (face is not None and .16 < face[3] < .45 and .33 < face[0] < .67)
                 cost -= 3.0 * (path in assign.get(si, ()))
-                wide = range(max(0, j[0] - 1), min(len(c["t"]), j[-1] + 2))  # and just outside it
-                q = min(c["good"][k] for k in wide)
+                around = range(max(0, j[0] - 1), min(len(c["t"]), j[-1] + 2))  # and just outside it
+                q = min(c["good"][k] for k in around)
                 cost += 16.0 * max(0.0, .01 - q) + 3.0 * (q < -.045)  # the floor, a blur, the wrong way up
-                cost += 4.0 * any(c["flipped"][k] for k in wide) + .9 * (float(np.mean(np.array(c["lit"])[j])) < .04)
+                cost += 4.0 * any(c["flipped"][k] for k in around) + .9 * (float(np.mean(np.array(c["lit"])[j])) < .04)
                 for p, t0, t1 in used:
                     if p == path:
-                        cost += .32 + (1.1 if t < t1 + .2 and t + span > t0 - .2 else 0)
+                        f["reuse"] += .32
+                        cost += (1.1 if t < t1 + .2 and t + span > t0 - .2 else 0)
                 view = c["emb"][j[len(j) // 2]]
                 for nb in range(max(0, si - 4), min(len(out), si + 5)):
                     if nb != si and out[nb]:
                         near = float(np.clip((float(view @ out[nb][0]["view"]) - .84) / .12, 0, 1))
-                        cost += near * (1.0 if abs(nb - si) < 3 else .5)
+                        f["again"] += near * (1.0 if abs(nb - si) < 3 else .5)
                 for nb in (si - 1, si + 1):
                     if 0 <= nb < len(out) and out[nb] and out[nb][0]["src"] == path:
                         cost += 1.0
-                cand.append(dict(src=path, t=t, sp=sp, cost=cost, face=face, lum=lum, view=view))
+                cost += sum(w[k] * x for k, x in f.items())
+                cand.append(dict(f={k: round(float(x), 4) for k, x in f.items()}, src=path, t=t, sp=sp, cost=cost, face=face, lum=lum, view=view))
         if not cand:
             from ..errors import ReelForgeError
 
@@ -111,7 +115,7 @@ def calm(curve: list[float], most: float) -> list[float]:
 def dress(warm, pick: dict, clip: dict, aspect: float, glow: str) -> dict:
     """The engine's shot for a pick: framing and colour."""
     crop, at = _crop(clip, pick["face"], aspect)
-    d = dict(src=str(pick["src"]), t=round(pick["t"], 3), sp=pick["sp"], crop=crop, at=at, steady=True)
+    d = dict(src=str(pick["src"]), t=round(pick["t"], 3), sp=pick["sp"], crop=crop, at=at, steady=True, f=pick["f"])
     L = pick["lum"]
     if L < .09:
         d.update(look="dark" if pick["face"] else "room", gain=round(float(np.clip(.10 / max(L, .03), 1, 1.45)), 2))
@@ -186,7 +190,7 @@ class Scene:
 SPOTS = [(.5, .5), (.5, .80), (.5, .18), (.27, .5), (.73, .5), (.27, .78), (.73, .78)]
 
 
-def place(blocks: list[dict], scene: Scene) -> None:
+def place(blocks: list[dict], scene: Scene, spot: int | None = None) -> None:
     """Give every block (a word, or lines built up together) a spot: away from faces, and the spot of the block before
     unless moving is clearly better. blocks: {a, b, w, h (pixels), want: (x, y) 0..1 or None}; sets cx, cy (0..1)."""
     if not blocks:
@@ -205,7 +209,9 @@ def place(blocks: list[dict], scene: Scene) -> None:
         for k, p in enumerate(SPOTS):
             (cx, cy), bw, bh = fit(b, p)
             U[bi, k] = max(scene.cost(i, cx, cy, bw, bh) for i in ids) + abs(cx - .5) * .5
-            if b.get("want"):
+            if spot is not None:  # where the user wants them; only a face moves them away
+                U[bi, k] = (0 if k == spot else 2.0) + (U[bi, k] if U[bi, k] > 2 else 0)
+            elif b.get("want"):
                 U[bi, k] += .5 * float(np.hypot(cx - b["want"][0], cy - b["want"][1]))
     best, back = U[0].copy(), []
     for bi in range(1, len(blocks)):  # moving is cheap on a cut, dear in the middle of a shot
@@ -237,7 +243,7 @@ def _groups(ev: list[dict]) -> list[list[dict]]:
     return out
 
 
-def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng) -> list[dict]:
+def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot: int | None = None) -> list[dict]:
     """Words for the engine. events: [{t, a, b (frames), x, y, h (0..1 of the picture)}]."""
     E = scene.E
     px, py, pw, ph = E["pic"]
@@ -265,7 +271,7 @@ def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng) -> li
         for e in g:
             e.update(font=SANS, size=size, tr=-40, style="glass" if liked["glass"] >= .5 else "pro")
             if is_key and e is key:
-                if rng.random() < liked["chrome"] / (liked["chrome"] + liked["glass"]):
+                if rng.random() < liked["chrome"] / max(1e-6, liked["chrome"] + liked["glass"]):
                     e.update(font=HEAVY, size=int(size * 1.9), tr=5, style="chrome")
                 else:
                     e.update(font=KEY, size=int(size * 2.0), tr=-35, style="glass")
@@ -287,7 +293,7 @@ def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng) -> li
         blocks.append(dict(a=min(e["a"] for e in g), b=max(e["b"] for e in g), w=W, h=y + size * .22, parts=parts,
                            key=key if is_key else None,
                            want=(float(np.mean([e["x"] for e in g])), float(np.mean([e["y"] for e in g])))))
-    place(blocks, scene)
+    place(blocks, scene, spot)
     words = []
     for b in blocks:
         for e, x, y in b["parts"]:
@@ -350,6 +356,42 @@ def behind(words: list[dict], scene: Scene, stars: dict[int, str], most: int = 2
         done.append(d["a"])
 
 
+# ------------------------------------------------------------------ lines that stand together
+
+def lines(words: list[dict]) -> list[list[dict]]:
+    """Captions that build up together on screen (not the huge ones behind a person): they are moved and sized as one."""
+    out: list[list[dict]] = []
+    for d in sorted((w for w in words if not w.get("behind") and w.get("an") != "none"), key=lambda w: w["a"]):
+        g = out[-1] if out else None
+        if g and any(d["a"] < q["b"] and q["a"] < d["b"] for q in g):
+            g.append(d)
+        else:
+            out.append([d])
+    return out
+
+
+def _box(g: list[dict]) -> tuple[float, float, float, float]:
+    xs = [(d["x"] - (w / 2 if d.get("al", "c") == "c" else 0), w) for d in g for w in [width(d["t"], d["font"], d["size"], d.get("tr", 0))]]
+    return min(x for x, _ in xs), min(d["y"] - d["size"] * .8 for d in g), max(x + w for x, w in xs), max(d["y"] + d["size"] * .22 for d in g)
+
+
+def move(g: list[dict], E: dict, spot: int | None = None, size: float = 1.0) -> None:
+    """Put a line at a spot, and make it larger or smaller, keeping its words in order and inside the picture."""
+    px, py, pw, ph = E["pic"]
+    x0, y0, x1, y1 = _box(g)
+    k = min(size, .9 * pw / max(1.0, x1 - x0), .9 * ph / max(1.0, y1 - y0))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for d in g:
+        d.update(size=max(8, int(round(d["size"] * k))), x=cx + (d["x"] - cx) * k, y=cy + (d["y"] - cy) * k)
+    x0, y0, x1, y1 = _box(g)
+    tx, ty = (px + SPOTS[spot][0] * pw, py + SPOTS[spot][1] * ph) if spot is not None else ((x0 + x1) / 2, (y0 + y1) / 2)
+    hw, hh = (x1 - x0) / 2, (y1 - y0) / 2
+    tx = min(max(tx, px + hw + .03 * pw), px + pw - hw - .03 * pw) if 2 * hw < .94 * pw else px + pw / 2
+    ty = min(max(ty, py + hh + .04 * ph), py + ph - hh - .04 * ph) if 2 * hh < .92 * ph else py + ph / 2
+    for d in g:
+        d.update(x=round(d["x"] + tx - (x0 + x1) / 2, 1), y=round(d["y"] + ty - (y0 + y1) / 2, 1))
+
+
 # ------------------------------------------------------------------ the whole edit
 
 def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, src_wh: tuple[int, int], song: Path,
@@ -362,7 +404,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     aspect = pic[2] / pic[3]
     tst = taste.load()
     stars = star_words(events, st["shots"], fps) if effects else {}
-    picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars))
+    picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2)
     seed = int(st["n"]) + len(st["shots"])
     glow = list(GLOW)[seed % len(GLOW)]  # one colour for the whole reel: changing it on every shot looks cheap
     rng = np.random.default_rng(seed + int(tst["edits"]))  # no two edits alike
@@ -376,19 +418,24 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
             if tr in ("whipl", "whipu") and i % 2:
                 tr = {"whipl": "whipr", "whipu": "whipd"}[tr]
             if tr is None and short >= 6:
-                kinds = [q for q in tst["tr"] if q != last or q == "flash"]
+                kinds = [q for q in tst["tr"] if (q != last or q == "flash") and tst["tr"][q] > 0]
                 wt = np.array([tst["tr"][q] for q in kinds])
-                tr = str(rng.choice(kinds, p=wt / wt.sum()))
+                tr = str(rng.choice(kinds, p=wt / wt.sum())) if kinds else None
+            elif tr and not tst["tr"].get(tr, 1):  # the user never wants this one
+                tr = None
             if tr and (short >= 5 or tr == "flash"):
                 d["tr"] = last = tr
+        d["gain"] = round(d["gain"] * tst["gain"], 3)
         d["options"] = [dress(s["warm"], q, lib[q["src"]], aspect, glow) for q in pk]
         shots.append(d)
     if effects:  # the person lights up as a shot begins
         can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
-        want = max(1, round(st["n"] / fps / 3.5)) if can else 0
+        want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0
         for i in sorted(rng.permutation(can)[:want]):
             a, i = shots[int(i) - 1]["end"], int(i)
-            kinds = list(tst["fx"])
+            kinds = [q for q in tst["fx"] if tst["fx"][q] > 0]
+            if not kinds:
+                break
             wt = np.array([tst["fx"][q] for q in kinds])
             kind = str(rng.choice(kinds, p=wt / wt.sum()))
             shots[i]["fx"] = [[kind, a + 2, min(a + 2 + FX_FRAMES[kind], shots[i]["end"])]]
@@ -397,12 +444,14 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     scene = Scene(E)
     lo, hi = (.048, .064) if aspect > 1.2 else (.075, .105)
     ref = float(np.median([e["h"] for e in events])) * pic[3] * 1.05 if events else 0
-    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2])), tst["text"], rng)
+    swap = tst["swap"]
+    events = [{**e, "t": swap.get(e["t"].lower().strip(".,!?"), e["t"])} for e in events] if tst["captions"] else []
+    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"])
     if effects:
         behind(E["words"], scene, stars)
     for d in E["words"]:
         d.pop("key", None)
-    for f in fixed:
+    for f in fixed if tst["captions"] else ():
         s = int(np.clip(f["h"] * H * .95, .028 * W, .06 * W))
         s = int(min(s, s * .92 * W / width(f["t"], "InterTight-600", s, -15)))
         E["words"].append(dict(t=f["t"], a=f["a"], b=min(f["b"], shots[-1]["end"]), font="InterTight-600", size=s, x=int(f["x"] * W),

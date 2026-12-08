@@ -1,41 +1,46 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, HOSTED, type Job } from "./api";
-import Editor from "./Editor";
+import Project, { type Step } from "./Project";
 import Start from "./Start";
+import Train from "./Train";
 
-const idOf = () => window.location.hash.match(/^#\/(?:project|job)\/([\w-]+)/)?.[1] ?? null;
+type Place = { page: "start" } | { page: "train" } | { page: "project"; id: string; step: Step | null };
 
-export function go(id: string | null) {
-  window.location.hash = id ? `/project/${id}` : "/";
+function placeOf(): Place {
+  const [page, id, step] = window.location.hash.replace(/^#\/?/, "").split("/");
+  if (page === "train") return { page };
+  if ((page === "project" || page === "job") && id) return { page: "project", id, step: (["reel", "clips", "edit"] as const).find((s) => s === step) ?? null };
+  return { page: "start" };
 }
 
-/** One page: choose a reel, then edit it. */
+export function go(path: string) {
+  window.location.hash = path;
+}
+
 export default function App() {
-  const [id, setId] = useState(idOf);
-  const [up, setUp] = useState<boolean | null>(null); // is ReelForge running on this computer?
-  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [place, setPlace] = useState(placeOf);
+  const [up, setUp] = useState<boolean | null>(null); // is it running on this computer?
+  const [jobs, setJobs] = useState<Job[]>([]);
 
   useEffect(() => {
-    const on = () => setId(idOf());
+    const on = () => {
+      setPlace(placeOf());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
 
-  const refresh = useCallback(
-    () =>
-      api
-        .jobs()
-        .then((j) => (setJobs(j), setUp(true)))
-        .catch(() => setUp(false)),
-    [],
-  );
+  const refresh = useCallback(() => api.jobs().then((j) => (setJobs(j), setUp(true))).catch(() => setUp(false)), []);
   useEffect(() => {
     refresh();
     const t = window.setInterval(refresh, up === false ? 3000 : 10000);
     return () => window.clearInterval(t);
-  }, [refresh, up, id]);
+  }, [refresh, up, place]);
 
   if (up === null) return null;
-  if (id && (up || !HOSTED)) return <Editor key={id} id={id} jobs={jobs ?? []} down={!up} onJobs={refresh} />;
-  return <Start up={up} jobs={jobs ?? []} onJobs={refresh} />;
+  if (!up && (HOSTED || place.page !== "project")) return <Start up={false} jobs={[]} onJobs={refresh} />;
+  if (place.page === "train") return <Train />;
+  if (place.page === "project") return <Project key={place.id} id={place.id} step={place.step} down={!up} onJobs={refresh} />;
+  return <Start up jobs={jobs} onJobs={refresh} />;
 }
