@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 from PIL import ImageFont
 
-from . import base, taste, vision
+from . import base, hand, taste, vision
 from .base import FONTS
 
 SANS, KEY, HEAVY = "InterTight-700", "InterTight-800", "Anton-400"
@@ -115,7 +115,7 @@ def calm(curve: list[float], most: float) -> list[float]:
 def dress(warm, pick: dict, clip: dict, aspect: float, glow: str) -> dict:
     """The engine's shot for a pick: framing and colour."""
     crop, at = _crop(clip, pick["face"], aspect)
-    d = dict(src=str(pick["src"]), t=round(pick["t"], 3), sp=pick["sp"], crop=crop, at=at, steady=True, f=pick["f"])
+    d = dict(src=str(pick["src"]), t=round(pick["t"], 4), sp=pick["sp"], crop=crop, at=at, steady=True, f=pick["f"])
     L = pick["lum"]
     if L < .09:
         d.update(look="dark" if pick["face"] else "room", gain=round(float(np.clip(.10 / max(L, .03), 1, 1.45)), 2))
@@ -418,7 +418,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
             if tr in ("whipl", "whipu") and i % 2:
                 tr = {"whipl": "whipr", "whipu": "whipd"}[tr]
             if tr is None and short >= 6:
-                kinds = [q for q in tst["tr"] if (q != last or q == "flash") and tst["tr"][q] > 0]
+                kinds = [q for q in tst["tr"] if q != "hand" and (q != last or q == "flash") and tst["tr"][q] > 0]
                 wt = np.array([tst["tr"][q] for q in kinds])
                 tr = str(rng.choice(kinds, p=wt / wt.sum())) if kinds else None
             elif tr and not tst["tr"].get(tr, 1):  # the user never wants this one
@@ -428,6 +428,11 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         d["gain"] = round(d["gain"] * tst["gain"], 3)
         d["options"] = [dress(s["warm"], q, lib[q["src"]], aspect, glow) for q in pk]
         shots.append(d)
+    if tst["tr"].get("hand", 1) > 0:
+        own = {i for i, paths in (assign or {}).items() if paths and shots[i]["src"] in paths}
+        glance = lambda path, face, t: dress(0.0, dict(src=path, t=t, sp=1.0, face=tuple(face), lum=float(np.median(lib[path]["lum"])), f={}),  # noqa: E731
+                                             lib[path], aspect, glow)
+        hand.plan(shots, st["shots"], lib, fps, aspect, glance, own)
     if effects:  # the person lights up as a shot begins
         can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
         want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0

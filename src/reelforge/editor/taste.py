@@ -14,7 +14,7 @@ _lock = threading.Lock()
 # where it starts: the user's own words so far (docs/editing-lessons.md)
 START = {
     "tr": {"flash": 1.5, "whipl": 1.0, "whipr": 1.0, "whipu": .6, "whipd": .5, "zoomin": .4, "zoomout": .3, "spin": .5, "burn": .4,
-           "blink": .3, "mask": .8},
+           "blink": .3, "mask": .8, "hand": 1.0},
     "fx": {"pflash": 1.4, "light": 1.0},
     "text": {"glass": 1.4, "chrome": .7},
     "zoom": 1.0,
@@ -29,7 +29,7 @@ START = {
 }
 NAMES = {"flash": "flashes", "whipl": "whips to the left", "whipr": "whips to the right", "whipu": "whips up", "whipd": "whips down",
          "zoomin": "zoom-throughs", "zoomout": "zoom-backs", "spin": "spins", "burn": "light burns", "blink": "blinks",
-         "mask": "reveals from behind you", "pflash": "flashes on you", "light": "light on you", "glass": "see-through words",
+         "mask": "reveals from behind you", "hand": "hand swipes", "pflash": "flashes on you", "light": "light on you", "glass": "see-through words",
          "chrome": "chrome words"}
 
 

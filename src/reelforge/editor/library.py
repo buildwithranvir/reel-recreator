@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from ..paths import reelforge_home
-from . import needs, vision
+from . import hand, needs, vision
 
 log = logging.getLogger(__name__)
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
@@ -38,12 +38,24 @@ def clip_id(p: Path) -> str:
 
 
 def clips() -> dict[str, Path]:
-    out = {}
-    for d in folders():
+    out: dict[str, Path] = {}
+    seen: set[tuple] = set()
+    for d in reversed(folders()):  # the user's own folders first: a copy in the app may be deleted
         for p in sorted(d.rglob("*")):
             if p.suffix.lower() in VIDEO and p.is_file():
-                out[clip_id(p)] = p
+                same = (p.stat().st_size, _head(p))
+                if same not in seen:  # a copy of a clip is not another clip
+                    seen.add(same)
+                    out[clip_id(p)] = p
     return out
+
+
+def _head(p: Path) -> str:
+    """The first and last part of a file: enough to tell copies."""
+    with p.open("rb") as f:
+        a = f.read(1 << 16)
+        f.seek(max(0, p.stat().st_size - (1 << 16)))
+        return hashlib.sha1(a + f.read()).hexdigest()
 
 
 def _cache(cid: str) -> Path:
@@ -61,12 +73,24 @@ def thumb(cid: str, p: Path) -> Path:
     return out
 
 
+def _moves(d: dict, p: Path) -> None:
+    """Hand swipes and whips in the clip."""
+    try:
+        d.update(hand.find(p, d["dur"]))
+    except Exception as exc:  # the clip can still be used for everything else
+        log.warning("%s: no look for hand swipes: %s", p.name, exc)
+        d.update(swings=[], whips=[])
+
+
 def look(cid: str, p: Path) -> dict:
     """{w, h, dur, t[], lum[], sharp[], move[], faces[], emb[n, 512]} one row per look."""
     jf, nf = _cache(cid).with_suffix(".json"), _cache(cid).with_suffix(".npy")
     if jf.is_file() and nf.is_file():
         d = json.loads(jf.read_text(encoding="utf-8"))
         d["emb"] = np.load(nf)
+        if "swings" not in d:  # looked at before hand swipes were known
+            _moves(d, p)
+            jf.write_text(json.dumps({k: v for k, v in d.items() if k != "emb"}), encoding="utf-8")
         return d
     w, h, dur = vision.size_of(p)
     k = 640 / max(w, h)
@@ -82,6 +106,7 @@ def look(cid: str, p: Path) -> dict:
     emb = vision.embed(list(fr))
     d["good"] = [round(float(x), 4) for x in needs.quality(emb)]
     np.save(nf, emb)
+    _moves(d, p)
     jf.write_text(json.dumps(d), encoding="utf-8")
     d["emb"] = emb
     return d

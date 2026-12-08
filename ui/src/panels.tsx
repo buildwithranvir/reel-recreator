@@ -332,7 +332,7 @@ export function Ask({ job, disabled, onAgain, onError }: { job: Job; disabled: b
 
 const TR: Record<string, string> = {
   flash: "Flash", whipl: "Whip left", whipr: "Whip right", whipu: "Whip up", whipd: "Whip down", zoomin: "Zoom through", zoomout: "Zoom back",
-  spin: "Spin", burn: "Light burn", blink: "Blink", mask: "Reveal behind you",
+  spin: "Spin", burn: "Light burn", blink: "Blink", mask: "Reveal behind you", hand: "Hand swipe",
 };
 const FX: Record<string, string> = { pflash: "White flash on me", light: "Soft light on me" };
 const ZOOM: [string, string][] = [["reference", "Same as the reel"], ["none", "None"], ["in", "Slowly in"], ["out", "Slowly out"]];
@@ -377,7 +377,7 @@ export function ShotPanel({ job, plan, shot, change: c, onChange, onDone }: { jo
           </button>
         ))}
       </div>
-      {shot.i > 0 && <Choice label="Transition" value={(c.tr !== undefined ? c.tr : shot.tr) ?? ""} onChange={(v) => onChange({ tr: v || null })} options={[["", "None"], ...plan.transitions.map((t): [string, string] => [t, TR[t] ?? t])]} />}
+      {shot.i > 0 && <Choice label="Transition" value={(c.tr !== undefined ? c.tr : shot.tr) ?? ""} onChange={(v) => onChange({ tr: v || null })} options={[["", "None"], ...(shot.tr === "hand" ? [["hand", "Hand swipe"] as [string, string]] : []), ...plan.transitions.map((t): [string, string] => [t, TR[t] ?? t])]} />}
       <Choice label="Zoom" value={c.zoom ?? shot.zoom} onChange={(v) => onChange({ zoom: v })} options={ZOOM} />
       <Choice label="Effect" value={(c.fx !== undefined ? c.fx : shot.fx) ?? ""} onChange={(v) => onChange({ fx: v || null })} options={[["", "None"], ...plan.effects.map((f): [string, string] => [f, FX[f] ?? f])]} />
     </div>

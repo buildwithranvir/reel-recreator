@@ -349,7 +349,7 @@ def draft_of(root: Path) -> Optional[Path]:
 TRANSITIONS = ("flash", "whipl", "whipr", "whipu", "whipd", "zoomin", "zoomout", "spin", "burn", "blink", "mask")
 EFFECTS = ("pflash", "light")
 ZOOMS = {"none": [0.0, 0.0], "in": ("in", .07), "out": ("out", .07)}
-TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow", "f")
+TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow", "f", "native", "steady")
 
 
 def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
@@ -365,7 +365,7 @@ def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
             s["chosen"] = True
         if "tr" in c:
             s.pop("tr", None)
-            if c["tr"] in TRANSITIONS:
+            if c["tr"] in TRANSITIONS or c["tr"] == "hand" and s.get("hand"):
                 s["tr"] = c["tr"]
         if c.get("zoom"):
             s.setdefault("ref_curve", s.get("curve"))

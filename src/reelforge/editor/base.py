@@ -82,16 +82,16 @@ def grade(f, look, cv, rng, glow=None, gain=1.0):
     return (np.clip(x, 0, 1)[..., ::-1] * 255 + .5).astype(np.uint8)
 
 
-def decode(src, t, n, fps, speed, crop, crop2, w, h, rot180=False, denoise=True):
+def decode(src, t, n, fps, speed, crop, crop2, w, h, rot180=False, denoise=True, native=0):
+    """native: use every native-th frame just as it was filmed, instead of keeping time (see hand.py)."""
     p = f"min(1,t/{n / fps:.4f})"
     cw = int(crop[2]) // 2 * 2
     ch = int(cw * h / w) // 2 * 2
     e = lambda i: f"({crop[i]}+({crop2[i]}-{crop[i]})*{p})"  # noqa: E731
-    vf = ("hflip,vflip," if rot180 else "") + f"setpts=(PTS-STARTPTS)/{speed},fps={fps}," \
-         f"crop={cw}:{ch}:'{e(0)}-{cw / 2}':'{e(1)}-{ch / 2}'," + ("hqdn3d=4:3:6:5," if denoise else "hqdn3d=1.5:1:3:3,") \
-         + f"scale={w}:{h}:flags=lanczos,unsharp=5:5:0.6:5:5:0"
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", str(src), "-t", f"{n / fps + 1:.3f}",
-                        "-vf", vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
+    pace = (f"select='not(mod(n,{native}))'," if native else "") + (f"setpts=N/({fps}*TB)," if native else f"setpts=(PTS-STARTPTS)/{speed},fps={fps},")
+    vf = ("hflip,vflip," if rot180 else "") + pace + f"crop={cw}:{ch}:'{e(0)}-{cw / 2}':'{e(1)}-{ch / 2}',"         + ("hqdn3d=4:3:6:5," if denoise else "hqdn3d=1.5:1:3:3,") + f"scale={w}:{h}:flags=lanczos,unsharp=5:5:0.6:5:5:0"
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", str(src), "-t", f"{n / fps * max(1, native) * 2 + 1:.3f}",
+                        "-vf", vf, *(["-fps_mode", "passthrough"] if native else []), "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
     a = np.frombuffer(r.stdout, np.uint8).reshape(-1, h, w, 3)
     if len(a) != n:
         raise RuntimeError(f"{src.name} at {t}: {len(a)} of {n} frames {r.stderr.decode()[-300:]}")

@@ -487,3 +487,111 @@ def test_training_forgives_a_hiccup(home, monkeypatch):
         t._loop()
     assert seen == ["a.mp4", "b.mp4", "a.mp4", "a.mp4"]  # the others first, three tries, then it stops
     assert [r["state"] for r in t.public()["reels"]] == ["failed", "done"]
+
+
+# ------------------------------------------------------------------ the hand swipe
+
+def readings(n=60, at=40, steps=((.3, 0, .42), (.6, 0, .77), (.8, 0, 1.0), (.36, .63, 1.0)), wall=0.0):
+    """skin() readings of a clip with a hand going past at frame `at`."""
+    sk = np.tile([max(.06, wall), .55, .68, .62], (n, 1)).astype(float)
+    for k, (area, a, b) in enumerate(steps):
+        sk[at + k] = [area, a, b, (a + b) / 2]
+    return sk
+
+
+def test_a_hand_swipe_is_found_both_ways():
+    from reelforge.editor import hand
+
+    s, = hand.sweeps(readings())
+    assert s["dir"] == 1 and s["b"] == 44 and s["edges"] == sorted(s["edges"]) and 0 < s["edges"][0] < s["edges"][-1] < 1
+    back = tuple((ar, 1 - b, 1 - a) for ar, a, b in ((.3, 0, .42), (.6, 0, .77), (.8, 0, 1.0), (.36, .63, 1.0)))
+    assert hand.sweeps(readings(steps=back))[0]["dir"] == -1
+
+
+def test_other_things_are_not_a_hand_swipe():
+    from reelforge.editor import hand
+
+    assert hand.sweeps(readings(steps=())) == []
+    assert hand.sweeps(readings(wall=.3)) == []  # a warm wall
+    assert hand.sweeps(readings(steps=((.4, .3, .7),) * 5)) == []  # a face that comes close and goes
+    assert hand.sweeps(readings(at=1)) == []  # nothing before it to cut from
+
+
+def test_a_whip_comes_to_rest_and_a_drive_does_not():
+    from reelforge.editor import hand
+
+    assert [w["rest"] for w in hand.whips(np.r_[np.zeros(5), np.full(8, .05), np.zeros(20)])] == [True]
+    assert not any(w["rest"] for w in hand.whips(np.r_[np.zeros(5), np.full(60, .05)]))
+
+
+def hand_lib():
+    from reelforge.editor import hand
+
+    t = [round(i / 30, 4) for i in range(90)]
+    base = dict(w=3840, h=2160, dur=3.0, rate=30.0, t=[0.0, 1.0, 2.0], good=[0.0] * 3, flipped=[False] * 3, lum=[.4] * 3)
+    sw = [{**s, "face": [.6, .4, .15, .35], "times": t} for s in hand.sweeps(readings(90, 46))]
+    return {"a.mp4": {**base, "emb": np.stack([unit(1)] * 3), "swings": sw, "whips": []},
+            "b.mp4": {**base, "emb": np.stack([unit(0, 1)] * 3), "swings": [], "whips": [dict(a=8, dir=1, face=[.58, .3, .15, .33], times=t)]}}
+
+
+def hand_edit(lib, taken=frozenset(), fps=30):
+    from reelforge.editor import hand
+
+    shots = [dict(end=e, src="x.mp4", t=0.0, tr="flash", options=[], fx=[["light", 0, 4]]) for e in (30, 60, 100, 130)]
+    look = lambda p, face, t: dict(src=p, t=round(t, 4), sp=1.0, crop=[1920, 1080, 3840], at=[.5, .4], look="sand", gain=1)  # noqa: E731
+    n = hand.plan(shots, [dict(tr=None), dict(tr=None), dict(tr="whipl"), dict(tr=None)], lib, fps, 16 / 9, look, set(taken))
+    return n, shots
+
+
+def test_the_swipe_goes_where_the_reel_swings_and_ends_on_the_cut():
+    from reelforge.editor import hand
+
+    n, shots = hand_edit(hand_lib())
+    assert n == 1 and shots[2]["tr"] == "hand" and [s["src"] for s in shots[1:3]] == ["a.mp4", "b.mp4"]
+    h, s = shots[2]["hand"], hand_lib()["a.mp4"]["swings"][0]
+    first = round((shots[1]["t"] + .004) * 30)
+    assert first + (60 - 30) + h["post"] == s["b"]  # its last frame is the last of the sweep
+    assert hand.ready(shots[2], shots[1]) and "fx" not in shots[1] and [q["end"] for q in shots] == [30, 60, 100, 130]
+    shots[1]["src"] = "other.mp4"
+    assert not hand.ready(shots[2], shots[1])  # another clip was put in: no swipe
+    json.dumps(shots)
+
+
+def test_the_swipe_never_takes_a_clip_the_user_chose():
+    n, shots = hand_edit(hand_lib(), taken={0, 1, 2, 3})
+    assert n == 0 and all(s["src"] == "x.mp4" for s in shots)
+    assert hand_edit({**hand_lib(), "b.mp4": {**hand_lib()["b.mp4"], "whips": []}})[0] == 0  # nothing to swing into
+
+
+def test_the_swipe_never_shows_an_edge():
+    from reelforge.editor import hand
+
+    for a, b in (((.7, .4), (.6, .3)), ((.3, .6), (.7, .2)), ((.5, .5), (.5, .5))):
+        for q in np.linspace(0, 1, 6):
+            M = hand.push(dict(a=a, b=b), float(q), 1920, 1080)
+            x0, y0 = M @ [0, 0, 1]
+            x1, y1 = M @ [1920, 1080, 1]
+            assert x0 <= .5 and y0 <= .5 and x1 >= 1919.5 and y1 >= 1079.5 and M[0, 0] <= 1.33
+    f = np.full((90, 160, 3), 10, np.uint8)
+    g = np.full((90, 160, 3), 200, np.uint8)
+    out = hand.mix(f, g, dict(edges=[.5], dir=1), 0)
+    assert out[45, 5, 0] > 190 and out[45, 155, 0] < 20  # the new place behind the hand, the old one in front
+    out = hand.mix(f, g, dict(edges=[.5], dir=-1), 0)
+    assert out[45, 155, 0] > 190 and out[45, 5, 0] < 20
+
+
+def test_a_blur_over_a_cut_is_not_a_shot():
+    assert study.settle([42, 44, 107, 109, 160, 163], 400) == [42, 107, 160, 163]
+
+
+def test_copies_of_a_clip_count_once(home):
+    from reelforge.editor import library
+
+    mine = home / "mine"
+    mine.mkdir()
+    (home / "clip_folders.json").write_text(json.dumps([str(mine)]), encoding="utf-8")
+    for d in (mine, library.home()):
+        (d / "x.mp4").write_bytes(b"same clip")
+    (mine / "y.mp4").write_bytes(b"another!!")
+    got = library.clips()
+    assert len(got) == 2 and all(mine in p.parents for p in got.values())

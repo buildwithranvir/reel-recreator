@@ -22,6 +22,7 @@ MORE = {"more", "add", "love", "use", "increase", "extra", "want", "need", "love
 WHIPS = ("whipl", "whipr", "whipu", "whipd")
 SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
+    ({"hand", "hands", "handswipe"}, ("tr", ("hand",))),
     ({"whip", "whips", "whipping", "swipe", "swipes", "slide", "slides", "pan"}, ("tr", WHIPS)),
     ({"spin", "spins", "spinning", "rotate", "rotation", "rotating"}, ("tr", ("spin",))),
     ({"burn", "burns", "orange", "leak", "leaks"}, ("tr", ("burn",))),
@@ -41,7 +42,7 @@ TOO = {"dark": "brighter", "darker": "brighter", "bright": "darker", "brighter":
        "small": "bigger", "smaller": "bigger", "tiny": "bigger"}
 SPOT = {"bottom": 1, "lower": 1, "down": 1, "below": 1, "top": 2, "upper": 2, "up": 2, "centre": 0, "center": 0, "middle": 0, "left": 3, "right": 4}
 SPOT_NAMES = ["in the centre", "at the bottom", "at the top", "on the left", "on the right", "bottom left", "bottom right"]
-NAMES = {"whip": "whips", "spin": "spins", "burn": "light burns", "blink": "blinks", "mask": "reveals", "flash": "flashes",
+NAMES = {"whip": "whips", "spin": "spins", "burn": "light burns", "blink": "blinks", "mask": "reveals", "hand": "hand swipes", "flash": "flashes",
          "chrome": "chrome words", "glass": "see-through words"}
 _VOCAB = sorted({w for ws, _ in SUBJECT for w in ws} | NEVER | LESS | MORE | ME | set(BIG) | set(BRIGHT) | set(SPOT) |
                 {"shot", "clip", "swap", "change", "replace", "another", "different", "only", "this", "reel", "just", "enough", "much", "many"})
@@ -192,7 +193,7 @@ def apply(E: dict, wish: dict) -> None:
                 s.pop("tr")
             elif x < 1 and s.get("tr") == kind and i % 2:
                 s.pop("tr")
-        up = [k for k, x in e.get("tr", {}).items() if x > 1]
+        up = [k for k, x in e.get("tr", {}).items() if x > 1 and k != "hand"]
         if up and i and not s.get("tr") and s["end"] - a0(i) >= 5:
             s["tr"] = up[i % len(up)]
         for kind, x in e.get("fx", {}).items():

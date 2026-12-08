@@ -64,6 +64,13 @@ def shot_list(shots: list[dict], fps: float, lib: dict[str, dict]) -> list[dict]
             if sim >= HAVE or sim >= KIN and kinds.count(kind) >= .15 * len(kinds):
                 fit[cid] = sim
         score.append(fit)
+    turns = [k for k, q in enumerate(shots) if str(q.get("tr") or "").startswith("whip")]
+    if turns:  # the reel swings from one shot to the next: the hand swipe
+        rows.append(dict(id=len(rows), shots=[], title="Hand swipe", at=shots[turns[0]]["a"] / fps, seconds=5, quick=True,
+                         clip=next((cid for cid, c in lib.items() if c.get("swings")), None),
+                         tip="Stand still 2 seconds, then sweep your hand across the lens, left to right, and swing the phone with it. "
+                             "Film a second clip that starts with the phone swinging the same way onto you."))
+        score.append({})
     pairs = sorted(((v, i, cid) for i, f in enumerate(score) for cid, v in f.items()), reverse=True)
     taken = set()
     for v, i, cid in pairs:

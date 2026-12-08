@@ -5,7 +5,7 @@ Same edit files as engine.py, plus, per shot:
   zoom  ("in" | "out", amount) eased: fast on the cut, gliding to a stop. Default: a 3% push.
   steady True: take the hand shake out of the clip
   at    (x, y) 0..1 what the zoom aims at (the face)
-  tr    how this shot arrives: flash, neg, zoomin, zoomout, whipl, whipr, whipu, whipd, spin, glitch, burn, blink, mask
+  tr    how this shot arrives: hand (see hand.py), flash, neg, zoomin, zoomout, whipl, whipr, whipu, whipd, spin, glitch, burn, blink, mask
   fx    [(kind, first frame, last frame, *args)] sil, cutw, bw, sticker, neon, pop, trail, depth
 Per word: style pro (default) | chrome | solid | invert; an: letters (default) | blur | soft | stamp | slide | none
 """
@@ -21,6 +21,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import base as e1
+from . import hand
 from .base import FONTS, Canvas, close, decode, draft, encoder, flash, grade, load, matte, smooth  # noqa: F401
 
 log = logging.getLogger("edit")
@@ -416,7 +417,14 @@ def render(E, work, progress=lambda t: None, quick=False):
     ss = rw / pw
     enc, start = {}, 0
     get = lambda s, t, n: decode(E["clips"] / s["src"], t, n, fps, s.get("sp", 1), s["crop"], s.get("crop2", s["crop"]), rw, rh,  # noqa: E731
-                                 s.get("rot180", False), s["look"] not in ("home", "sand"))
+                                 s.get("rot180", False), s["look"] not in ("home", "sand"), s.get("native", 0))
+
+    for before, s in zip(shots, shots[1:]):  # a hand swipe whose clips were changed becomes a whip
+        if s.get("tr") == "hand" and not hand.ready(s, before):
+            s["tr"] = "whipr" if s.get("hand", {}).get("dir", 1) > 0 else "whipl"
+            for q in (before, s):
+                q.pop("native", None)
+    left = None  # the end of a clip with a hand in it, still passing over the next one
 
     def glow_at(s, i):
         g = s.get("glow")
@@ -432,10 +440,13 @@ def render(E, work, progress=lambda t: None, quick=False):
         cam = lambda u, N=N, z=zoom, a=tin, b=tout, c=s.get("curve"): camera(u, N, z, fps, a, b, c)  # noqa: E731
         black = s.get("card")  # a plain colour instead of a clip
         if black is None:
-            raw = get(s, s["t"], N)
+            lead = len(s["hand"]["edges"]) - s["hand"]["post"] if tin == "hand" else 0  # seen behind the hand, before the cut
+            tail = nxt["hand"]["post"] if tout == "hand" else 0  # seen in front of it, after the cut
+            raw = get(s, s["t"], lead + N + tail)[lead:]
             if s.get("steady"):
                 raw = steady(raw, fps)
             view = [shoot(raw[i], i, at, pw, ph, ss, cam) for i in range(N)]
+            over = [shoot(raw[N + i], N - 1, at, pw, ph, ss, cam) for i in range(tail)]
             del raw
         else:
             view = [np.full((ph, pw, 3), black, np.uint8)] * N
@@ -451,6 +462,14 @@ def render(E, work, progress=lambda t: None, quick=False):
             pre = [grade(shoot(r2[k], 0, nxt.get("at", (.5, .42)), pw, ph, ss, lambda u: camera(0, 99, z2, fps, None, None, nxt.get("curve"))),
                          nxt["look"], cv, rr, glow_at(nxt, 0), nxt.get("gain", 1.0)) for k in range(K)]
         rng = np.random.default_rng(n)
+        swipe = None
+        if tout == "hand" and black is None:
+            hd = nxt["hand"]
+            lead2 = len(hd["edges"]) - hd["post"]
+            still = lambda u: camera(0, 99, ("in", 0), fps, None, None, [0.0, 0.0])  # noqa: E731
+            r2 = get(nxt, nxt["t"], lead2)
+            swipe = (hd, lead2, [grade(shoot(r2[k], 0, nxt.get("at", (.5, .42)), pw, ph, ss, still), nxt["look"], cv, np.random.default_rng(99),
+                                       glow_at(nxt, 0), nxt.get("gain", 1.0)) for k in range(lead2)])
         se = None if quick else encoder(work / f"shots/shot{n:02}.mp4", W, H, fps)
         ce = encoder(work / f"shots/cut{n:02}.mov", W, H, fps, True) if behind and not quick else None
         hist = []
@@ -460,6 +479,18 @@ def render(E, work, progress=lambda t: None, quick=False):
             if s.get("focus") and i < s["focus"]:
                 k = 20 * (1 - i / s["focus"]) ** 1.5
                 g = cv2.GaussianBlur(g, (0, 0), k) if k > .3 else g
+            if swipe:  # leaning into the swipe, then the next place behind the hand
+                hd, lead2, seen = swipe
+                q = smooth(float(np.clip((i - (N - lead2 - 9)) / 10, 0, 1)))
+                g = hand.warp(g, hand.push(hd, q, pw, ph))
+                if i >= N - lead2:
+                    k = i - (N - lead2)
+                    g = hand.mix(g, hand.warp(seen[k], hand.settle(hd, k, pw, ph)), hd, k)
+            if tin == "hand" and s.get("hand"):
+                hd = s["hand"]
+                g = hand.warp(g, hand.settle(hd, i + len(hd["edges"]) - hd["post"], pw, ph))
+                if left and i < len(left):
+                    g = hand.mix(left[i], g, hd, len(hd["edges"]) - hd["post"] + i)
             if al is not None:
                 hist.append((g, al[i]))
             for kind, a, b, *args in s.get("fx", ()):
@@ -512,6 +543,10 @@ def render(E, work, progress=lambda t: None, quick=False):
             final.stdin.write(np.clip(out, 0, 255).astype(np.uint8).tobytes())
         if se:
             close(se)
+        left = None
+        if swipe:
+            hd, lead2, _ = swipe
+            left = [hand.warp(grade(v, s["look"], cv, rng, glow_at(s, N - 1), s.get("gain", 1.0)), hand.push(hd, 1.0, pw, ph)) for v in over]
         if ce:
             close(ce)
         start = s["end"]
