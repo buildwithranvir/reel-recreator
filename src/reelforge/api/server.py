@@ -513,6 +513,19 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         coach.wake.set()
         return {"added": len(files)}
 
+    @app.get("/api/training/reels/{name}/thumb")
+    def training_thumb(name: str) -> FileResponse:
+        """A small picture of a reel it trains on, from a second into it."""
+        from ..ffmpeg import thumbnail
+
+        p = next((q for q in trainer.reels() if q.name == name), None)
+        if p is None:
+            raise HTTPException(404, "no such reel")
+        out = trainer.home() / "thumbs" / f"{trainer.result(p).stem}.jpg"
+        if not out.is_file():
+            thumbnail(p, out, at=1.0)
+        return FileResponse(out, media_type="image/jpeg")
+
     @app.get("/api/training/reels/{name}/{which}")
     def training_video(name: str, which: str) -> FileResponse:
         """A reel it trains on, or its own edit of it."""

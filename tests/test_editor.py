@@ -902,3 +902,15 @@ def test_something_passing_the_lens_is_an_object_wipe(monkeypatch):
     white = np.repeat(g[..., None], 3, 3).copy()
     white[25:30] = 250
     assert not moves.is_object(white, 30, 0, 60)  # a flash is not a thing
+
+
+def test_a_training_reel_has_a_picture(client, home, tmp_path):
+    import subprocess
+
+    from reelforge.editor import trainer
+
+    p = trainer.home() / "reels" / "r.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2", str(p)], check=True)
+    got = client.get("/api/training/reels/r.mp4/thumb")
+    assert got.status_code == 200 and got.content[:2] == b"\xff\xd8"
+    assert client.get("/api/training/reels/nope.mp4/thumb").status_code == 404

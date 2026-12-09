@@ -185,9 +185,21 @@ export default function Train() {
                           disabled={!r.result}
                           aria-pressed={on}
                           onClick={() => setPick(r.name)}
-                          className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left ${on ? "bg-ink text-white" : r.result ? "hover:bg-wash" : ""}`}
+                          className={`flex w-full items-center gap-3 rounded-2xl px-2 py-2 text-left ${on ? "bg-ink text-white" : r.result ? "hover:bg-wash" : ""}`}
                         >
-                          <Dot state={r.state} verdict={r.verdict?.good} />
+                          <span className="relative shrink-0">
+                            <img
+                              src={api.trainingThumb(r.name)}
+                              alt=""
+                              width={44}
+                              height={44}
+                              loading="lazy"
+                              className="h-11 w-11 rounded-xl bg-line object-cover"
+                            />
+                            <span className="absolute -bottom-0.5 -right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-white">
+                              <Dot state={r.state} verdict={r.verdict?.good} />
+                            </span>
+                          </span>
                           <span className="min-w-0 flex-1 truncate font-medium">
                             {r.name.replace(/\.[^.]+$/, "")}
                           </span>
@@ -388,7 +400,7 @@ function Dot({ state, verdict }: { state: string; verdict?: boolean }) {
           : state;
   return (
     <span
-      className={`h-2.5 w-2.5 shrink-0 rounded-full ${cls}`}
+      className={`h-2.5 w-2.5 rounded-full ${cls}`}
       title={label}
       aria-label={label}
       role="img"

@@ -236,6 +236,7 @@ export const api = {
   memory: () => rf("/api/memory").then((r) => handle<Rule[]>(r)),
   forget: (id: string) => rf(`/api/memory/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   training: () => rf("/api/training").then((r) => handle<Training>(r)),
+  trainingThumb: (name: string) => u(`/api/training/reels/${encodeURIComponent(name)}/thumb`),
   trainingVideo: (name: string, which: "reel" | "result", v = 0) => u(`/api/training/reels/${encodeURIComponent(name)}/${which}?v=${v}`),
   addTraining: (form: FormData) => rf("/api/training/reels", { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   removeTraining: (name: string) => rf(`/api/training/reels/${encodeURIComponent(name)}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
