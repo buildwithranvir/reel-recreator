@@ -220,6 +220,11 @@ def fast_scores(fr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 def fast_cuts(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float]]:
     """[(first frame of the new shot, confidence)] for hard cuts, however close together."""
+    return [(k, c) for k, c, _ in fast_cuts_marked(fr, single)]
+
+
+def fast_cuts_marked(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float, bool]]:
+    """fast_cuts(), and for each: is it one end of an insert (a shot of a few frames, then back to the one before)?"""
     lim = load_fast()
     move, tint = fast_scores(fr)
     n, total = len(fr), move + tint
@@ -229,16 +234,26 @@ def fast_cuts(fr: np.ndarray, single: np.ndarray) -> list[tuple[int, float]]:
         if (move[k] >= lim["move"] and tint[k] >= .09 and total[k] >= lim["total"] or near > .5 and move[k] > .15
             and total[k] >= lim["total"] - .08)                 and total[k] >= total[k - 1:k + 2].max() - 1e-6:
             found.append(k)
-    # something that shows for a few frames and gives the same shot back (a flash, a card) is not two cuts
-    gone = set()
-    for a, b in zip(found, found[1:]):
-        if b - a <= 4 and a not in gone:
-            import cv2
+    import cv2
 
-            x, y = (cv2.cvtColor(fr[q], cv2.COLOR_RGB2GRAY).astype(np.float32) for q in (a - 1, min(n - 1, b + 1)))
+    grey = lambda q: cv2.cvtColor(fr[q], cv2.COLOR_RGB2GRAY).astype(np.float32)  # noqa: E731
+    for k in list(found):  # a single frame of another shot: both its cuts are next to each other, and only one stands out
+        j = k + 1 if k + 1 < n - 2 and k + 1 not in found else k - 1 if k - 1 >= 2 and k - 1 not in found else None
+        if j is not None and move[j] >= lim["move"] and total[j] >= lim["total"] and _blocks_moved(grey(min(k, j) - 1), grey(max(k, j))) < .2:
+            found.append(j)
+    found.sort()
+    # something that shows for a few frames and gives the same shot back (a flash, a card) is not two cuts
+    # but a few frames of another shot in between are an insert: fast edits are full of them
+    gone, insert = set(), set()
+    for a, b in zip(found, found[1:]):
+        if b - a <= 4 and a not in gone and a not in insert:
+            x, y = grey(a - 1), grey(min(n - 1, b + 1))
             if _blocks_moved(x, y) < .2 and np.abs(_colours(fr[a - 1]) - _colours(fr[min(n - 1, b + 1)])).sum() / 2 < .3:
-                gone |= {a, b}
-    return [(k, float(np.clip(.5 + (total[k] - lim["total"]), .5, .99))) for k in found if k not in gone]
+                mid = [grey(q) for q in range(a, b)]
+                other = all(m.std() > 10 and _blocks_moved(x, m) > (.3 if np.abs(_colours(fr[q]) - _colours(fr[a - 1])).sum() / 2 > .15 else .4)
+                            for q, m in zip(range(a, b), mid))  # a glitch on the same shot keeps its colours
+                (insert if other else gone).update({a, b})
+    return [(k, float(np.clip(.5 + (total[k] - lim["total"]), .5, .99)), k in insert) for k in found if k not in gone]
 
 
 def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Progress = None) -> CutsResult:
@@ -276,7 +291,7 @@ def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Prog
 
     boundaries = boundaries_from_predictions(single, many, diffs, fps, sd)
     report(progress, 0.8, "looking for fast cuts")
-    for k, conf in fast_cuts(frames96, single):
+    for k, conf, ins in fast_cuts_marked(frames96, single):
         b = next((b for b in boundaries if abs(b.frame - k) <= 2 and b.type == "hard" and "fast" not in b.sources), None)
         if b is None and any(q.type == "gradual" and q.start_frame <= k <= q.end_frame and q.confidence >= ACCEPT_THRESHOLD
                              for q in boundaries):
@@ -287,6 +302,9 @@ def detect_cuts(video: Path, probe: ProbeResult, dev: DeviceInfo, progress: Prog
         b.frame = b.start_frame = b.end_frame = k
         b.time, b.confidence = k / fps, round(max(b.confidence, conf), 4)
         b.sources.append("fast")
+        if ins:  # never to be merged with its neighbour
+            b.sources.append("insert")
+            b.confidence = max(b.confidence, .9)
     sure = [b.frame for b in boundaries if "fast" in b.sources]
     for b in boundaries:  # flashes and turned-over colours beside a cut look like more cuts
         if b.type == "hard" and "fast" not in b.sources and (any(0 < abs(b.frame - k) <= 4 for k in sure) or b.confidence < .7):

@@ -49,6 +49,22 @@ def test_fast_cuts_finds_three_frame_shots_and_ignores_movement():
     assert got == want
 
 
+def test_a_quick_insert_of_another_shot_is_two_cuts():
+    for k in (1, 2, 3):
+        a = scene(1, 30)
+        fr = np.stack(a[:12] + [255 - q for q in scene(2, k)] + a[12:])  # another place, in other colours
+        assert [(c, ins) for c, _, ins in cuts.fast_cuts_marked(fr, np.zeros(len(fr), np.float32))] == [(12, True), (12 + k, True)]
+    from reelforge.editor import study
+
+    assert study.settle([12, 13, 40], 60, [12, 13]) == [12, 13, 40] and study.settle([12, 13, 40], 60) == [12, 40]
+
+
+def test_a_card_or_a_blank_between_two_frames_of_a_shot_is_no_cut():
+    a = scene(1, 30)
+    fr = np.stack(a[:12] + [np.full_like(a[0], 20)] * 2 + a[12:])
+    assert all(not ins for _, _, ins in cuts.fast_cuts_marked(fr, np.zeros(len(fr), np.float32)))
+
+
 def test_a_flash_is_not_a_cut():
     fr = np.stack(scene(3, 24, flash=(10, 11)))
     assert cuts.fast_cuts(fr, np.zeros(24, np.float32)) == []
@@ -381,6 +397,17 @@ def test_the_cut_finder_is_good_on_hand_marked_reels():
     from reelforge.editor import trainer
 
     assert trainer.f1(trainer.hand_marked(), .24, .42) > .93
+
+
+def test_its_own_transitions_do_not_teach_it_about_cuts():
+    from reelforge.editor import trainer
+
+    n = 60
+    move, tint = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    move[[20, 40]], tint[[20, 40]] = .5, .3
+    s = dict(move=move, tint=tint, single=np.zeros(n, np.float32), cuts=[20, 30])
+    assert trainer.f1([s], .24, .42) < .6  # a hidden cut at 30, a whip at 40
+    assert trainer.f1([{**s, "skip": [30, 40]}], .24, .42) == 1.0
 
 
 def test_training_never_makes_the_cut_finder_worse(home):

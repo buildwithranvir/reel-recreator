@@ -72,8 +72,13 @@ def mend(ocr: Optional[OCRResult], transcript: Optional[TranscriptResult]) -> Op
     that arrive as they are said."""
     from ..analyzers.captions import COMMON, _words, key, speech_run
 
+    from ..analyzers.wordfix import tidy, zipf
+
     words = _words(transcript)
-    if ocr is None or not words:
+    if ocr is None:
+        return ocr
+    ocr = ocr.model_copy(update={"events": tidy(ocr.events, words)})
+    if not words:
         return ocr
     vocab = COMMON | {w.key for w in words}
     total = max(w.end for w in words)
@@ -84,7 +89,7 @@ def mend(ocr: Optional[OCRResult], transcript: Optional[TranscriptResult]) -> Op
             continue
         got, run = speech_run(e.text, e.start, e.end, words)
         toks = e.text.split()
-        bad = any(key(t) not in vocab for t in toks)
+        bad = any(key(t) not in vocab for t in toks) and not all(len(key(t)) >= 6 and zipf(key(t)) >= 3 for t in toks)  # a long real word stays
         if run and (got >= .95 or got >= .6 and bad and len(key(e.text)) > 2):
             big = e.text.isupper()
             toks = [w.text.strip(".,!?;:\"") for w in run]
@@ -260,7 +265,8 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
                      fatal=True, summarize=lambda r: (f"{len(r.accepted()) + 1} shots", None))
 
         def learn_it():
-            d = study.study(lay.source, pr, [b.frame for b in cr.accepted()], ctx.progress_for("study"))
+            d = study.study(lay.source, pr, [b.frame for b in cr.accepted()], ctx.progress_for("study"),
+                            [b.frame for b in cr.accepted() if "insert" in b.sources])
             for q in d["shots"]:
                 q["emb"] = [round(float(x), 5) for x in q["emb"]]
             (lay.analysis / "study.json").write_text(json.dumps(d), encoding="utf-8")

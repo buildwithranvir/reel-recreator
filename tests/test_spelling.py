@@ -33,3 +33,20 @@ def test_filmcraft_tracks_never_share_a_frame():
             if alloc[i] == alloc[j]:
                 a, b = _frame_span(*spans[i], fps), _frame_span(*spans[j], fps)
                 assert a[1] <= b[0] or b[1] <= a[0]
+
+
+def test_misread_words_are_put_right():
+    from reelforge.analyzers.wordfix import mend_line
+
+    assert mend_line("UNEORGETTABLE") == "UNFORGETTABLE" and mend_line("rig ht now") == "right now"
+    assert mend_line("i peeped you") == "i peeped you" and mend_line("ooooon") == "ooooon"  # rare words and sounds stay
+
+
+def test_half_shown_words_are_left_out():
+    from reelforge.analyzers.wordfix import tidy
+    from reelforge.models import BBox, TextEvent
+
+    ev = lambda t, a, b: TextEvent(id=t, text=t, start=a, end=b, bbox=BBox(x=.3, y=.5, w=.4, h=.08), color="#ffffff", font_px=40, lines=1,  # noqa: E731
+                                   kind="caption", confidence=.9, samples=3)
+    got = [e.text for e in tidy([ev("is", 1, 1.3), ev("is just", 1.3, 1.8), ev("UNFORGETTABLE", 2, 2.6), ev("ORGETTABLE", 2.6, 2.8), ev("OHON", 3, 3.3)], [])]
+    assert got == ["is", "is just", "UNFORGETTABLE"]

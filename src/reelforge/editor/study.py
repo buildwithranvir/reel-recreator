@@ -98,16 +98,18 @@ def transition(g: np.ndarray, c: int, a0: int, b1: int, rates: list) -> str | No
     return None
 
 
-def settle(cuts: list[int], n: int) -> list[int]:
-    """Cuts without the double ones: a blur or a flash two frames long is the way over a cut, not a shot."""
+def settle(cuts: list[int], n: int, inserts=()) -> list[int]:
+    """Cuts without the double ones: a blur or a flash two frames long is the way over a cut, not a shot. inserts: cuts
+    around a shot of a frame or two that really is one."""
     out: list[int] = []
-    for c in sorted({c for c in cuts if 2 <= c <= n - 3}):
-        if not out or c - out[-1] > 2:
+    keep = set(inserts)
+    for c in sorted({c for c in cuts if 1 <= c <= n - 2}):
+        if not out or c - out[-1] > 2 or c in keep and out[-1] in keep:
             out.append(c)
     return out
 
 
-def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None) -> dict:
+def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None, inserts=()) -> dict:
     """{pic, n, shots: [{a, b, curve, tr, lum, move, face, emb, ...}]}"""
     w, h = scaled_size(probe.width, probe.height, 480)
     fr = load_frames(video, w, h)[..., ::-1]
@@ -122,7 +124,7 @@ def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None) ->
         rates.append(_rate(g[k], g[k + 1], ((1 - white) * 255).astype(np.uint8) if white.mean() < .4 else None))
         if k % 40 == 0:
             progress(.9 * k / n, "measuring the zooms")
-    edges = [0, *settle(cut_frames, n), n]
+    edges = [0, *settle(cut_frames, n, inserts), n]
     shots = []
     for i, (a, b) in enumerate(zip(edges, edges[1:])):
         m = (a + b) // 2

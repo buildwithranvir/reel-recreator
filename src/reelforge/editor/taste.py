@@ -215,7 +215,7 @@ def learn_practice(pairs: list, changes: list[dict], E: dict) -> list[str]:
         before = dict(w)
         for win, lose in pairs:
             for k in w:
-                w[k] = round(min(2.5, max(.4, w[k] + .12 * max(-1.0, min(1.0, lose.get(k, 0) - win.get(k, 0))))), 4)
+                w[k] = round(min(2.5, max(.8 if k == "you" else .4, w[k] + .12 * max(-1.0, min(1.0, lose.get(k, 0) - win.get(k, 0))))), 4)
         moved = [k for k in w if abs(w[k] - before[k]) > .03]
         names = {"sim": "looking like the reel", "face": "matching faces", "sharp": "sharpness", "light": "matching the light", "you": "showing you",
                  "again": "variety", "reuse": "not repeating clips"}

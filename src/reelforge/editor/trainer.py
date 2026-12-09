@@ -32,6 +32,7 @@ from . import taste
 log = logging.getLogger(__name__)
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 ROUNDS = 5
+LONGEST = 90 * 60  # seconds: a reel that takes longer is given up, and counts as a try
 ENOUGH = .4  # a pass that brings less than this (points on average) was the last
 LABELS = Path(__file__).with_name("cutlabels.npz")
 
@@ -76,6 +77,10 @@ def f1(samples: list[dict], move: float, tot: float) -> float:
         ok &= t >= np.maximum(np.roll(t, 1), np.roll(t, -1)) - 1e-6
         ok[:2] = ok[-2:] = False
         found, known = np.nonzero(ok)[0], np.asarray(s["cuts"])
+        blind = np.asarray(s.get("skip", ()))  # its own transitions and flashes: no one can say if they are cuts
+        if len(blind):
+            far = lambda v: np.array([not np.any(np.abs(blind - x) <= 3) for x in v], bool)  # noqa: E731
+            found, known = found[far(found)] if len(found) else found, known[far(known)] if len(known) else known
         hit = sum(any(abs(k - f) <= 1 for f in found) for k in known)
         real = sum(any(abs(k - f) <= 1 for k in known) for f in found)
         p, r = real / max(1, len(found)), hit / max(1, len(known))
@@ -96,7 +101,7 @@ def tune_cuts() -> str | None:
     own = []
     for f in sorted((home() / "cuts").glob("*.npz")):
         z = np.load(f)
-        own.append(dict(move=z["move"], tint=z["tint"], single=z["single"], cuts=z["cuts"], weight=1.0))
+        own.append(dict(move=z["move"], tint=z["tint"], single=z["single"], cuts=z["cuts"], skip=z["skip"] if "skip" in z else (), weight=1.0))
     if not own:
         return None
     marked = hand_marked()
@@ -131,7 +136,8 @@ def remember_cuts(name: str, video: Path, E: dict) -> None:
     mv, tn = cuts.fast_scores(f96)
     d = home() / "cuts"
     d.mkdir(exist_ok=True)
-    np.savez_compressed(d / f"{name}.npz", move=mv, tint=tn, single=single, cuts=[s["end"] for s in E["shots"][:-1]])
+    np.savez_compressed(d / f"{name}.npz", move=mv, tint=tn, single=single, cuts=[s["end"] for s in E["shots"][:-1]],
+                        skip=[a for a, s in zip(E["shots"], E["shots"][1:]) for a in [a["end"]] if s.get("tr")] + [f[1] for s in E["shots"] for f in s.get("fx", ())])
 
 
 # ------------------------------------------------------------------ practising
@@ -287,9 +293,13 @@ class Trainer:
             def is_set() -> bool:
                 return self.busy() or self.state()["paused"]
 
+        began = time.monotonic()
+
         def say(text: str, part: float = 0.0) -> None:
             if Stop.is_set():
                 raise Cancelled()
+            if time.monotonic() - began > LONGEST:
+                raise TimeoutError(f"It took more than {LONGEST // 60} minutes.")
             self.now = {"reel": p.name, "text": text, "part": round(part, 3)}
 
         say("Opening the reel")
@@ -335,9 +345,30 @@ class Trainer:
 
 
 def _awake(on: bool) -> None:
-    """Keep the computer from falling asleep while it practises (the screen may go dark)."""
+    """Keep the computer from falling asleep while it practises (the screen may go dark), and at full speed: Windows slows
+    down programs without a window ("efficiency mode") while someone uses the computer."""
     if sys.platform == "win32":
         try:
             ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x1 if on else 0))
+            full_speed()
         except Exception:  # pragma: no cover
             pass
+
+
+def full_speed() -> None:
+    """Turn efficiency mode off for this program."""
+    if sys.platform != "win32":
+        return
+
+    class State(ctypes.Structure):
+        _fields_ = [("Version", ctypes.c_ulong), ("ControlMask", ctypes.c_ulong), ("StateMask", ctypes.c_ulong)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+    k.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    me = k.GetCurrentProcess()
+    st = State(1, 0x1 | 0x4, 0)  # speed and timer: never throttled
+    if not k.SetProcessInformation(me, 4, ctypes.byref(st), ctypes.sizeof(st)):  # 4: ProcessPowerThrottling
+        log.warning("efficiency mode stays on: error %s", ctypes.get_last_error())
+    k.SetPriorityClass(me, 0x20)  # normal, not "background"
