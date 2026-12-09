@@ -98,6 +98,15 @@ def transition(g: np.ndarray, c: int, a0: int, b1: int, rates: list) -> str | No
     return None
 
 
+def colour(f: np.ndarray) -> list[float]:
+    """The look of a picture: mean and spread of L, a, b (0..1, a and b around 0), without the brightest specks
+    (captions, lamps)."""
+    lab = cv2.cvtColor(f, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32) / 255
+    lab = lab[lab[:, 0] < np.percentile(lab[:, 0], 97)]
+    lab[:, 1:] -= 128 / 255
+    return [round(float(v), 4) for v in (*lab.mean(0), *lab.std(0))]
+
+
 def settle(cuts: list[int], n: int, inserts=()) -> list[int]:
     """Cuts without the double ones: a blur or a flash two frames long is the way over a cut, not a shot. inserts: cuts
     around a shot of a frame or two that really is one."""
@@ -132,7 +141,7 @@ def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None, in
         mv = [float(cv2.absdiff(g[k], g[k + 1]).mean()) for k in range(a, b - 1)]
         shots.append(dict(a=a, b=b, curve=zoom_curve(rates[a:b - 1], b - a), lum=float(g[a:b].mean()) / 255,
                           move=float(np.mean(mv)) if mv else 0.0, face=f[0] if f else None,
-                          warm=float(fr[m][..., 2].mean() - fr[m][..., 0].mean()) / 255,
+                          warm=float(fr[m][..., 2].mean() - fr[m][..., 0].mean()) / 255, lab=colour(fr[m]),
                           tr=transition(g, a, edges[i - 1], b, rates) if i else None))
     for s, e in zip(shots, vision.embed([fr[(s["a"] + s["b"]) // 2] for s in shots])):
         s["emb"] = e

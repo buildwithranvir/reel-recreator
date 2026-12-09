@@ -933,3 +933,18 @@ def test_sound_effects_sit_under_the_song_where_the_moves_are(tmp_path):
     assert np.abs(x[int(.5 * sfx.SR):int(1.05 * sfx.SR)]).max() > .1 and np.abs(x).max() <= .99  # the whoosh leads into the cut
     assert sfx.mix(song, {"fps": 30, "shots": [{"end": 30}]}, tmp_path / "none.wav") == song
     assert memory.understand("no sound effects", [])[0][0]["effect"] == {"sfx": 0.0}
+
+
+def test_a_shot_leans_towards_the_reels_colours_but_keeps_its_light():
+    from reelforge.editor import base, study
+
+    warm = np.zeros((60, 80, 3), np.uint8)
+    warm[:] = (60, 120, 200)  # orange, in BGR
+    warm[::7] = (40, 90, 160)
+    teal = np.zeros_like(warm)
+    teal[:] = (170, 140, 60)
+    teal[::7] = (140, 110, 40)
+    out = base.toward(warm, base.look_of(warm), study.colour(teal), .5)
+    assert out[..., 0].mean() > warm[..., 0].mean() and out[..., 2].mean() < warm[..., 2].mean()  # bluer, less red
+    assert abs(float(out.mean()) - float(warm.mean())) < 25  # about as bright
+    assert (base.toward(warm, base.look_of(warm), None, .5) == warm).all()

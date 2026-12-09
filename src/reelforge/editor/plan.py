@@ -495,6 +495,8 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     for i, (s, pk) in enumerate(zip(st["shots"], picks)):
         d = dress(s["warm"], pk[0], lib[pk[0]["src"]], aspect, glow)
         d.update(end=s["b"], curve=calm(s["curve"], .09 * tst["zoom"]))
+        if s.get("lab") and tst.get("look", .5) > 0:
+            d["match"] = s["lab"]  # the reel's colours here, for the engine to lean towards
         if i:
             short = min(s["b"] - s["a"], st["shots"][i - 1]["b"] - st["shots"][i - 1]["a"])
             tr = "spin" if s.get("how") == "spin" else s["tr"]
@@ -534,7 +536,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
             kind = str(rng.choice(kinds, p=wt / wt.sum()))
             go = min((b for b in beats if a + 1 <= b <= a + 9), key=lambda b: abs(b - a - 2), default=a + 2)  # on the beat
             shots[i]["fx"] = [[kind, go, min(go + FX_FRAMES[kind], shots[i]["end"])]]
-    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4), sfx=round(min(1.6, tst["sfx"]), 3),
+    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4), look=round(min(1.0, tst.get("look", .5)), 3), sfx=round(min(1.6, tst["sfx"]), 3),
              cover=shots[-1]["end"] // 2)
     scene = Scene(E)
     lo, hi = (.048, .064) if aspect > 1.2 else (.075, .105)

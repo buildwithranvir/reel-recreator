@@ -82,6 +82,33 @@ def grade(f, look, cv, rng, glow=None, gain=1.0):
     return (np.clip(x, 0, 1)[..., ::-1] * 255 + .5).astype(np.uint8)
 
 
+def look_of(f: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(mean, spread) of L, a, b of a picture, a and b around 0, without the brightest specks."""
+    small = cv2.resize(f, (96, max(2, int(96 * f.shape[0] / f.shape[1]))), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(np.float32) / 255
+    lab = lab[lab[:, 0] < np.percentile(lab[:, 0], 97)]
+    lab[:, 1:] -= 128 / 255
+    return lab.mean(0), lab.std(0) + 1e-3
+
+
+def toward(f: np.ndarray, have, want, amount: float) -> np.ndarray:
+    """A graded frame moved part of the way to the colours of the reel's shot (study.colour). have: look_of() the shot,
+    measured once so nothing flickers. Light and contrast move little, so faces stay as they were lit; the tint moves
+    most: that is the reel's grade."""
+    if not want or amount <= 0:
+        return f
+    m, s = have
+    tm, ts = np.array(want[:3], np.float32), np.array(want[3:], np.float32) + 1e-3
+    k = np.array([.35, 1.0, 1.0], np.float32) * amount
+    scale = np.clip(1 + (ts / s - 1) * k, .85, 1.2)
+    shift = np.clip((tm - m) * k, [-.06, -.05, -.05], [.06, .05, .05])
+    x = cv2.cvtColor(f, cv2.COLOR_BGR2LAB).astype(np.float32) / 255
+    x[..., 1:] -= 128 / 255
+    x = (x - m) * scale + m + shift
+    x[..., 1:] += 128 / 255
+    return cv2.cvtColor((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8), cv2.COLOR_LAB2BGR)
+
+
 def decode(src, t, n, fps, speed, crop, crop2, w, h, rot180=False, denoise=True, native=0):
     """native: use every native-th frame just as it was filmed, instead of keeping time (see hand.py)."""
     p = f"min(1,t/{n / fps:.4f})"

@@ -554,9 +554,14 @@ def render(E, work, progress=lambda t: None, quick=False):
         se = None if quick else encoder(work / f"shots/shot{n:02}.mp4", W, H, fps)
         ce = encoder(work / f"shots/cut{n:02}.mov", W, H, fps, True) if behind and not quick else None
         hist = []
+        have = None
         for i in range(N):
             f = start + i
             g = view[i].copy() if black is not None else grade(view[i], s["look"], cv, rng, glow_at(s, i), s.get("gain", 1.0))
+            if black is None and s.get("match") and E.get("look", .5) > 0:  # lean towards the reel's own colours
+                if i == 0 or have is None:
+                    have = e1.look_of(g)
+                g = e1.toward(g, have, s["match"], E.get("look", .5))
             if s.get("focus") and i < s["focus"]:
                 k = 20 * (1 - i / s["focus"]) ** 1.5
                 g = cv2.GaussianBlur(g, (0, 0), k) if k > .3 else g
