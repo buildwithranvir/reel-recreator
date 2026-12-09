@@ -441,6 +441,9 @@ const IDEAS = [
   "No beat punches",
   "More flashes on me",
   "More transitions",
+  "More speed ramps",
+  "Less colour grading",
+  "No sound effects",
   "Bigger captions",
   "Captions at the bottom",
 ];
