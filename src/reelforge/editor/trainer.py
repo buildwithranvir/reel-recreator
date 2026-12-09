@@ -32,6 +32,7 @@ from . import taste
 log = logging.getLogger(__name__)
 VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 ROUNDS = 5
+PARTS = ("clips", "text", "transitions", "effects", "zooms")
 LONGEST = 90 * 60  # seconds: a reel that takes longer is given up, and counts as a try
 ENOUGH = .4  # a pass that brings less than this (points on average) was the last
 LABELS = Path(__file__).with_name("cutlabels.npz")
@@ -178,7 +179,7 @@ class Trainer:
             r = s["reels"].get(rid(p), {})
             out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
                         "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error"),
-                        "result": r["result"] if r.get("result") and result(p).is_file() else None})
+                        "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict")})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
         return {"reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
@@ -186,6 +187,32 @@ class Trainer:
     def pause(self, on: bool) -> None:
         self._change(lambda s: s.update(paused=on))
         self.wake.set()
+
+    def judge(self, name: str, good: bool, parts: list[str], note: str = "") -> list[str]:
+        """The user watched its edit of a reel: 👍 or 👎, and what was off. It learns from that, and a 👎 reel is practised
+        again first, its video replaced by the next try."""
+        p = next((q for q in reels() if q.name == name), None)
+        plan = result(p).with_suffix(".json") if p else None
+        if plan is None or not plan.is_file():
+            raise FileNotFoundError(name)
+        E = json.loads(plan.read_text(encoding="utf-8"))
+        parts = [k for k in parts if k in PARTS]
+        v = {k: 1 for k in PARTS} if good else {k: -1 for k in parts}
+        said = taste.learn_verdict(E, v, note, p.stem)
+
+        def put(s: dict) -> None:
+            r = s["reels"].setdefault(rid(p), {})
+            r["verdict"] = {"good": good, "parts": parts, "when": time.time()}
+            if not good:
+                r["redo"] = True
+                if r.get("result"):
+                    r["result"]["score"] = -1.0  # whatever it makes next is better than this
+            for t in said or [("Liked" if good else "Did not like") + " this edit."]:
+                s["lessons"].append({"when": time.time(), "reel": p.stem, "text": "You: " + t})
+
+        self._change(put)
+        self.wake.set()
+        return said
 
     def remove(self, name: str) -> bool:
         p = next((q for q in reels() if q.name == name), None)
@@ -209,6 +236,9 @@ class Trainer:
             return min(new, key=lambda q: s["reels"].get(rid(q), {}).get("tries", 0))
         if not fit:
             return None
+        again = [p for p, r in fit if r.get("redo")]  # the user did not like it
+        if again:
+            return again[0]
         unseen = [p for p, r in fit if "result" not in r]  # practised before its edits were kept
         if unseen:
             return unseen[0]
@@ -224,6 +254,9 @@ class Trainer:
         while True:
             p = None
             try:
+                from . import backups
+
+                backups.daily()
                 p = None if self.busy() else self._next()
                 if p is not None:
                     _awake(True)
@@ -333,7 +366,7 @@ class Trainer:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
             r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
-                     gain=last - (before if before is not None else first), error=None, result=show)
+                     gain=last - (before if before is not None else first), error=None, result=show, redo=False)
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
             s["lessons"] = s["lessons"][-200:]

@@ -22,6 +22,7 @@ MORE = {"more", "add", "love", "use", "increase", "extra", "want", "need", "love
 WHIPS = ("whipl", "whipr", "whipu", "whipd")
 SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
+    ({"beat", "beats", "bounce", "bounces", "pulse", "pulses", "punch", "punches", "punchin", "punchins", "bump", "bumps"}, ("pulse", ())),
     ({"hand", "hands", "handswipe"}, ("tr", ("hand",))),
     ({"whip", "whips", "whipping", "swipe", "swipes", "slide", "slides", "pan"}, ("tr", WHIPS)),
     ({"spin", "spins", "spinning", "rotate", "rotation", "rotating"}, ("tr", ("spin",))),
@@ -130,6 +131,8 @@ def _one(clause: str, words: list[str]) -> dict | None:
             continue
         if x is None:
             return None
+        if part == "pulse":
+            return {**out, "effect": {"pulse": x}, "say": "No punches on the beat." if x == 0 else "Softer punches on the beat." if x < 1 else "Stronger punches on the beat."}
         if part == "zoom":
             return {**out, "effect": {"zoom": x}, "say": "No zooms." if x == 0 else "Calmer zooms." if x < 1 else "Stronger zooms."}
         if part == "captions":
@@ -179,6 +182,9 @@ def apply(E: dict, wish: dict) -> None:
         if e.get("next") and s.get("options"):
             now = next((k for k, o in enumerate(s["options"]) if o["src"] == s["src"] and o["t"] == s["t"]), 0)
             remake.use(s, (now + 1) % len(s["options"]))
+        if "pulse" in e:
+            s["pulse"] = s.get("pulse", []) if e["pulse"] else []
+            E["punch"] = round(min(.06, .03 * (e["pulse"] or 1)), 4)
         if "zoom" in e:
             if s.get("curve"):
                 s["curve"] = [round(v * e["zoom"], 5) for v in s["curve"]]

@@ -17,7 +17,7 @@ from .. import ffmpeg
 from ..device import detect_device, free_gpu_memory
 from ..errors import ReelForgeError
 from ..ingest import check_video_file, import_local, reel_id_for
-from ..models import CutsResult, OCRResult, ProbeResult, StemsResult, TranscriptResult
+from ..models import BeatsResult, CutsResult, OCRResult, ProbeResult, StemsResult, TranscriptResult
 from ..paths import OutputLayout, configure_model_cache, reelforge_home
 from ..pipeline import EventFn, RunResult, _Ctx, _load, _save
 from ..probe import normalize_cfr, probe
@@ -180,7 +180,27 @@ def prepare(root: Path, clips: list[str], step, captions: bool = True):
     if not lib:
         raise ReelForgeError("None of the clips could be read.", "Try other clips (.mp4 or .mov).")
     ev, fixed = captions_of(mend(oc, tr), sd["pic"], sd["n"], pr.fps)
+    sd["beats"], sd["down"] = beats_of(lay)
     return pr, sd, lib, ev, fixed, lay
+
+
+def beats_of(lay: OutputLayout) -> tuple[list[float], list[float]]:
+    """(beats, first beats of the bar) of the reel's music, in seconds. Found once, then kept. Empty when there is no beat."""
+    from ..analyzers.beats import track_beats
+    from ..device import detect_device
+
+    got = _load(lay, "beats", BeatsResult)
+    if got is None:
+        song = next((p for p in (lay.stems / "drums.wav", lay.stems / "music.wav", lay.original_wav) if p.is_file()), None)
+        if song is None:
+            return [], []
+        try:
+            got = track_beats(song, detect_device())
+        except Exception as exc:  # an edit without beats is still an edit
+            log.warning("no beats: %s", exc)
+            return [], []
+        _save(lay, "beats", got)
+    return (list(got.beats), list(got.downbeats)) if got.confidence >= .2 and len(got.beats) >= 4 else ([], [])
 
 
 def use(s: dict, option: int) -> None:

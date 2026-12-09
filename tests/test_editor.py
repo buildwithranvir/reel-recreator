@@ -445,6 +445,43 @@ def test_training_order_and_stopping(home):
     assert t._next() is None and t.public()["status"] == "paused"
 
 
+def test_a_thumbs_down_teaches_it_and_it_tries_again(client, home):
+    from reelforge.editor import taste, trainer
+
+    p = trainer.home() / "reels" / "r.mp4"
+    p.write_bytes(b"reel")
+    trainer.result(p).write_bytes(b"edit")
+    E = {"shots": [{"src": "a.mp4", "t": 1.0, "tr": "flash"}], "words": [{"style": "glass"}]}
+    trainer.result(p).with_suffix(".json").write_text(json.dumps(E), encoding="utf-8")
+    t = trainer.Trainer(lambda: False)
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=1, state="done", gain=0, result={"score": 82.0, "when": 1})}))
+    assert t._next() is None
+    before = taste._raw()["tr"]["flash"]
+    got = client.post("/api/training/reels/r.mp4/verdict", json={"good": False, "parts": ["transitions", "nonsense"]}).json()
+    assert got["learned"] and taste._raw()["tr"]["flash"] < before
+    r = client.get("/api/training").json()["reels"][0]
+    assert r["verdict"]["good"] is False and r["verdict"]["parts"] == ["transitions"] and r["result"]["score"] == -1
+    assert t._next() == p  # practised again first
+    assert client.post("/api/training/reels/nope.mp4/verdict", json={"good": True}).status_code == 404
+
+
+def test_a_daily_copy_and_the_way_back(client, home):
+    from reelforge.editor import backups
+
+    (home / "taste.json").write_text('{"v": 1}', encoding="utf-8")
+    backups.make("2026-12-01")
+    (home / "taste.json").write_text('{"v": 2}', encoding="utf-8")
+    (home / "clip_prefs.json").write_text("{}", encoding="utf-8")
+    days = client.get("/api/backups").json()["days"]
+    assert [d["id"] for d in days] == ["2026-12-01"]
+    assert client.post("/api/backups/2026-12-01/restore").json()["ok"]
+    assert (home / "taste.json").read_text() == '{"v": 1}' and not (home / "clip_prefs.json").exists()  # as it was that day
+    assert any(d["id"].startswith("before going back") for d in client.get("/api/backups").json()["days"])
+    assert client.post("/api/backups/..%5Ctaste.json/restore").status_code in (404, 405)
+    backups.daily()
+    assert len(backups.listing()) == 3
+
+
 def test_training_api(client, tmp_path):
     assert client.get("/api/training").json()["status"] == "idle"
     assert client.post("/api/training/reels", files={"files": ("x.txt", b"hi")}).status_code == 400
@@ -725,3 +762,17 @@ def test_a_match_cut_keeps_the_face_in_its_spot():
     h = w * 9 / 16
     assert abs((.54 * 3840 - x) / w + .5 - .5) < .03 and x - w / 2 >= -1 and x + w / 2 <= 3841 and y - h / 2 >= -1 and y + h / 2 <= 2161
     assert w >= .77 * 3840 and "tr" not in shots[1]
+
+
+def test_the_picture_punches_on_strong_beats_only_where_it_fits():
+    shots = [dict(end=e, src="a.mp4") for e in (8, 60, 120, 125)]
+    shots[3]["tr"] = "hand"
+    plan.on_beat(shots, list(range(0, 130, 15)), [0, 30, 60, 90, 120], 30, 1.0)
+    assert "pulse" not in shots[0] and shots[1]["pulse"] == [30 - 8] and "pulse" not in shots[2]  # next to a hand swipe
+    s0 = engine.punch((1.0, 0, 0, 0), 21, [22], .03, 30)[0]
+    assert s0 == 1.0 and 1.02 < engine.punch((1.0, 0, 0, 0), 22, [22], .03, 30)[0] > engine.punch((1.0, 0, 0, 0), 30, [22], .03, 30)[0] > 1
+    plan.on_beat(shots, list(range(0, 130, 15)), [], 30, 0.0)  # "no punches"
+    from reelforge.editor import memory
+
+    w, _ = memory.understand("no beat punches", [])
+    assert w and w[0]["effect"] == {"pulse": 0.0}

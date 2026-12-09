@@ -128,6 +128,27 @@ def dress(warm, pick: dict, clip: dict, aspect: float, glow: str) -> dict:
     return d
 
 
+def on_beat(shots: list[dict], beats: list[int], down: list[int], fps: float, amount: float) -> None:
+    """The picture punches in a little on strong beats, inside shots long enough to feel it. Shots that carry a filmed
+    transition are left alone."""
+    if amount <= 0 or len(beats) < 4:
+        return
+    strong = down if len(down) >= max(2, len(beats) / 6) else beats[::2]
+    a = 0
+    for i, s in enumerate(shots):
+        b, a0 = s["end"], a
+        a = b
+        nxt = shots[i + 1] if i + 1 < len(shots) else {}
+        if b - a0 < 12 or s.get("native") or s.get("tr") == "hand" or nxt.get("tr") == "hand" or s.get("card") is not None:
+            continue
+        got: list[int] = []
+        for k in strong:
+            if a0 + 5 <= k <= b - 4 and (not got or k - got[-1] >= .8 * fps):
+                got.append(k - a0)
+        if got:
+            s["pulse"] = got
+
+
 # ------------------------------------------------------------------ words
 
 def width(t, font, size, tr=0):
@@ -435,6 +456,9 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         hand.plan(shots, st["shots"], lib, fps, aspect, glance, own)
     moves.plan_cover(shots, st["shots"], lib, fps, glance, own)
     moves.plan_match(shots, st["shots"], lib, fps, aspect, own)
+    beats = [round(t * fps) for t in st.get("beats", ())]
+    down = [round(t * fps) for t in st.get("down", ())]
+    on_beat(shots, beats, down, fps, tst["pulse"])
     if effects:  # the person lights up as a shot begins
         can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
         want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0
@@ -445,8 +469,9 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
                 break
             wt = np.array([tst["fx"][q] for q in kinds])
             kind = str(rng.choice(kinds, p=wt / wt.sum()))
-            shots[i]["fx"] = [[kind, a + 2, min(a + 2 + FX_FRAMES[kind], shots[i]["end"])]]
-    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()),
+            go = min((b for b in beats if a + 1 <= b <= a + 9), key=lambda b: abs(b - a - 2), default=a + 2)  # on the beat
+            shots[i]["fx"] = [[kind, go, min(go + FX_FRAMES[kind], shots[i]["end"])]]
+    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4),
              cover=shots[-1]["end"] // 2)
     scene = Scene(E)
     lo, hi = (.048, .064) if aspect > 1.2 else (.075, .105)

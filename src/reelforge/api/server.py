@@ -511,10 +511,35 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             raise HTTPException(404, "no such video")
         return FileResponse(f, media_type="video/mp4")
 
+    @app.post("/api/training/reels/{name}/verdict")
+    async def judge_training(name: str, request: Request) -> dict[str, Any]:
+        b = await request.json()
+        try:
+            said = coach.judge(name, bool(b.get("good")), [str(x) for x in b.get("parts") or []], str(b.get("note") or "")[:1000])
+        except FileNotFoundError:
+            raise HTTPException(404, "no edit of this reel yet") from None
+        return {"learned": said}
+
     @app.delete("/api/training/reels/{name}")
     def drop_training(name: str) -> dict[str, bool]:
         if not coach.remove(name):
             raise ReelForgeError("It is practising on this reel right now.", "Pause training first.")
+        return {"ok": True}
+
+    @app.get("/api/backups")
+    def get_backups() -> dict[str, Any]:
+        from ..editor import backups
+
+        return {"days": backups.listing()}
+
+    @app.post("/api/backups/{name}/restore")
+    def restore_backup(name: str) -> dict[str, bool]:
+        from ..editor import backups
+
+        try:
+            backups.restore(name)
+        except FileNotFoundError:
+            raise HTTPException(404, "no such copy") from None
         return {"ok": True}
 
     @app.post("/api/training/pause")

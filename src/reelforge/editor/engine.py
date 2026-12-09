@@ -65,6 +65,13 @@ def camera(u, N, zoom, fps, tin, tout, curve=None):
     return s, x, y, r
 
 
+def punch(cam, u, beats, amount, fps):
+    """A quick push in on each beat (frames of the shot), easing back out: the cut feels the music."""
+    s, x, y, r = cam
+    k = sum(float(np.exp(-(u - b) / (.12 * fps))) for b in beats if u >= b) if beats else 0.0
+    return s * (1 + amount * min(1.0, k)), x, y, r
+
+
 def steady(raw, fps):
     """Frames with the hand shake removed: the path is smoothed, what is left is undone (a little larger, so no edges)."""
     n, h, w = raw.shape[:3]
@@ -186,22 +193,34 @@ def _fill(g, a):
     return (g * (1 - m) + out * m).astype(np.uint8)
 
 
+def lift(x, amt):
+    """Brighter by amt (0 = as is), as a camera would expose it: the darks open up, the brights roll off and keep their
+    detail. Never a flat white."""
+    g = 1 + amt
+    x = np.clip(x, 0, 1)
+    return x * g / (1 + (g - 1) * x)
+
+
 def person(kind, g, a, i, n, args, hist):
     """Effects that need the mask. i of n: where in the effect. hist: earlier (frame, mask) pairs."""
     if kind in ("sil", "bw", "neg", "cutw"):
         return flash(kind, g, a)
     A = a[..., None]
-    if kind == "pflash":  # the person lights up white: on, off, on, off
-        if i % 4 > 1:
+    if kind == "pflash":  # a strobe on the person only: bright, off, bright, then dying away. Never a flat white shape
+        k = (1.0, 0.0, .8, .15, .45, .2, .1, 0)[min(i, 7)]
+        if k == 0:
             return g
-        core = np.clip((a - .45) * 3, 0, 1)
-        glow = cv2.resize(cv2.GaussianBlur(cv2.resize(core, (g.shape[1] // 4, g.shape[0] // 4)), (0, 0), 9), g.shape[1::-1])
-        f = g.astype(np.float32) + (glow * (1 - core) * 70)[..., None]
-        return np.clip(f * (1 - core[..., None]) + 252 * core[..., None], 0, 255).astype(np.uint8)
+        core = np.clip((a - .4) * 2.5, 0, 1)
+        halo = cv2.resize(cv2.GaussianBlur(cv2.resize(core, (g.shape[1] // 4, g.shape[0] // 4)), (0, 0), 7), g.shape[1::-1])
+        x = g.astype(np.float32) / 255
+        lit = lift(x, 5 * k)
+        lit = lit + .35 * (smooth(lit) - lit)  # crisp, like a flash at close range
+        f = x * (1 - .3 * k) * (1 - core[..., None]) + lit * core[..., None] + (halo * (1 - core) * .3 * k)[..., None]
+        return (np.clip(f, 0, 1) * 255 + .5).astype(np.uint8)
     if kind == "light":  # the person lit up for a moment, fading
         k = float(np.exp(-i / 3.0))
-        f = g.astype(np.float32)
-        return np.clip(f * (1 + 2.0 * k * A), 0, 255).astype(np.uint8)
+        x = g.astype(np.float32) / 255
+        return (np.clip(x * (1 - .12 * k * (1 - A)) + (lift(x, 2.2 * k) - x) * A, 0, 1) * 255 + .5).astype(np.uint8)
     if kind == "sticker":  # black and white cut-out, white outline, flat colour behind
         col = np.array((args[0] if args else (.80, .05, .08))[::-1], np.float32) * 255
         y = cv2.cvtColor(g, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -437,7 +456,7 @@ def render(E, work, progress=lambda t: None, quick=False):
         progress(f"shot {n} of {len(shots)}")
         zoom = s.get("zoom", ("in", E.get("amount", .03)))
         at = s.get("at", (.5, .42))
-        cam = lambda u, N=N, z=zoom, a=tin, b=tout, c=s.get("curve"): camera(u, N, z, fps, a, b, c)  # noqa: E731
+        cam = lambda u, N=N, z=zoom, a=tin, b=tout, c=s.get("curve"), p=s.get("pulse", ()): punch(camera(u, N, z, fps, a, b, c), u, p, E.get("punch", .03), fps)  # noqa: E731
         black = s.get("card")  # a plain colour instead of a clip
         if black is None:
             lead = len(s["hand"]["edges"]) - s["hand"]["post"] if tin == "hand" else 0  # seen behind the hand, before the cut
