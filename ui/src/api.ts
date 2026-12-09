@@ -54,6 +54,33 @@ export interface Clip {
   name: string;
   mb: number;
   removable: boolean;
+  fav: boolean;
+  never: boolean;
+  tags: string[];
+}
+
+export interface ClipPrefs {
+  fav?: boolean;
+  never?: boolean;
+  tags?: string[];
+}
+
+export interface LinkItem {
+  url: string;
+  state: "waiting" | "getting" | "done" | "failed";
+  error: string | null;
+  name: string | null;
+}
+
+export interface Week {
+  rounds: number;
+  reels: number;
+  gain: number;
+  avg: number | null;
+  was: number | null;
+  lessons: number;
+  liked: number;
+  disliked: number;
 }
 
 export interface ShotRow {
@@ -94,7 +121,11 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number } | null }[];
+  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number } | null;
+    verdict: { good: boolean; parts: string[]; when: number } | null }[];
+  film: { title: string; tip: string; move: boolean; reels: number }[];
+  week: Week;
+  links: LinkItem[];
   lessons: { when: number; reel: string; text: string }[];
   clips: number;
 }
@@ -185,6 +216,14 @@ export const api = {
   openCapcut: (id: string) => rf(`/api/jobs/${id}/open-capcut`, { method: "POST" }).then((r) => handle<Ok & { draft: string }>(r)),
   clips: () => rf("/api/clips").then((r) => handle<Clip[]>(r)),
   addClips: (form: FormData) => rf("/api/clips", { method: "POST", body: form }).then((r) => handle<{ ids: string[] }>(r)),
+  clipPrefs: (id: string, p: ClipPrefs) => rf(`/api/clips/${id}/prefs`, json("POST", p)).then((r) => handle<ClipPrefs>(r)),
+  judge: (name: string, good: boolean, parts: string[]) =>
+    rf(`/api/training/reels/${encodeURIComponent(name)}/verdict`, json("POST", { good, parts })).then((r) => handle<{ learned: string[] }>(r)),
+  addLinks: (text: string) => rf("/api/training/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
+  settings: () => rf("/api/settings").then((r) => handle<{ browser_login: boolean }>(r)),
+  setSettings: (s: { browser_login: boolean }) => rf("/api/settings", json("POST", s)).then((r) => handle<{ browser_login: boolean }>(r)),
+  backups: () => rf("/api/backups").then((r) => handle<{ days: { id: string; when: number }[] }>(r)),
+  restore: (id: string) => rf(`/api/backups/${encodeURIComponent(id)}/restore`, { method: "POST" }).then((r) => handle<Ok>(r)),
   removeClip: (id: string) => rf(`/api/clips/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   shotList: (id: string) => rf(`/api/jobs/${id}/shotlist`).then((r) => handle<ShotListData>(r)),
   startEdit: (id: string, b: { assign: Record<string, string[]>; captions: boolean; effects: boolean }) =>

@@ -52,6 +52,19 @@ def rid(p: Path) -> str:
     return f"{p.name}|{p.stat().st_size}"
 
 
+def code() -> str:
+    """Which version of the editor this is: when it changes, every reel is worth practising again."""
+    h = hashlib.sha1()
+    for f in sorted(Path(__file__).parent.glob("*.py")):
+        if f.name not in ("trainer.py", "backups.py", "memory.py"):
+            h.update(f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+CODE = code()
+REST = 12 * 3600  # seconds: after a pass that brought nothing, it starts again this much later anyway
+
+
 def result(p: Path) -> Path:
     """Its best edit of a reel, to watch."""
     d = home() / "results"
@@ -247,12 +260,16 @@ class Trainer:
         unseen = [p for p, r in fit if "result" not in r]  # practised before its edits were kept
         if unseen:
             return unseen[0]
+        old = [p for p, r in fit if r.get("code") != CODE]  # the editor got better since
+        if old:
+            return old[0]
         low = min(r["passes"] for _, r in fit)
         behind = [p for p, r in fit if r["passes"] == low]
         if len(behind) < len(fit):  # a pass is under way
             return behind[0]
         gain = np.mean([r.get("gain", 0.0) for _, r in fit])
-        return behind[0] if gain > ENOUGH and low < 8 else None
+        last = max((q["when"] for q in s.get("curve", ())), default=0)
+        return behind[0] if gain > ENOUGH and low < 8 or last and time.time() - last > REST else None
 
     def _loop(self) -> None:
         time.sleep(5)
@@ -298,7 +315,7 @@ class Trainer:
         from . import critic, engine
 
         out, had = result(p), self.state()["reels"].get(rid(p), {}).get("result")
-        if had and out.is_file() and had["score"] >= score:
+        if had and out.is_file() and had["score"] >= score and had.get("code") == CODE:
             return had
         try:
             S = critic.small(E, 1280)
@@ -312,7 +329,7 @@ class Trainer:
                     "-movflags", "+faststart", str(tmp)], what="result")
             tmp.replace(out)
             out.with_suffix(".json").write_text(json.dumps(E, ensure_ascii=False, default=str), encoding="utf-8")
-            return {"score": score, "when": time.time()}
+            return {"score": score, "when": time.time(), "code": CODE}
         except Cancelled:
             raise
         except Exception as exc:  # being watched, or the disk is full: what was learned still counts
@@ -375,7 +392,7 @@ class Trainer:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
             r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
-                     gain=last - (before if before is not None else first), error=None, result=show, redo=False, missing=missing)
+                     gain=last - (before if before is not None else first), error=None, result=show, redo=False, missing=missing, code=CODE)
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
             s["lessons"] = s["lessons"][-200:]

@@ -432,7 +432,7 @@ def test_training_order_and_stopping(home):
         (trainer.home() / "reels" / n).write_bytes(n.encode())
     a, b = trainer.reels()
     assert t._next() == a
-    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done", result=None)}))  # noqa: E731
+    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done", result=None, code=trainer.CODE)}))  # noqa: E731
     done(a, 3)
     assert t._next() == b
     done(b, 3)
@@ -455,7 +455,7 @@ def test_a_thumbs_down_teaches_it_and_it_tries_again(client, home):
     E = {"shots": [{"src": "a.mp4", "t": 1.0, "tr": "flash"}], "words": [{"style": "glass"}]}
     trainer.result(p).with_suffix(".json").write_text(json.dumps(E), encoding="utf-8")
     t = trainer.Trainer(lambda: False)
-    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=1, state="done", gain=0, result={"score": 82.0, "when": 1})}))
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=1, state="done", gain=0, result={"score": 82.0, "when": 1}, code=trainer.CODE)}))
     assert t._next() is None
     before = taste._raw()["tr"]["flash"]
     got = client.post("/api/training/reels/r.mp4/verdict", json={"good": False, "parts": ["transitions", "nonsense"]}).json()
@@ -530,7 +530,7 @@ def test_its_edits_can_be_watched(client, home):
     p = trainer.home() / "reels" / "my reel.mp4"
     p.write_bytes(b"reel")
     t = trainer.Trainer(lambda: False)
-    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0)}))
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0, code=trainer.CODE)}))
     assert t._next() == p  # practised before edits were kept: once more
     t._change(lambda s: s["reels"][trainer.rid(p)].update(result={"score": 80.0, "when": 1}))
     assert t._next() is None and client.get("/api/training").json()["reels"][0]["result"] is None  # no video there
@@ -539,7 +539,8 @@ def test_its_edits_can_be_watched(client, home):
     assert client.get("/api/training").json()["reels"][0]["result"]["score"] == 80
     assert client.get("/api/training/reels/my reel.mp4/result").content == b"edit" and client.get("/api/training/reels/my reel.mp4/reel").content == b"reel"
     assert client.get("/api/training/reels/state.json/reel").status_code == 404 and client.get("/api/training/reels/my reel.mp4/x").status_code == 404
-    assert t._show(p, {}, 70.0, home / "w", lambda *a: None) == {"score": 80.0, "when": 1} and trainer.result(p).read_bytes() == b"edit"  # the better one stays
+    t._change(lambda s: s["reels"][trainer.rid(p)]["result"].update(code=trainer.CODE))
+    assert t._show(p, {}, 70.0, home / "w", lambda *a: None)["score"] == 80.0 and trainer.result(p).read_bytes() == b"edit"  # the better one stays
 
 
 def test_an_edit_cut_off_by_a_restart_carries_on(client, tmp_path):
@@ -595,7 +596,7 @@ def test_training_forgives_a_hiccup(home, monkeypatch):
             raise SystemExit
         if p.name == "a.mp4":
             raise RuntimeError("out of memory")
-        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done", result=None))
+        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done", result=None, code=trainer.CODE))
 
     monkeypatch.setattr(t, "_practise", practise)
     monkeypatch.setattr(trainer.time, "sleep", lambda s: None)
@@ -832,3 +833,17 @@ def test_links_are_checked_and_queued(client, monkeypatch):
         fetch.get("https://www.instagram.com/reel/abc/", Path("."))
     assert [b for _, b in got[1:]] == [None, *fetch.BROWSERS]
     assert client.post("/api/training/links", json={"text": "nothing here"}).status_code == 400
+
+
+def test_a_better_editor_or_a_long_rest_means_another_pass(home, monkeypatch):
+    from reelforge.editor import trainer
+
+    p = trainer.home() / "reels" / "a.mp4"
+    p.write_bytes(b"a")
+    t = trainer.Trainer(lambda: False)
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0, result={"score": 1}, code="old")}))
+    assert t._next() == p
+    t._change(lambda s: (s["reels"][trainer.rid(p)].update(code=trainer.CODE), s["curve"].append(dict(when=trainer.time.time(), reel="a", start=1, end=1, avg=1))))
+    assert t._next() is None
+    monkeypatch.setattr(trainer.time, "time", lambda: 2e10)
+    assert t._next() == p
