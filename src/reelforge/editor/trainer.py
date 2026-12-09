@@ -264,7 +264,8 @@ class Trainer:
             from ..ffmpeg import ffmpeg
 
             tmp = out.with_suffix(".part.mp4")
-            ffmpeg(["-i", str(work / "final.mp4"), "-c", "copy", "-movflags", "+faststart", str(tmp)], what="result")
+            ffmpeg(["-i", str(work / "final.mp4"), "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "copy",
+                    "-movflags", "+faststart", str(tmp)], what="result")
             tmp.replace(out)
             out.with_suffix(".json").write_text(json.dumps(E, ensure_ascii=False, default=str), encoding="utf-8")
             return {"score": score, "when": time.time()}
