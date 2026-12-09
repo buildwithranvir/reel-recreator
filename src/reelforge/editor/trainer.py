@@ -435,7 +435,9 @@ def features(E: dict) -> list[str]:
         "3D push": sum(f[0] == "depth" for s in sh for f in s.get("fx") or ()),
         "word behind you": sum(bool(w.get("behind")) for w in E["words"]),
     }
-    out = [f"{v} {k}{'es' if v > 1 and k.endswith(('sh', 'ch')) else 's' if v > 1 else ''}" for k, v in count.items() if v]
+    many = {"hand swipe": "hand swipes", "speed ramp": "speed ramps", "beat punch": "beat punches", "flash on you": "flashes on you",
+            "spotlight": "spotlights", "3D push": "3D pushes", "word behind you": "words behind you"}
+    out = [f"{v} {many[k] if v > 1 else k}" for k, v in count.items() if v]
     fonts = {w.get("font", "") for w in E["words"] if not w.get("behind")}
     from .fontguess import REEL_FONTS
 
