@@ -232,6 +232,25 @@ class Trainer:
         self.wake.set()
         return said
 
+    def _capcut(self) -> None:
+        """Learn from what the user changed in CapCut, at most every ten minutes."""
+        if time.time() - getattr(self, "_cc", 0) < 600:
+            return
+        self._cc = time.time()
+        from . import capcut_learn
+
+        s = self.state()
+        seen = dict(s.get("capcut", {}))
+        got = capcut_learn.scan(seen)
+        if seen != s.get("capcut", {}) or got:
+            def put(st: dict) -> None:
+                st["capcut"] = seen
+                for proj, t in got:
+                    st["lessons"].append({"when": time.time(), "reel": proj, "text": "You, in CapCut: " + t})
+                st["lessons"] = st["lessons"][-200:]
+
+            self._change(put)
+
     def remove(self, name: str) -> bool:
         p = next((q for q in reels() if q.name == name), None)
         if p is None or self.now.get("reel") == name:
@@ -279,6 +298,7 @@ class Trainer:
                 from . import backups
 
                 backups.daily()
+                self._capcut()
                 p = None if self.busy() else self._next()
                 if p is not None:
                     _awake(True)

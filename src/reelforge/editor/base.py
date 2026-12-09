@@ -261,6 +261,9 @@ def draft(E, work, name, media):
     for k, d, t in caps:
         add(put(work / f"words/w{k:02}.mov", f"{k:02} {clean(d['t'])}.mov"), d["a"], d["b"], f"Captions {t + 1}")
     shutil.copy2(E["song"], media / "song.wav")
+    plan = {k: E[k] for k in ("fps", "w", "h")} | {"shots": [{k: q.get(k) for k in ("src", "t", "end", "card")} for q in E["shots"]],
+                                                   "words": [{"t": q["t"], "behind": bool(q.get("behind"))} for q in E["words"]]}
+    (media / "reelforge_plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")  # to learn from the user's changes
     am = AudioMaterial(str((media / "song.wav").resolve()))
     s.add_segment(AudioSegment(am, Timerange(0, min(us(E["shots"][-1]["end"]), am.duration))), "Song")
     c = json.loads(s.dumps())

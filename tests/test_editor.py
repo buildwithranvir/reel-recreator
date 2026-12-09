@@ -847,3 +847,28 @@ def test_a_better_editor_or_a_long_rest_means_another_pass(home, monkeypatch):
     assert t._next() is None
     monkeypatch.setattr(trainer.time, "time", lambda: 2e10)
     assert t._next() == p
+
+
+def test_it_learns_from_what_you_changed_in_capcut(home, tmp_path):
+    from reelforge.editor import capcut_learn, taste
+
+    media = tmp_path / "capcut_media" / "my-reel-ab12-remake-1"
+    media.mkdir(parents=True)
+    E = {"fps": 30, "w": 1080, "h": 1920, "shots": [{"src": "a.mp4", "t": 1.0, "end": 30}, {"src": "b.mp4", "t": 2.0, "end": 60}, {"src": "c.mp4", "t": 0.0, "end": 90}],
+         "words": [{"t": w, "behind": False} for w in ("one", "two", "three")] + [{"t": "BIG", "behind": True}]}
+    (media / "reelforge_plan.json").write_text(json.dumps(E), encoding="utf-8")
+    vid = lambda i, name: {"id": f"m{i}", "path": str(media / name)}  # noqa: E731
+    seg = lambda i, sec: {"material_id": f"m{i}", "target_timerange": {"start": 0, "duration": int(sec * 1e6)}, "speed": 1.0}  # noqa: E731
+    content = {"materials": {"videos": [vid(1, "shot01.mp4"), vid(3, "shot03.mp4"), vid(4, "00 one.mov"), {"id": "x", "path": "D:/mine.mp4"}], "texts": [{}]},
+               "tracks": [{"type": "video", "segments": [seg(1, 1.0), seg(3, .2), {**seg("x", 1), "material_id": "x"}]}, {"type": "video", "segments": [seg(4, 1)]}]}
+    proj = tmp_path / "drafts" / "My Reel"
+    proj.mkdir(parents=True)
+    (proj / "draft_content.json").write_text(json.dumps(content), encoding="utf-8")
+    (proj / "reelforge.json").write_text('{"sha256": "as written"}', encoding="utf-8")
+    seen = {}
+    said = [t for _, t in capcut_learn.scan(seen, tmp_path / "drafts")]
+    t = taste._raw()
+    assert t["moments"][taste.key("b.mp4", 2.0)] == -1 and t["moments"][taste.key("c.mp4", 0.0)] == -.5 and t["moments"][taste.key("a.mp4", 1.0)] > 0
+    assert any("took out 1 shot" in s for s in said) and any("2 of 3 captions" in s for s in said) and any("behind you" in s for s in said)
+    assert taste.load()["thin"] == .5 and t["text"]["chrome"] < .7
+    assert capcut_learn.scan(seen, tmp_path / "drafts") == []  # once
