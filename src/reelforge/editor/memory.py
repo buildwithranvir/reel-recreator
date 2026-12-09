@@ -22,6 +22,7 @@ MORE = {"more", "add", "love", "use", "increase", "extra", "want", "need", "love
 WHIPS = ("whipl", "whipr", "whipu", "whipd")
 SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
+    ({"color", "colour", "colors", "colours", "grade", "grading", "colorgrade", "colourgrade"}, ("look", ())),
     ({"sfx", "whoosh", "whooshes", "sound", "sounds", "soundeffect", "soundeffects"}, ("sfx", ())),
     ({"ramp", "ramps", "slowmo", "slowmotion", "speedramp", "speedramps"}, ("ramp", ())),
     ({"beat", "beats", "bounce", "bounces", "pulse", "pulses", "punch", "punches", "punchin", "punchins", "bump", "bumps"}, ("pulse", ())),
@@ -139,6 +140,8 @@ def _one(clause: str, words: list[str]) -> dict | None:
             continue
         if x is None:
             return None
+        if part == "look":
+            return {**out, "effect": {"look": x}, "say": "Your own colours, not the reel's." if x == 0 else "Less of the reel's colours." if x < 1 else "Closer to the reel's colours."}
         if part == "sfx":
             return {**out, "effect": {"sfx": x}, "say": "No sound effects." if x == 0 else "Quieter sound effects." if x < 1 else "Louder sound effects."}
         if part == "ramp":
@@ -194,6 +197,8 @@ def apply(E: dict, wish: dict) -> None:
         if e.get("next") and s.get("options"):
             now = next((k for k, o in enumerate(s["options"]) if o["src"] == s["src"] and o["t"] == s["t"]), 0)
             remake.use(s, (now + 1) % len(s["options"]))
+        if "look" in e and i == ids[0] if ids else False:
+            E["look"] = round(min(1.0, E.get("look", .5) * e["look"]), 3) if e["look"] else 0.0
         if "sfx" in e and i == ids[0] if ids else False:
             E["sfx"] = round(min(1.6, E.get("sfx", .8) * e["sfx"]), 3) if e["sfx"] else 0.0
         if "ramp" in e and not e["ramp"]:
