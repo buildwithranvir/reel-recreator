@@ -374,7 +374,7 @@ def draft_of(root: Path) -> Optional[Path]:
 # ------------------------------------------------------------------ changes made by hand in the app
 
 TRANSITIONS = ("flash", "whipl", "whipr", "whipu", "whipd", "zoomin", "zoomout", "spin", "burn", "blink", "mask")
-EFFECTS = ("pflash", "light")
+EFFECTS = ("pflash", "light", "spot", "depth")
 ZOOMS = {"none": [0.0, 0.0], "in": ("in", .07), "out": ("out", .07)}
 TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow", "f", "native", "steady")
 

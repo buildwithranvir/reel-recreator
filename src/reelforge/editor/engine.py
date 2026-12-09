@@ -261,6 +261,13 @@ def person(kind, g, a, i, n, args, hist):
         k = float(np.exp(-i / 3.0))
         x = g.astype(np.float32) / 255
         return (np.clip(x * (1 - .12 * k * (1 - A)) + (lift(x, 2.2 * k) - x) * A, 0, 1) * 255 + .5).astype(np.uint8)
+    if kind == "spot":  # the room falls back into shadow and softens; the person stays as lit as they were
+        e = smooth(min(1.0, (i + 1) / 4, max(0.0, (n - i) / 5)))
+        x = g.astype(np.float32)
+        bg = cv2.GaussianBlur(x, (0, 0), 1 + 5 * e) * (1 - .5 * e)
+        y = bg.mean(2, keepdims=True)
+        bg = y + (bg - y) * (1 - .25 * e)  # a little less colour behind, never grey
+        return np.clip(x * A + bg * (1 - A), 0, 255).astype(np.uint8)
     if kind == "sticker":  # black and white cut-out, white outline, flat colour behind
         col = np.array((args[0] if args else (.80, .05, .08))[::-1], np.float32) * 255
         y = cv2.cvtColor(g, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -297,7 +304,7 @@ def person(kind, g, a, i, n, args, hist):
                 out = out * (1 - m) + gh * m
         return np.clip(out, 0, 255).astype(np.uint8)
     if kind == "depth":  # the background falls away while the person stays: the "3D" zoom
-        e = 1 - np.exp(-i / 7)
+        e = (1 - np.exp(-i / 7)) * min(1.0, max(0.0, (n - i) / 6))
         s = 1 + (args[0] if args else .16) * e
         h, w = g.shape[:2]
         ys, xs = np.nonzero(a > .5)
@@ -451,7 +458,7 @@ def paint(bg, m, d, f, cv):
 
 # ------------------------------------------------------------------ render
 
-MASKED = {"pflash", "light", "sil", "cutw", "sticker", "neon", "pop", "trail", "depth"}
+MASKED = {"pflash", "light", "spot", "sil", "cutw", "sticker", "neon", "pop", "trail", "depth"}
 
 
 def render(E, work, progress=lambda t: None, quick=False):

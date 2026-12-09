@@ -585,6 +585,8 @@ const TR: Record<string, string> = {
 const FX: Record<string, string> = {
   pflash: "White flash on me",
   light: "Soft light on me",
+  spot: "Spotlight on me",
+  depth: "3D push",
 };
 const ZOOM: [string, string][] = [
   ["reference", "Same as the reel"],

@@ -24,6 +24,8 @@ SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
     ({"ramp", "ramps", "slowmo", "slowmotion", "speedramp", "speedramps"}, ("ramp", ())),
     ({"beat", "beats", "bounce", "bounces", "pulse", "pulses", "punch", "punches", "punchin", "punchins", "bump", "bumps"}, ("pulse", ())),
+    ({"spotlight", "spotlights", "spot"}, ("fx", ("spot",))),
+    ({"depth", "3dzoom", "parallax", "push"}, ("fx", ("depth",))),
     ({"hand", "hands", "handswipe"}, ("tr", ("hand",))),
     ({"whip", "whips", "whipping", "swipe", "swipes", "slide", "slides", "pan"}, ("tr", WHIPS)),
     ({"spin", "spins", "spinning", "rotate", "rotation", "rotating"}, ("tr", ("spin",))),
@@ -44,14 +46,14 @@ TOO = {"dark": "brighter", "darker": "brighter", "bright": "darker", "brighter":
        "small": "bigger", "smaller": "bigger", "tiny": "bigger"}
 SPOT = {"bottom": 1, "lower": 1, "down": 1, "below": 1, "top": 2, "upper": 2, "up": 2, "centre": 0, "center": 0, "middle": 0, "left": 3, "right": 4}
 SPOT_NAMES = ["in the centre", "at the bottom", "at the top", "on the left", "on the right", "bottom left", "bottom right"]
-NAMES = {"whip": "whips", "spin": "spins", "burn": "light burns", "blink": "blinks", "mask": "reveals", "hand": "hand swipes", "flash": "flashes",
+NAMES = {"spot": "spotlights on you", "depth": "3D pushes", "whip": "whips", "spin": "spins", "burn": "light burns", "blink": "blinks", "mask": "reveals", "hand": "hand swipes", "flash": "flashes",
          "chrome": "chrome words", "glass": "see-through words"}
 _VOCAB = sorted({w for ws, _ in SUBJECT for w in ws} | NEVER | LESS | MORE | ME | set(BIG) | set(BRIGHT) | set(SPOT) |
                 {"shot", "clip", "swap", "change", "replace", "another", "different", "only", "this", "reel", "just", "enough", "much", "many"})
 
 
 def _tokens(s: str) -> list[str]:
-    s = s.lower().replace("’", "'").replace("slow motion", "slowmotion").replace("slow-mo", "slowmo").replace("speed ramp", "speedramp").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
+    s = s.lower().replace("’", "'").replace("3d zoom", "3dzoom").replace("slow motion", "slowmotion").replace("slow-mo", "slowmo").replace("speed ramp", "speedramp").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
     s = s.replace("see through", "seethrough").replace("too much", "toomuch").replace("too many", "toomuch").replace("not enough", "notenough")
     out = []
     for w in re.findall(r"[a-z0-9']+", s):
@@ -147,7 +149,7 @@ def _one(clause: str, words: list[str]) -> dict | None:
                 return {**out, "effect": {"captions": False}, "say": "No captions."}
             return {**out, "effect": {"captions": True}, "say": "Captions on."} if x > 1 else None
         if part == "effects":
-            return {**out, "effect": {"fx": {"pflash": x, "light": x}}, "say": f"{_word(x)} effects on you."}
+            return {**out, "effect": {"fx": {"pflash": x, "light": x, "spot": x, "depth": x}}, "say": f"{_word(x)} effects on you."}
         name = "transitions" if len(kinds) > 4 else NAMES["whip" if kinds == WHIPS else kinds[0]]
         return {**out, "effect": {part: {k: x for k in kinds}}, "say": f"{_word(x)} {name}."}
     return None

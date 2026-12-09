@@ -15,7 +15,7 @@ _lock = threading.Lock()
 START = {
     "tr": {"flash": 1.5, "whipl": 1.0, "whipr": 1.0, "whipu": .6, "whipd": .5, "zoomin": .4, "zoomout": .3, "spin": .5, "burn": .4,
            "blink": .3, "mask": .8, "hand": 1.0},
-    "fx": {"pflash": 1.4, "light": 1.0},
+    "fx": {"pflash": 1.4, "light": 1.0, "spot": .9, "depth": .7},
     "text": {"glass": 1.4, "chrome": .7},
     "zoom": 1.0,
     "pulse": 1.0,  # the picture punching in on the beat
@@ -31,7 +31,7 @@ START = {
 }
 NAMES = {"flash": "flashes", "whipl": "whips to the left", "whipr": "whips to the right", "whipu": "whips up", "whipd": "whips down",
          "zoomin": "zoom-throughs", "zoomout": "zoom-backs", "spin": "spins", "burn": "light burns", "blink": "blinks",
-         "mask": "reveals from behind you", "hand": "hand swipes", "pflash": "flashes on you", "light": "light on you", "glass": "see-through words",
+         "mask": "reveals from behind you", "hand": "hand swipes", "pflash": "flashes on you", "light": "light on you", "spot": "spotlights on you", "depth": "3D pushes", "glass": "see-through words",
          "chrome": "chrome words"}
 
 

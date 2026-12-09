@@ -14,7 +14,7 @@ from .base import FONTS
 SANS, KEY, HEAVY = "InterTight-700", "InterTight-800", "Anton-400"
 STOP = set("a an the and or but of to in on at by for is it i i'm i'll i've you your we they he she me my his her its that this "
            "with was are be been do did don't so just if then what when where who how not no oh yeah ain't can't it's being gonna wanna gotta been have has had here there they're from into about like them their could would".split())
-FX_FRAMES = {"pflash": 8, "light": 14}
+FX_FRAMES = {"pflash": 8, "light": 14, "spot": 18, "depth": 20}
 GLOW = {"blue": .28, "red": .34}
 
 
@@ -462,7 +462,8 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     pic = [int(p[0] * W) // 2 * 2, int(p[1] * H) // 2 * 2, int(p[2] * W) // 2 * 2, int(p[3] * H) // 2 * 2]
     aspect = pic[2] / pic[3]
     tst = taste.load()
-    stars = star_words(events, st["shots"], fps) if effects else {}
+    big = int(min(3, max(2, st["n"] / fps / 8)))  # words behind you: two, three in a longer reel
+    stars = star_words(events, st["shots"], fps, big) if effects else {}
     picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2)
     seed = int(st["n"]) + len(st["shots"])
     glow = list(GLOW)[seed % len(GLOW)]  # one colour for the whole reel: changing it on every shot looks cheap
@@ -521,7 +522,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         events = [e for e in events if e["t"].lower().strip(".,!?'\"") not in STOP]
     E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"])
     if effects:
-        behind(E["words"], scene, stars)
+        behind(E["words"], scene, stars, big)
     for d in E["words"]:
         d.pop("key", None)
     for f in fixed if tst["captions"] else ():
