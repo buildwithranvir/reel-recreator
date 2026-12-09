@@ -46,6 +46,24 @@ def skin(f: np.ndarray) -> tuple[float, float, float, float]:
     return float(st[k, 4] / (w * h)), float(on.min() / w), float((on.max() + 1) / w), float(c[k][0] / w)
 
 
+def occluder(f: np.ndarray, ref: np.ndarray) -> tuple[float, float, float, float]:
+    """Like skin(), for anything that passes right in front of the lens (a pole, a door, a sleeve): the part of the
+    picture that is suddenly unlike the calm frame before it and has no detail of its own (it is too close to be sharp)."""
+    h, w = f.shape[:2]
+    a, b = (cv2.GaussianBlur(cv2.cvtColor(q, cv2.COLOR_BGR2GRAY), (0, 0), 2).astype(np.float32) for q in (f, ref))
+    flat = cv2.GaussianBlur(np.abs(cv2.Laplacian(a, cv2.CV_32F)), (0, 0), 4) < 2.0
+    m = ((np.abs(a - b) > 28) & flat).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
+    n, lab, st, c = cv2.connectedComponentsWithStats(m)
+    if n < 2:
+        return 0.0, 0.0, 0.0, .5
+    k = 1 + int(np.argmax(st[1:, 4]))
+    on = np.nonzero((lab == k).sum(0) / h > .55)[0]  # it stands from top to bottom, as a wipe does
+    if not len(on):
+        return 0.0, 0.0, 0.0, float(c[k][0] / w)
+    return float(st[k, 4] / (w * h)), float(on.min() / w), float((on.max() + 1) / w), float(c[k][0] / w)
+
+
 def sweeps(sk: np.ndarray) -> list[dict]:
     """Hand sweeps in a row of skin() readings: [{a, b (frames, b not included), dir, edges}]. edges: for each frame, how far
     across (0..1, in the direction of the sweep) the old picture has been wiped away: always a point inside the hand."""
@@ -138,10 +156,15 @@ def find(path: Path, dur: float) -> dict:
         return {"swings": [], "whips": []}
     rate = float(np.median(1 / np.maximum(1e-3, np.diff(t))))
     sw = []
-    for s in sweeps(np.array([skin(f) for f in fr])):
-        face = _face(fr, range(s["a"] - 2, max(0, s["a"] - 14), -1))
-        if face:
-            sw.append({**s, "face": face, "times": [round(float(x), 4) for x in t]})
+    found = sweeps(np.array([skin(f) for f in fr]))
+    # a pole or a door, not a hand. Only in short clips, filmed for it: in a long one, a face coming close looks the same
+    ob = [] if dur > 8 else [s for s in sweeps(np.array([occluder(f, fr[max(0, k - 8)]) for k, f in enumerate(fr)]))
+                             if not any(s["a"] < q["b"] + 4 and q["a"] < s["b"] + 4 for q in found)]
+    for kind, ss in (("hand", found), ("object", ob)):
+        for s in ss:
+            face = _face(fr, range(s["a"] - 2, max(0, s["a"] - 14), -1))
+            if face:
+                sw.append({**s, "kind": kind, "face": face, "times": [round(float(x), 4) for x in t]})
     wh = []
     inside = lambda k: any(s["a"] - 3 <= k <= s["b"] + 1 for s in sw)  # noqa: E731
     for x in whips(np.array([0.0] + [sideways(a, b) for a, b in zip(fr, fr[1:])])):

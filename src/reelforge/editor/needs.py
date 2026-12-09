@@ -71,7 +71,7 @@ def shot_list(shots: list[dict], fps: float, lib: dict[str, dict]) -> list[dict]
         kind = q["how"] if "how" in q else "hand" if str(q.get("tr") or "").startswith("whip") else None
         if kind in moves.CARDS:
             seen.setdefault(kind, k)
-    has = {"hand": "swings", "whip": "whips", "cover": "covers"}
+    has = {"hand": "swings", "whip": "whips", "cover": "covers", "object": "swings"}
     for kind, k in seen.items():  # one card for every filmed transition in the reel
         title, tip = moves.CARDS[kind]
         rows.append(dict(id=len(rows), shots=[], title=title, tip=tip, at=shots[k]["a"] / fps, seconds=5, quick=True, move=True,

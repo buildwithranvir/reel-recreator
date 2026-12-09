@@ -302,7 +302,26 @@ def _groups(ev: list[dict]) -> list[list[dict]]:
     return out
 
 
-def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot: int | None = None) -> list[dict]:
+def accent(events: list[dict]) -> tuple[float, float, float] | None:
+    """The colour the reel sets its captions in, when it is a real colour (not white, grey or black): (r, g, b) 0..1."""
+    import colorsys
+
+    got = []
+    for e in events:
+        c = str(e.get("color") or "")
+        if len(c) == 7 and c.startswith("#"):
+            r, g, b = (int(c[k:k + 2], 16) / 255 for k in (1, 3, 5))
+            h, s, v = colorsys.rgb_to_hsv(r, g, b)
+            if s > .45 and v > .45:
+                got.append((h, s, v))
+    if len(got) < max(2, .25 * len(events)):
+        return None
+    h = float(np.angle(np.mean([np.exp(2j * np.pi * q[0]) for q in got])) / (2 * np.pi)) % 1  # hues go round
+    s, v = float(np.median([q[1] for q in got])), float(np.median([q[2] for q in got]))
+    return tuple(round(x, 3) for x in colorsys.hsv_to_rgb(h, min(.85, s), max(.75, v)))
+
+
+def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot: int | None = None, font: dict | None = None) -> list[dict]:
     """Words for the engine. events: [{t, a, b (frames), x, y, h (0..1 of the picture)}]."""
     E = scene.E
     px, py, pw, ph = E["pic"]
@@ -310,6 +329,8 @@ def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot:
     ev = [dict(e) for e in events if e["b"] - e["a"] >= 2 and e["a"] < end]
     med = float(np.median([e["h"] for e in ev])) if ev else 1.0
     last_key, blocks = -99, []
+    tone = accent(ev)  # the reel's own caption colour, for the words that matter
+    body, key_font = (font["body"], font["key"]) if font and (FONTS / f"{font['body']}.ttf").is_file() and (FONTS / f"{font['key']}.ttf").is_file() else (SANS, KEY)
 
     def weight(e):
         w = e["t"].lower().strip(".,!?\"'")
@@ -328,12 +349,14 @@ def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot:
             else:
                 rows.append([e])
         for e in g:
-            e.update(font=SANS, size=size, tr=-40, style="glass" if liked["glass"] >= .5 else "pro")
+            e.update(font=body, size=size, tr=-40 if body == SANS else 0, style="glass" if liked["glass"] >= .5 else "pro")
             if is_key and e is key:
                 if rng.random() < liked["chrome"] / max(1e-6, liked["chrome"] + liked["glass"]):
                     e.update(font=HEAVY, size=int(size * 1.9), tr=5, style="chrome")
+                elif tone:
+                    e.update(font=key_font, size=int(size * 2.0), tr=-35 if key_font == KEY else 0, style="solid", fill=tone, glow=.3, tint=tone)
                 else:
-                    e.update(font=KEY, size=int(size * 2.0), tr=-35, style="glass")
+                    e.update(font=key_font, size=int(size * 2.0), tr=-35 if key_font == KEY else 0, style="glass")
         parts, y, W = [], 0.0, 0.0
         for r in rows:
             r.sort(key=lambda q: (q["a"], q["x"]))
@@ -359,7 +382,7 @@ def typeset(events: list[dict], scene: Scene, size: int, liked: dict, rng, spot:
             d = dict(t=e["t"], a=int(max(0, e["a"])), b=int(min(end, e["b"])), font=e["font"], size=int(e["size"]),
                      x=round(px + b["cx"] * pw + x, 1), y=round(py + b["cy"] * ph - b["h"] / 2 + y, 1), al="l", tr=e["tr"],
                      style=e["style"])
-            d.update({k: e[k] for k in ("an",) if k in e})
+            d.update({k: e[k] for k in ("an", "fill", "glow", "tint") if k in e})
             if d["b"] - d["a"] >= 2:
                 words.append(d)
                 if e is b["key"] and len(b["parts"]) == 1:
@@ -520,7 +543,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     events = [{**e, "t": swap.get(e["t"].lower().strip(".,!?"), e["t"])} for e in events] if tst["captions"] else []
     if tst.get("thin", 1) < 1:  # fewer captions: only the words that carry the line
         events = [e for e in events if e["t"].lower().strip(".,!?'\"") not in STOP]
-    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"])
+    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"], st.get("font"))
     if effects:
         behind(E["words"], scene, stars, big)
     for d in E["words"]:

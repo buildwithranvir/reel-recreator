@@ -63,7 +63,8 @@ def captions_of(ocr: Optional[OCRResult], pic, n: int, fps: float) -> tuple[list
             if e.end - e.start > .6 * n / fps:
                 fixed.append(dict(t=q, a=a, b=b, x=x, y=yy, h=lh))
             else:
-                events.append(dict(t=q, a=a, b=b, x=(x - pic[0]) / pic[2], y=min(1.0, max(0.0, (yy - pic[1]) / pic[3])), h=lh / pic[3]))
+                events.append(dict(t=q, a=a, b=b, x=(x - pic[0]) / pic[2], y=min(1.0, max(0.0, (yy - pic[1]) / pic[3])), h=lh / pic[3],
+                                   color=e.color))
     return events, fixed
 
 
@@ -182,7 +183,24 @@ def prepare(root: Path, clips: list[str], step, captions: bool = True):
         raise ReelForgeError("None of the clips could be read.", "Try other clips (.mp4 or .mov).")
     ev, fixed = captions_of(mend(oc, tr), sd["pic"], sd["n"], pr.fps)
     sd["beats"], sd["down"] = beats_of(lay)
+    sd["font"] = font_of(lay, pr, oc) if captions else None
     return pr, sd, lib, ev, fixed, lay
+
+
+def font_of(lay: OutputLayout, pr: ProbeResult, oc) -> Optional[dict]:
+    """The kind of letters the reel's captions use, when it is not plain (see fontguess). Found once, then kept."""
+    from . import fontguess
+
+    f = lay.analysis / "font.json"
+    if f.is_file():
+        return json.loads(f.read_text(encoding="utf-8")).get("font")
+    try:
+        got = fontguess.guess(lay.source, pr, oc.events) if oc else None
+    except Exception as exc:  # the house font is a fine answer
+        log.warning("no caption font: %s", exc)
+        got = None
+    f.write_text(json.dumps({"font": got}), encoding="utf-8")
+    return got
 
 
 def beats_of(lay: OutputLayout) -> tuple[list[float], list[float]]:

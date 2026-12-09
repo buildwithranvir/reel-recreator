@@ -19,6 +19,8 @@ CARDS = {  # what to film for each, for the shot list
     "hand": ("Hand swipe", "Stand still 2 seconds, then sweep your hand across the lens, left to right, and swing the phone with it. "
                            "Film a second clip that starts with the phone swinging the same way onto you."),
     "whip": ("Whip", "End one clip by swinging the phone fast to the right. Start the next clip, somewhere else, with the same swing, and stop on you."),
+    "object": ("Wipe past something", "Walk the phone past a pole, a door frame or a friend so it fills the screen for a moment, "
+                                      "then stop on you. Film a second clip, somewhere else, that starts just as the same thing leaves the screen."),
     "cover": ("Cover the lens", "Clip 1: bring your palm to the lens until the picture is black. Clip 2, somewhere else: start with your palm on the lens, then take it away."),
     "match": ("Same spot, new place", "Film yourself in two places with the phone at the same height and distance, so your face is in the same spot both times."),
     "spin": ("Spin", "End one clip by turning the phone like a steering wheel. Start the next clip, somewhere else, with the same turn, and stop upright."),
@@ -43,6 +45,25 @@ def grows_over(before: list[np.ndarray], dark: np.ndarray) -> bool:
         if before[0].std() > 8 and dark.mean() + 6 < f.mean() < .92 * before[0].mean() and np.percentile(r, 85) - np.percentile(r, 15) > .42:
             return True
     return False
+
+
+def is_object(fr: np.ndarray, c: int, a0: int, b1: int) -> bool:
+    """Something with no detail of its own (too close to be sharp) fills the picture from one side right at the cut."""
+    if c - a0 < 10:
+        return False
+    sm = lambda k: cv2.resize(fr[k], (hand.W, hand.H), interpolation=cv2.INTER_AREA)  # noqa: E731
+    ref = sm(c - 9)
+    r = []
+    for k in range(c - 8, c):  # in the old shot: it comes, and the cut hides behind it
+        f = sm(k)
+        if not 25 < f.mean() < 200:  # a flash or black: an effect, not a thing
+            return False
+        r.append(hand.occluder(f, ref))
+    r = np.array(r)
+    # it comes in from a side and covers much, never all, of the picture; it moves across
+    r = r[r[:, 0] > .04]  # from when it shows
+    return bool(len(r) >= 3 and .45 < r[:, 0].max() < .9 and (r[:, 2] - r[:, 1]).max() > .5 and np.ptp(r[:, 3]) > .3
+                and min(r[0, 3], 1 - r[0, 3]) < .3)
 
 
 def is_cover(g: np.ndarray, c: int, a0: int, b1: int) -> bool:
@@ -137,6 +158,8 @@ def how(fr: np.ndarray, g: np.ndarray, c: int, a0: int, b1: int, alike: float) -
         return "spin"
     if is_whip(g, c, a0, b1):  # with a person in front of the camera, their hand brings it on
         return "hand" if any(vision.faces(fr[k]) for k in range(c - 5, max(a0, c - 20), -3)) else "whip"
+    if is_object(fr, c, a0, b1):
+        return "object"
     return "match" if is_match(fr[max(a0, c - 3)], fr[min(b1 - 1, c + 3)], alike) else None
 
 

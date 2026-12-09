@@ -887,3 +887,18 @@ def test_a_speed_ramp_rushes_then_lands_slow_on_the_beat():
     assert n == 1 and shots[0]["ramp"] == 30 and "ramp" not in shots[1]  # not next to a hand swipe
     still = [dict(end=60, src="a.mp4", t=0.0, sp=1.0)]
     assert plan.ramps(still, {"a.mp4": {**base, "move": [1.0] * 25}}, list(range(0, 70, 15)), [0, 30, 60], 30, 1.0) == 0  # nothing moves
+
+
+def test_something_passing_the_lens_is_an_object_wipe(monkeypatch):
+    from reelforge.editor import moves
+
+    monkeypatch.setattr("reelforge.editor.vision.faces", lambda q: [])
+    g = np.concatenate([views(1, 30), views(2, 30)])
+    fr = np.repeat(g[..., None], 3, 3).copy()
+    for k, x in zip(range(23, 30), (.1, .25, .4, .55, .7, .85, 1.0)):  # a dark, soft bar comes in from the left
+        fr[k, :, :int(320 * x)] = 60
+    assert moves.is_object(fr, 30, 0, 60)
+    assert not moves.is_object(np.repeat(g[..., None], 3, 3), 30, 0, 60)
+    white = np.repeat(g[..., None], 3, 3).copy()
+    white[25:30] = 250
+    assert not moves.is_object(white, 30, 0, 60)  # a flash is not a thing
