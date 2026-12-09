@@ -149,6 +149,44 @@ def on_beat(shots: list[dict], beats: list[int], down: list[int], fps: float, am
             s["pulse"] = got
 
 
+def ramps(shots: list[dict], lib: dict, beats: list[int], down: list[int], fps: float, amount: float) -> int:
+    """Speed ramps: a moving shot rushes in and lands in slow motion on a strong beat. Only where the clip moves, has
+    footage enough for the rush, and no filmed transition needs the shot as it is. Returns how many."""
+    from .engine import ramp_speeds
+
+    if amount <= 0 or len(beats) < 4:
+        return 0
+    strong = down if len(down) >= max(2, len(beats) / 6) else beats[::2]
+    cand = []
+    a = 0
+    for i, s in enumerate(shots):
+        a0, b = a, s["end"]
+        a = b
+        nxt = shots[i + 1] if i + 1 < len(shots) else {}
+        c = lib.get(s.get("src"))
+        if c is None or b - a0 < 1.4 * fps or s.get("native") or s.get("chosen") or s.get("tr") == "hand" or nxt.get("tr") == "hand" or s.get("card") is not None:
+            continue
+        hit = next((k - a0 for k in strong if a0 + 10 <= k <= b - 12), None)
+        if hit is None:
+            continue
+        need = float(ramp_speeds(b - a0, hit).sum() + 2) / fps * s.get("sp", 1)
+        if s["t"] + need > c["dur"] - .1:
+            continue
+        near = [k for k, q in enumerate(c["t"]) if s["t"] <= q <= s["t"] + need] or [0]
+        move = float(np.mean([c["move"][k] for k in near]))
+        if move > 8:  # slow motion is only worth it on movement
+            cand.append((move, i, hit))
+    picked: list[int] = []
+    room = (shots[-1]["end"] / fps) / max(.5, 5.5 / min(2.0, amount))  # about one every five and a half seconds
+    for _, i, hit in sorted(cand, reverse=True):
+        if len(picked) < room and all(abs(i - k) > 2 for k in picked):
+            shots[i]["ramp"] = hit
+            shots[i].pop("pulse", None)
+            shots[i]["steady"] = False  # the motion is the point
+            picked.append(i)
+    return len(picked)
+
+
 # ------------------------------------------------------------------ words
 
 def width(t, font, size, tr=0):
@@ -459,6 +497,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     beats = [round(t * fps) for t in st.get("beats", ())]
     down = [round(t * fps) for t in st.get("down", ())]
     on_beat(shots, beats, down, fps, tst["pulse"])
+    ramps(shots, lib, beats, down, fps, tst["ramp"])
     if effects:  # the person lights up as a shot begins
         can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
         want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0

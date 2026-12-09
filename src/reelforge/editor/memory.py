@@ -22,6 +22,7 @@ MORE = {"more", "add", "love", "use", "increase", "extra", "want", "need", "love
 WHIPS = ("whipl", "whipr", "whipu", "whipd")
 SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
+    ({"ramp", "ramps", "slowmo", "slowmotion", "speedramp", "speedramps"}, ("ramp", ())),
     ({"beat", "beats", "bounce", "bounces", "pulse", "pulses", "punch", "punches", "punchin", "punchins", "bump", "bumps"}, ("pulse", ())),
     ({"hand", "hands", "handswipe"}, ("tr", ("hand",))),
     ({"whip", "whips", "whipping", "swipe", "swipes", "slide", "slides", "pan"}, ("tr", WHIPS)),
@@ -50,7 +51,7 @@ _VOCAB = sorted({w for ws, _ in SUBJECT for w in ws} | NEVER | LESS | MORE | ME 
 
 
 def _tokens(s: str) -> list[str]:
-    s = s.lower().replace("’", "'").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
+    s = s.lower().replace("’", "'").replace("slow motion", "slowmotion").replace("slow-mo", "slowmo").replace("speed ramp", "speedramp").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
     s = s.replace("see through", "seethrough").replace("too much", "toomuch").replace("too many", "toomuch").replace("not enough", "notenough")
     out = []
     for w in re.findall(r"[a-z0-9']+", s):
@@ -135,6 +136,8 @@ def _one(clause: str, words: list[str]) -> dict | None:
             continue
         if x is None:
             return None
+        if part == "ramp":
+            return {**out, "effect": {"ramp": x}, "say": "No speed ramps." if x == 0 else "Fewer speed ramps." if x < 1 else "More speed ramps."}
         if part == "pulse":
             return {**out, "effect": {"pulse": x}, "say": "No punches on the beat." if x == 0 else "Softer punches on the beat." if x < 1 else "Stronger punches on the beat."}
         if part == "zoom":
@@ -186,6 +189,8 @@ def apply(E: dict, wish: dict) -> None:
         if e.get("next") and s.get("options"):
             now = next((k for k, o in enumerate(s["options"]) if o["src"] == s["src"] and o["t"] == s["t"]), 0)
             remake.use(s, (now + 1) % len(s["options"]))
+        if "ramp" in e and not e["ramp"]:
+            s.pop("ramp", None)
         if "pulse" in e:
             s["pulse"] = s.get("pulse", []) if e["pulse"] else []
             E["punch"] = round(min(.06, .03 * (e["pulse"] or 1)), 4)

@@ -65,6 +65,46 @@ def camera(u, N, zoom, fps, tin, tout, curve=None):
     return s, x, y, r
 
 
+def ramp_speeds(n, hit):
+    """Speed (source frames per frame) for a shot of n frames that rushes in and lands in slow motion on frame hit, then
+    comes back to normal."""
+    u = np.arange(n, dtype=np.float32)
+    into = np.clip((hit - u) / 8, 0, 1)  # 1 well before the hit, 0 at it
+    out = np.clip((u - hit - 6) / 10, 0, 1)  # back to normal after it
+    slow = .32
+    v = slow + (2.0 - slow) * smooth(into) ** .7
+    return np.where(u > hit, slow + (1 - slow) * smooth(out), v)
+
+
+def retime(raw, speeds):
+    """Frames at the given speeds. Between two filmed frames a new one is made from the motion, so slow motion is smooth."""
+    pos = np.concatenate([[0.0], np.cumsum(speeds[:-1])])
+    pos = np.clip(pos, 0, len(raw) - 1.001)
+    dis = None
+    out = []
+    for x in pos:
+        i, a = int(x), float(x - int(x))
+        if a < .12 or i + 1 >= len(raw):
+            out.append(raw[i])
+            continue
+        if a > .88:
+            out.append(raw[i + 1])
+            continue
+        if dis is None:
+            dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+        A, B = raw[i], raw[i + 1]
+        k = 2 if A.shape[1] > 900 else 1
+        ga, gb = (cv2.cvtColor(cv2.resize(q, (q.shape[1] // k, q.shape[0] // k)), cv2.COLOR_BGR2GRAY) for q in (A, B))
+        f = cv2.resize(dis.calc(ga, gb, None), (A.shape[1], A.shape[0])) * k
+        h, w = A.shape[:2]
+        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+        wa = cv2.remap(A, xx - f[..., 0] * a, yy - f[..., 1] * a, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        fb = cv2.resize(dis.calc(gb, ga, None), (w, h)) * k
+        wb = cv2.remap(B, xx - fb[..., 0] * (1 - a), yy - fb[..., 1] * (1 - a), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        out.append(cv2.addWeighted(wa, 1 - a, wb, a, 0))
+    return np.stack(out)
+
+
 def punch(cam, u, beats, amount, fps):
     """A quick push in on each beat (frames of the shot), easing back out: the cut feels the music."""
     s, x, y, r = cam
@@ -461,7 +501,15 @@ def render(E, work, progress=lambda t: None, quick=False):
         if black is None:
             lead = len(s["hand"]["edges"]) - s["hand"]["post"] if tin == "hand" else 0  # seen behind the hand, before the cut
             tail = nxt["hand"]["post"] if tout == "hand" else 0  # seen in front of it, after the cut
-            raw = get(s, s["t"], lead + N + tail)[lead:]
+            raw = None
+            if s.get("ramp") is not None and not lead and not tail:  # fast, then slow on the beat
+                v = ramp_speeds(N, s["ramp"])
+                try:
+                    raw = retime(get(s, s["t"], int(np.ceil(v.sum())) + 2), v)
+                except RuntimeError:  # another clip was put in, too short for the rush: plain speed then
+                    raw = None
+            if raw is None:
+                raw = get(s, s["t"], lead + N + tail)[lead:]
             if s.get("steady"):
                 raw = steady(raw, fps)
             view = [shoot(raw[i], i, at, pw, ph, ss, cam) for i in range(N)]

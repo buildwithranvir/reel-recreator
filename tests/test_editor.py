@@ -872,3 +872,18 @@ def test_it_learns_from_what_you_changed_in_capcut(home, tmp_path):
     assert any("took out 1 shot" in s for s in said) and any("2 of 3 captions" in s for s in said) and any("behind you" in s for s in said)
     assert taste.load()["thin"] == .5 and t["text"]["chrome"] < .7
     assert capcut_learn.scan(seen, tmp_path / "drafts") == []  # once
+
+
+def test_a_speed_ramp_rushes_then_lands_slow_on_the_beat():
+    v = engine.ramp_speeds(45, 20)
+    assert v[0] > 1.8 and v[20] < .4 and abs(v[-1] - 1) < .05 and len(v) == 45
+    raw = np.stack([np.full((24, 24, 3), i * 4, np.uint8) for i in range(60)])
+    out = engine.retime(raw, v)
+    assert len(out) == 45 and out[0].mean() == 0 and out[-1].mean() > out[20].mean() > out[0].mean()
+    base = dict(dur=10.0, t=[i / 2.5 for i in range(25)], move=[20.0] * 25)
+    shots = [dict(end=e, src="a.mp4", t=0.0, sp=1.0) for e in (60, 120, 125)]
+    shots[2]["tr"] = "hand"
+    n = plan.ramps(shots, {"a.mp4": base}, list(range(0, 130, 15)), [0, 30, 60, 90, 120], 30, 1.0)
+    assert n == 1 and shots[0]["ramp"] == 30 and "ramp" not in shots[1]  # not next to a hand swipe
+    still = [dict(end=60, src="a.mp4", t=0.0, sp=1.0)]
+    assert plan.ramps(still, {"a.mp4": {**base, "move": [1.0] * 25}}, list(range(0, 70, 15)), [0, 30, 60], 30, 1.0) == 0  # nothing moves
