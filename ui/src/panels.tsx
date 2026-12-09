@@ -710,7 +710,7 @@ export function ShotPanel({
         onChange={(v) => onChange({ zoom: v })}
         options={ZOOM}
       />
-      {shot.end - shot.start >= 0.7 && (
+      {shot.end - shot.start >= 0.7 && shot.speed !== "fixed" && (
         <Choice
           label="Speed"
           value={c.speed ?? shot.speed ?? "normal"}
