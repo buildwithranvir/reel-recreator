@@ -534,7 +534,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
             kind = str(rng.choice(kinds, p=wt / wt.sum()))
             go = min((b for b in beats if a + 1 <= b <= a + 9), key=lambda b: abs(b - a - 2), default=a + 2)  # on the beat
             shots[i]["fx"] = [[kind, go, min(go + FX_FRAMES[kind], shots[i]["end"])]]
-    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4),
+    E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4), sfx=round(min(1.6, tst["sfx"]), 3),
              cover=shots[-1]["end"] // 2)
     scene = Scene(E)
     lo, hi = (.048, .064) if aspect > 1.2 else (.075, .105)

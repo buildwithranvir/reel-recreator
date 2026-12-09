@@ -22,6 +22,7 @@ MORE = {"more", "add", "love", "use", "increase", "extra", "want", "need", "love
 WHIPS = ("whipl", "whipr", "whipu", "whipd")
 SUBJECT: list[tuple[set[str], tuple[str, tuple[str, ...]]]] = [
     ({"zoom", "zooms", "zooming", "zoomed"}, ("zoom", ())),
+    ({"sfx", "whoosh", "whooshes", "sound", "sounds", "soundeffect", "soundeffects"}, ("sfx", ())),
     ({"ramp", "ramps", "slowmo", "slowmotion", "speedramp", "speedramps"}, ("ramp", ())),
     ({"beat", "beats", "bounce", "bounces", "pulse", "pulses", "punch", "punches", "punchin", "punchins", "bump", "bumps"}, ("pulse", ())),
     ({"spotlight", "spotlights", "spot"}, ("fx", ("spot",))),
@@ -53,7 +54,7 @@ _VOCAB = sorted({w for ws, _ in SUBJECT for w in ws} | NEVER | LESS | MORE | ME 
 
 
 def _tokens(s: str) -> list[str]:
-    s = s.lower().replace("’", "'").replace("3d zoom", "3dzoom").replace("slow motion", "slowmotion").replace("slow-mo", "slowmo").replace("speed ramp", "speedramp").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
+    s = s.lower().replace("’", "'").replace("3d zoom", "3dzoom").replace("slow motion", "slowmotion").replace("slow-mo", "slowmo").replace("speed ramp", "speedramp").replace("sound effect", "soundeffect").replace("don't", "dont").replace("doesn't", "dont").replace("do not", "dont").replace("see-through", "seethrough")
     s = s.replace("see through", "seethrough").replace("too much", "toomuch").replace("too many", "toomuch").replace("not enough", "notenough")
     out = []
     for w in re.findall(r"[a-z0-9']+", s):
@@ -138,6 +139,8 @@ def _one(clause: str, words: list[str]) -> dict | None:
             continue
         if x is None:
             return None
+        if part == "sfx":
+            return {**out, "effect": {"sfx": x}, "say": "No sound effects." if x == 0 else "Quieter sound effects." if x < 1 else "Louder sound effects."}
         if part == "ramp":
             return {**out, "effect": {"ramp": x}, "say": "No speed ramps." if x == 0 else "Fewer speed ramps." if x < 1 else "More speed ramps."}
         if part == "pulse":
@@ -191,6 +194,8 @@ def apply(E: dict, wish: dict) -> None:
         if e.get("next") and s.get("options"):
             now = next((k for k, o in enumerate(s["options"]) if o["src"] == s["src"] and o["t"] == s["t"]), 0)
             remake.use(s, (now + 1) % len(s["options"]))
+        if "sfx" in e and i == ids[0] if ids else False:
+            E["sfx"] = round(min(1.6, E.get("sfx", .8) * e["sfx"]), 3) if e["sfx"] else 0.0
         if "ramp" in e and not e["ramp"]:
             s.pop("ramp", None)
         if "pulse" in e:

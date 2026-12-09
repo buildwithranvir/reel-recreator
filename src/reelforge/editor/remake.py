@@ -377,7 +377,8 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
         media = reelforge_home() / "capcut_media"  # not in the job's folder: deleting a job must not break a CapCut project
         while (media / f"{rid}-{k}").exists():
             k += 1
-        return engine.draft({**E, "song": Path(E["song"])}, work, name, media / f"{rid}-{k}")
+        mixed = work / "song_sfx.wav"  # the song with its whooshes, as in the video
+        return engine.draft({**E, "song": mixed if mixed.is_file() else Path(E["song"])}, work, name, media / f"{rid}-{k}")
 
     ctx.run("capcut", capcut, summarize=lambda p: (p.name, None))
     stages = [dict(name=k, status=r.status) for k, r in ctx.reports.items()]

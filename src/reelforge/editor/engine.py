@@ -478,7 +478,14 @@ def render(E, work, progress=lambda t: None, quick=False):
     cv, full = Canvas(pw, ph), Canvas(W, H)
     words, shots = E["words"], E["shots"]
     gl = [glyphs(d, W, H) for d in words]
-    final = encoder(work / "final.mp4", W, H, fps, song=E["song"], crf=15)
+    from . import sfx
+
+    try:  # whooshes and hits under the song, where the moves are
+        song = sfx.mix(Path(E["song"]), E, work / "song_sfx.wav", E.get("sfx", .8))
+    except Exception as exc:  # the edit stands without them
+        log.warning("no sound effects: %s", exc)
+        song = E["song"]
+    final = encoder(work / "final.mp4", W, H, fps, song=song, crf=15)
     rw, rh = int(pw * SS) // 2 * 2, int(ph * SS) // 2 * 2
     ss = rw / pw
     enc, start = {}, 0

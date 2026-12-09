@@ -20,6 +20,7 @@ START = {
     "zoom": 1.0,
     "pulse": 1.0,  # the picture punching in on the beat
     "ramp": 1.0,  # speed ramps: fast, then slow motion on the beat
+    "sfx": .8,  # how loud the whooshes and hits are under the song
     "moments": {},  # "clip|half seconds": liked (+) or thrown out (-)
     "used": {},  # "clip|half seconds": how often it has been used
     "weights": {"sim": 1.0, "face": 1.0, "sharp": 1.0, "light": 1.0, "you": 1.0, "again": 1.0, "reuse": 1.0},  # how clips are chosen
@@ -49,7 +50,7 @@ def load() -> dict:
             for k, x in e.get(part, {}).items():
                 if k in t[part]:
                     t[part][k] = round(t[part][k] * x, 3)
-        for k in ("zoom", "size", "gain", "pulse", "ramp"):
+        for k in ("zoom", "size", "gain", "pulse", "ramp", "sfx"):
             if k in e:
                 t[k] = round(min(2.0, t[k] * e[k]), 3)
         if "me" in e:

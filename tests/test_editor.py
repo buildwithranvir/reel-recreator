@@ -914,3 +914,22 @@ def test_a_training_reel_has_a_picture(client, home, tmp_path):
     got = client.get("/api/training/reels/r.mp4/thumb")
     assert got.status_code == 200 and got.content[:2] == b"\xff\xd8"
     assert client.get("/api/training/reels/nope.mp4/thumb").status_code == 404
+
+
+def test_sound_effects_sit_under_the_song_where_the_moves_are(tmp_path):
+    import soundfile as sf
+
+    from reelforge.editor import memory, sfx
+
+    for make in (sfx.whoosh, sfx.hit, sfx.boom):
+        s = make()
+        assert s.dtype == np.float32 and .5 < np.abs(s).max() <= 1 and np.isfinite(s).all()
+    E = {"fps": 30, "shots": [{"end": 30}, {"end": 60, "tr": "whipl"}, {"end": 90, "tr": "flash", "ramp": 10}, {"end": 120}]}
+    assert sfx.events(E) == [(30, "whoosh"), (60, "hit"), (70, "boom")]
+    song = tmp_path / "song.wav"
+    sf.write(str(song), np.zeros((sfx.SR * 4, 2), np.float32), sfx.SR)
+    out = sfx.mix(song, E, tmp_path / "mixed.wav")
+    x, _ = sf.read(str(out))
+    assert np.abs(x[int(.5 * sfx.SR):int(1.05 * sfx.SR)]).max() > .1 and np.abs(x).max() <= .99  # the whoosh leads into the cut
+    assert sfx.mix(song, {"fps": 30, "shots": [{"end": 30}]}, tmp_path / "none.wav") == song
+    assert memory.understand("no sound effects", [])[0][0]["effect"] == {"sfx": 0.0}
