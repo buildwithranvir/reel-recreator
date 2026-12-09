@@ -294,6 +294,15 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
           <WordPanel word={word} change={words[word.i] ?? {}} onChange={(c) => setWords((w) => ({ ...w, [word.i]: { ...w[word.i], ...c, i: word.i } }))} onDone={() => setPicked(null)} />
         ) : (
           <>
+            {plan?.has && plan.has.length > 0 && (
+              <ul className="mb-5 flex flex-wrap gap-1.5" aria-label="What is in this edit" data-testid="has">
+                {plan.has.map((h) => (
+                  <li key={h} className="rounded-full bg-wash px-2.5 py-0.5 text-[14px]">
+                    {h}
+                  </li>
+                ))}
+              </ul>
+            )}
             <Ask job={job} disabled={active || busy || changes > 0} onAgain={() => act(async () => undefined, true)} onError={onError} />
             <section className="mt-7 border-t-2 border-line pt-5">
               <h2 className="title">Happy with it?</h2>
