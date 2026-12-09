@@ -3,6 +3,7 @@ import {
   api,
   netError,
   type ApiErrorBody,
+  type Clip,
   type Rule,
   type Training,
 } from "./api";
@@ -22,6 +23,7 @@ const LINK_STATE: Record<string, string> = {
 };
 import Problem from "./components/Problem";
 import Top from "./components/Top";
+import { Library } from "./panels";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
@@ -35,6 +37,12 @@ export default function Train() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [err, setErr] = useState<ApiErrorBody | null>(null);
   const [pick, setPick] = useState<string | null>(null);
+  const [clips, setClips] = useState<Clip[] | null>(null);
+  const openLibrary = () =>
+    api
+      .clips()
+      .then(setClips)
+      .catch((e) => setErr(netError(e)));
 
   const load = useCallback(
     () =>
@@ -74,6 +82,14 @@ export default function Train() {
     <div className="min-h-full bg-coral">
       <Top tone="light" at="train" />
       <Problem error={err} onClose={() => setErr(null)} />
+      {clips && (
+        <Library
+          clips={clips}
+          onClose={() => (setClips(null), load())}
+          onChanged={() => api.clips().then(setClips)}
+          onError={(e) => setErr(e)}
+        />
+      )}
       <main className="px-5 pb-16 pt-6 lg:px-10">
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
           <h1 className="display huge">Train the model</h1>
@@ -272,6 +288,14 @@ export default function Train() {
                   onFiles={(f) => add(f, "clips")}
                 />
               </div>
+              <button
+                type="button"
+                data-testid="manage-clips"
+                className="link mt-2 text-[15px]"
+                onClick={openLibrary}
+              >
+                Manage my clips: favourites, never use, tags
+              </button>
               <Links t={t} onAdded={load} onError={setErr} />
             </section>
 
