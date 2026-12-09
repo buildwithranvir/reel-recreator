@@ -708,6 +708,15 @@ export function ShotPanel({
         options={ZOOM}
       />
       <Choice
+        label="Speed"
+        value={c.speed ?? shot.speed ?? "normal"}
+        onChange={(v) => onChange({ speed: v })}
+        options={[
+          ["normal", "Normal"],
+          ["ramp", "Speed ramp: fast, then slow motion"],
+        ]}
+      />
+      <Choice
         label="Effect"
         value={(c.fx !== undefined ? c.fx : shot.fx) ?? ""}
         onChange={(v) => onChange({ fx: v || null })}

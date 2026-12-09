@@ -130,6 +130,9 @@ def learn_changes(old: dict, shots: list[dict], words: list[dict]) -> None:
                 if c[name] and c[name] != was and c[name] in t[part]:
                     _move(t, part, c[name], 1.2)
                     _say(t, f"More {NAMES.get(c[name], c[name])}.")
+            if c.get("speed") in ("normal", "ramp") and (c["speed"] == "ramp") != (s.get("ramp") is not None):
+                t["ramp"] = round(min(2.0, max(.2, t["ramp"] * (1.12 if c["speed"] == "ramp" else .85))), 3)
+                _say(t, "More speed ramps." if c["speed"] == "ramp" else "Fewer speed ramps.")
             if c.get("zoom") == "none":
                 t["zoom"] = round(max(.2, t["zoom"] * .93), 3)
                 _say(t, "Less zooming.")

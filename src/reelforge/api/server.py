@@ -601,7 +601,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             now = next((k for k, o in enumerate(s.get("options", [])) if o["src"] == s["src"] and o["t"] == s["t"]), None)
             shots.append({"i": i, "start": E["shots"][i - 1]["end"] / E["fps"] if i else 0, "end": s["end"] / E["fps"], "option": now,
                           "clip": Path(s["src"]).name, "options": [Path(o["src"]).name for o in s.get("options", [])],
-                          "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None})
+                          "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None,
+                          "speed": "ramp" if s.get("ramp") is not None else "normal"})
         return {"marks": E.get("marks"), "shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
                 "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "end": w["b"] / E["fps"], "behind": bool(w.get("behind"))}
                           for k, w in enumerate(E["words"])]}

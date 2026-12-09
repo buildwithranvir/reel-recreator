@@ -421,6 +421,11 @@ def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:
                 s["zoom"] = ZOOMS[c["zoom"]]
             else:
                 s["curve"] = s["ref_curve"] if c["zoom"] == "reference" else ZOOMS["none"]
+        if c.get("speed") in ("normal", "ramp"):
+            a = E["shots"][i - 1]["end"] if i else 0
+            s.pop("ramp", None)
+            if c["speed"] == "ramp" and s["end"] - a >= 20 and not s.get("native"):
+                s["ramp"] = (s["end"] - a) // 2  # the slow part in the middle; it falls back to normal if the clip is too short
         if "fx" in c:
             a = E["shots"][i - 1]["end"] if i else 0
             s["fx"] = [[c["fx"], a, min(a + plan.FX_FRAMES[c["fx"]], s["end"])]] if c["fx"] in EFFECTS else []

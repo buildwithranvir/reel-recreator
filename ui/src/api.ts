@@ -132,7 +132,7 @@ export interface Training {
 
 export interface Plan {
   marks: { score: number; first: number; fixed: number } | null;
-  shots: { i: number; start: number; end: number; option: number | null; options: string[]; tr: string | null; zoom: string; fx: string | null }[];
+  shots: { i: number; start: number; end: number; option: number | null; options: string[]; tr: string | null; zoom: string; fx: string | null; speed?: string }[];
   words: { i: number; t: string; start: number; end: number; behind: boolean }[];
   transitions: string[];
   effects: string[];
@@ -144,6 +144,7 @@ export interface ShotChange {
   tr?: string | null;
   zoom?: string;
   fx?: string | null;
+  speed?: string;
 }
 
 export interface WordChange {
