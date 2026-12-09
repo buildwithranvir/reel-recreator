@@ -121,7 +121,7 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number } | null;
+  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
     verdict: { good: boolean; parts: string[]; when: number } | null }[];
   film: { title: string; tip: string; move: boolean; reels: number }[];
   week: Week;

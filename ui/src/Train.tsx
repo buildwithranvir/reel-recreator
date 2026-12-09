@@ -238,6 +238,11 @@ export default function Train() {
                       )}
                     />
                   </div>
+                  {r.result!.has && r.result!.has.length > 0 && (
+                    <p className="mt-2 text-[14px] text-soft">
+                      {r.result!.has.join(" · ")}
+                    </p>
+                  )}
                   <Judge
                     name={r.name}
                     verdict={r.verdict}

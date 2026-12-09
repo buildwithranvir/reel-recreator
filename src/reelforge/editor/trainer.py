@@ -349,7 +349,7 @@ class Trainer:
                     "-movflags", "+faststart", str(tmp)], what="result")
             tmp.replace(out)
             out.with_suffix(".json").write_text(json.dumps(E, ensure_ascii=False, default=str), encoding="utf-8")
-            return {"score": score, "when": time.time(), "code": CODE}
+            return {"score": score, "when": time.time(), "code": CODE, "has": features(E)}
         except Cancelled:
             raise
         except Exception as exc:  # being watched, or the disk is full: what was learned still counts
@@ -421,6 +421,27 @@ class Trainer:
             s["curve"] = s["curve"][-300:]
 
         self._change(put)
+
+
+def features(E: dict) -> list[str]:
+    """What is in an edit, in a few words: for the results on the Train page."""
+    sh = E["shots"]
+    count = {
+        "hand swipe": sum(s.get("tr") == "hand" for s in sh),
+        "speed ramp": sum(s.get("ramp") is not None for s in sh),
+        "beat punch": sum(len(s.get("pulse") or ()) for s in sh),
+        "flash on you": sum(f[0] == "pflash" for s in sh for f in s.get("fx") or ()),
+        "spotlight": sum(f[0] == "spot" for s in sh for f in s.get("fx") or ()),
+        "3D push": sum(f[0] == "depth" for s in sh for f in s.get("fx") or ()),
+        "word behind you": sum(bool(w.get("behind")) for w in E["words"]),
+    }
+    out = [f"{v} {k}{'es' if v > 1 and k.endswith(('sh', 'ch')) else 's' if v > 1 else ''}" for k, v in count.items() if v]
+    fonts = {w.get("font", "") for w in E["words"] if not w.get("behind")}
+    from .fontguess import REEL_FONTS
+
+    named = {v: k for k, vs in REEL_FONTS.items() for v in vs}
+    serif = next((named.get(f, f.split("-")[0]) for f in fonts if f and not f.startswith(("InterTight", "Anton"))), None)
+    return out + ([f"{serif} captions"] if serif else [])
 
 
 def week(s: dict, now: float | None = None) -> dict:
