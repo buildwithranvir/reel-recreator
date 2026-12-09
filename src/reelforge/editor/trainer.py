@@ -13,6 +13,7 @@ at once when the user edits.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import logging
 import shutil
@@ -47,6 +48,13 @@ def reels() -> list[Path]:
 
 def rid(p: Path) -> str:
     return f"{p.name}|{p.stat().st_size}"
+
+
+def result(p: Path) -> Path:
+    """Its best edit of a reel, to watch."""
+    d = home() / "results"
+    d.mkdir(exist_ok=True)
+    return d / f"{hashlib.sha1(rid(p).encode()).hexdigest()[:14]}.mp4"
 
 
 # ------------------------------------------------------------------ cuts
@@ -163,7 +171,8 @@ class Trainer:
         for p in reels():
             r = s["reels"].get(rid(p), {})
             out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
-                        "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error")})
+                        "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error"),
+                        "result": r["result"] if r.get("result") and result(p).is_file() else None})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
         return {"reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
@@ -176,6 +185,8 @@ class Trainer:
         p = next((q for q in reels() if q.name == name), None)
         if p is None or self.now.get("reel") == name:
             return False
+        result(p).unlink(missing_ok=True)
+        result(p).with_suffix(".json").unlink(missing_ok=True)
         p.unlink()
         return True
 
@@ -192,6 +203,9 @@ class Trainer:
             return min(new, key=lambda q: s["reels"].get(rid(q), {}).get("tries", 0))
         if not fit:
             return None
+        unseen = [p for p, r in fit if "result" not in r]  # practised before its edits were kept
+        if unseen:
+            return unseen[0]
         low = min(r["passes"] for _, r in fit)
         behind = [p for p, r in fit if r["passes"] == low]
         if len(behind) < len(fit):  # a pass is under way
@@ -235,6 +249,33 @@ class Trainer:
                 self.wake.clear()
 
     # ---- one reel
+    def _show(self, p: Path, E: dict, score: float, work: Path, say) -> dict | None:
+        """Keep a video of the edit, unless an earlier one was better: {score, when}."""
+        from . import critic, engine
+
+        out, had = result(p), self.state()["reels"].get(rid(p), {}).get("result")
+        if had and out.is_file() and had["score"] >= score:
+            return had
+        try:
+            S = critic.small(E, 1280)
+            of = len(S["shots"])
+            work.mkdir(parents=True, exist_ok=True)
+            engine.render(S, work, lambda t: say("Making the video to show you", (int(t.split()[1]) - 1) / of), quick=True)
+            from ..ffmpeg import ffmpeg
+
+            tmp = out.with_suffix(".part.mp4")
+            ffmpeg(["-i", str(work / "final.mp4"), "-c", "copy", "-movflags", "+faststart", str(tmp)], what="result")
+            tmp.replace(out)
+            out.with_suffix(".json").write_text(json.dumps(E, ensure_ascii=False, default=str), encoding="utf-8")
+            return {"score": score, "when": time.time()}
+        except Cancelled:
+            raise
+        except Exception as exc:  # being watched, or the disk is full: what was learned still counts
+            log.warning("no video of the edit of %s: %s", p.name, exc)
+            return had if out.is_file() else None
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+
     def _practise(self, p: Path) -> None:
         from . import critic, plan, remake, vision
 
@@ -266,9 +307,11 @@ class Trainer:
         pr, sd, lib, ev, fixed, lay = remake.prepare(rep.out_dir, [], lambda i, n: say("Watching your clips", i / n))
         E = plan.make(sd, lib, ev, fixed, round(pr.fps), (pr.width, pr.height), lay.original_wav, True)
         best, marks, got = critic.improve(E, sd["shots"], rep.out_dir / "practice", ROUNDS, say)
+        show = self._show(p, best, got["scores"][-1], rep.out_dir / "shown", say)
         say("Learning from it", .5)
         said = taste.learn_practice(got["pairs"], got["changes"], best)
         small = critic.small(best)
+        critic.engine.render(small, rep.out_dir / "practice", lambda t: say("Learning from it", .7), quick=True)  # the one that won, not the last one tried
         remember_cuts(rep.reel_id, rep.out_dir / "practice" / "final.mp4", small)
         said += [x for x in [tune_cuts()] if x]
         shutil.rmtree(rep.out_dir / "practice", ignore_errors=True)
@@ -279,7 +322,7 @@ class Trainer:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
             r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
-                     gain=last - (before if before is not None else first), error=None)
+                     gain=last - (before if before is not None else first), error=None, result=show)
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
             s["lessons"] = s["lessons"][-200:]

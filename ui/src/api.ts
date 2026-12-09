@@ -94,7 +94,7 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null }[];
+  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number } | null }[];
   lessons: { when: number; reel: string; text: string }[];
   clips: number;
 }
@@ -196,6 +196,7 @@ export const api = {
   memory: () => rf("/api/memory").then((r) => handle<Rule[]>(r)),
   forget: (id: string) => rf(`/api/memory/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   training: () => rf("/api/training").then((r) => handle<Training>(r)),
+  trainingVideo: (name: string, which: "reel" | "result", v = 0) => u(`/api/training/reels/${encodeURIComponent(name)}/${which}?v=${v}`),
   addTraining: (form: FormData) => rf("/api/training/reels", { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   removeTraining: (name: string) => rf(`/api/training/reels/${encodeURIComponent(name)}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   pauseTraining: (on: boolean) => rf("/api/training/pause", json("POST", { on })).then((r) => handle<Ok>(r)),

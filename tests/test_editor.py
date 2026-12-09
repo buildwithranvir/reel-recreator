@@ -404,7 +404,7 @@ def test_training_order_and_stopping(home):
         (trainer.home() / "reels" / n).write_bytes(n.encode())
     a, b = trainer.reels()
     assert t._next() == a
-    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done")}))  # noqa: E731
+    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done", result=None)}))  # noqa: E731
     done(a, 3)
     assert t._next() == b
     done(b, 3)
@@ -423,6 +423,24 @@ def test_training_api(client, tmp_path):
     assert client.post("/api/training/reels", files={"files": ("x.txt", b"hi")}).status_code == 400
     assert client.post("/api/training/pause", json={"on": True}).json()["ok"]
     assert client.get("/api/training").json()["status"] == "paused"
+
+
+def test_its_edits_can_be_watched(client, home):
+    from reelforge.editor import trainer
+
+    p = trainer.home() / "reels" / "my reel.mp4"
+    p.write_bytes(b"reel")
+    t = trainer.Trainer(lambda: False)
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0)}))
+    assert t._next() == p  # practised before edits were kept: once more
+    t._change(lambda s: s["reels"][trainer.rid(p)].update(result={"score": 80.0, "when": 1}))
+    assert t._next() is None and client.get("/api/training").json()["reels"][0]["result"] is None  # no video there
+    assert client.get("/api/training/reels/my reel.mp4/result").status_code == 404
+    trainer.result(p).write_bytes(b"edit")
+    assert client.get("/api/training").json()["reels"][0]["result"]["score"] == 80
+    assert client.get("/api/training/reels/my reel.mp4/result").content == b"edit" and client.get("/api/training/reels/my reel.mp4/reel").content == b"reel"
+    assert client.get("/api/training/reels/state.json/reel").status_code == 404 and client.get("/api/training/reels/my reel.mp4/x").status_code == 404
+    assert t._show(p, {}, 70.0, home / "w", lambda *a: None) == {"score": 80.0, "when": 1} and trainer.result(p).read_bytes() == b"edit"  # the better one stays
 
 
 def test_an_edit_cut_off_by_a_restart_carries_on(client, tmp_path):
@@ -478,7 +496,7 @@ def test_training_forgives_a_hiccup(home, monkeypatch):
             raise SystemExit
         if p.name == "a.mp4":
             raise RuntimeError("out of memory")
-        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done"))
+        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done", result=None))
 
     monkeypatch.setattr(t, "_practise", practise)
     monkeypatch.setattr(trainer.time, "sleep", lambda s: None)

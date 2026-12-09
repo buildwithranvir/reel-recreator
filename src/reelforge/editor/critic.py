@@ -23,9 +23,9 @@ log = logging.getLogger(__name__)
 SMALL = 640  # longest side of a test render
 
 
-def small(E: dict) -> dict:
-    """The same edit, small enough to render quickly."""
-    k = min(1.0, SMALL / max(E["w"], E["h"]))
+def small(E: dict, size: int | None = None) -> dict:
+    """The same edit, small enough to render quickly. size: its longer side."""
+    k = min(1.0, (size or SMALL) / max(E["w"], E["h"]))
     e2 = lambda v: max(2, int(v * k) // 2 * 2)  # noqa: E731
     S = copy.deepcopy(E)
     S.update(w=e2(E["w"]), h=e2(E["h"]), pic=[e2(v) if v else 0 for v in E["pic"]], clips=Path(E["clips"]))

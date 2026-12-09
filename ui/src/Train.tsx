@@ -32,6 +32,7 @@ export default function Train() {
     }
   }
   const act = (fn: Promise<unknown>) => fn.then(load).catch((e) => setErr(netError(e)));
+  const shown = t?.reels.filter((r) => r.result) ?? [];
   const done = t?.reels.filter((r) => r.best != null) ?? [];
 
   return (
@@ -81,6 +82,28 @@ export default function Train() {
                 <div className="h-full origin-left rounded-full bg-sun transition-transform duration-500" style={{ transform: `scaleX(${Math.max(0.02, t.now.part)})` }} />
               </div>
             )}
+          </section>
+        )}
+
+        {t && t.reels.length > 0 && (
+          <section data-testid="results" className="mt-4 rounded-3xl bg-white p-6">
+            <h2 className="title">What it made</h2>
+            <p className="mt-1 text-soft">Its best edit of each reel with your clips, next to the reel.</p>
+            <ul className="mt-4 grid gap-x-6 gap-y-8 xl:grid-cols-2">
+              {shown.map((r) => (
+                <li key={r.name} data-testid="result">
+                  <h3 className="flex justify-between gap-3 font-semibold">
+                    <span className="truncate">{r.name.replace(/\.[^.]+$/, "")}</span>
+                    <span className="shrink-0 tabular-nums">{Math.round(r.result!.score)} out of 100</span>
+                  </h3>
+                  <div className="mt-2 grid grid-cols-2 gap-3">
+                    <Clip label="The reel" src={api.trainingVideo(r.name, "reel")} />
+                    <Clip label="Its edit" src={api.trainingVideo(r.name, "result", Math.round(r.result!.when))} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {shown.length < t.reels.length && <p className="mt-4 text-soft">{shown.length ? `${t.reels.length - shown.length} more to come. Each appears here when it’s done.` : "The first one appears here when it’s done."}</p>}
           </section>
         )}
 
@@ -151,6 +174,23 @@ export default function Train() {
         </div>
       </main>
     </div>
+  );
+}
+
+function Clip({ label, src }: { label: string; src: string }) {
+  return (
+    <figure className="min-w-0">
+      <video
+        src={`${src}#t=1`}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={label}
+        className="aspect-video w-full rounded-xl bg-ink object-contain"
+        onPlay={(e) => document.querySelectorAll("video").forEach((v) => v !== e.currentTarget && v.pause())}
+      />
+      <figcaption className="mt-1 text-[14px] text-soft">{label}</figcaption>
+    </figure>
   );
 }
 

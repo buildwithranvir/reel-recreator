@@ -502,6 +502,15 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         coach.wake.set()
         return {"added": len(files)}
 
+    @app.get("/api/training/reels/{name}/{which}")
+    def training_video(name: str, which: str) -> FileResponse:
+        """A reel it trains on, or its own edit of it."""
+        p = next((q for q in trainer.reels() if q.name == name), None)
+        f = {"reel": p, "result": trainer.result(p)}.get(which) if p else None
+        if f is None or not f.is_file():
+            raise HTTPException(404, "no such video")
+        return FileResponse(f, media_type="video/mp4")
+
     @app.delete("/api/training/reels/{name}")
     def drop_training(name: str) -> dict[str, bool]:
         if not coach.remove(name):
