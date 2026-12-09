@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -465,6 +466,40 @@ def test_a_thumbs_down_teaches_it_and_it_tries_again(client, home):
     assert client.post("/api/training/reels/nope.mp4/verdict", json={"good": True}).status_code == 404
 
 
+def test_it_says_what_to_film_next(home):
+    from reelforge.editor import trainer
+
+    t = trainer.Trainer(lambda: False)
+    for n, miss in (("a.mp4", ["Night walk", "Hand swipe"]), ("b.mp4", ["Night walk"])):
+        p = trainer.home() / "reels" / n
+        p.write_bytes(n.encode())
+        t._change(lambda s, p=p, miss=miss: s["reels"].update({trainer.rid(p): dict(passes=1, missing=[{"title": m, "tip": "x", "move": m == "Hand swipe"} for m in miss])}))
+    assert [(f["title"], f["reels"]) for f in t.public()["film"]] == [("Night walk", 2), ("Hand swipe", 1)]
+
+
+def test_favourite_and_never_clips(client, home):
+    from reelforge.editor import library
+
+    p = library.home() / "a.mp4"
+    p.write_bytes(b"x" * 100)
+    cid = library.clip_id(p)
+    got = client.post(f"/api/clips/{cid}/prefs", json={"fav": True, "tags": ["Gym ", "gym", "night", ""]}).json()
+    assert got == {"fav": True, "never": False, "tags": ["gym", "night"]}
+    assert client.get("/api/clips").json()[0]["tags"] == ["gym", "night"]
+    assert client.post(f"/api/clips/{cid}/prefs", json={"never": True}).json()["fav"] is False  # never wins
+    assert client.post("/api/clips/nope/prefs", json={"fav": True}).status_code == 404
+
+
+def test_the_week_in_numbers():
+    from reelforge.editor import trainer
+
+    s = {"curve": [dict(when=100, reel="a", start=70, end=74, avg=74), dict(when=9e5, reel="a", start=75, end=77, avg=76),
+                   dict(when=9.5e5, reel="b", start=80, end=81, avg=78)], "lessons": [dict(when=9e5, text="x")],
+         "reels": {"a": {"verdict": {"good": True, "when": 9e5}}}}
+    w = trainer.week(s, 1e6)
+    assert w == {"rounds": 2, "reels": 2, "gain": 1.5, "avg": 78, "was": 76, "lessons": 1, "liked": 1, "disliked": 0}
+
+
 def test_a_daily_copy_and_the_way_back(client, home):
     from reelforge.editor import backups
 
@@ -776,3 +811,24 @@ def test_the_picture_punches_on_strong_beats_only_where_it_fits():
 
     w, _ = memory.understand("no beat punches", [])
     assert w and w[0]["effect"] == {"pulse": 0.0}
+
+
+def test_links_are_checked_and_queued(client, monkeypatch):
+    from reelforge import fetch
+    from reelforge.errors import ReelForgeError
+
+    assert fetch.links_in("look https://www.instagram.com/reel/abc/?x=1, and https://vm.tiktok.com/zz) twice https://www.instagram.com/reel/abc/?x=1") == \
+        ["https://www.instagram.com/reel/abc/?x=1", "https://vm.tiktok.com/zz"]
+    for bad in ("file:///c:/x.mp4", "http://127.0.0.1:8765/api", "http://localhost/x", "not a link"):
+        with pytest.raises(ReelForgeError):
+            fetch.check_link(bad)
+    got = []
+    monkeypatch.setattr(fetch, "download", lambda url, folder, b=None: got.append((url, b)) or (_ for _ in ()).throw(ReelForgeError("The site would not give this reel without a login.")))
+    with pytest.raises(ReelForgeError):
+        fetch.get("https://www.instagram.com/reel/abc/", Path("."))
+    assert got == [("https://www.instagram.com/reel/abc/", None)]  # no browser login unless the user allowed it
+    assert client.post("/api/settings", json={"browser_login": True}).json()["browser_login"]
+    with pytest.raises(ReelForgeError):
+        fetch.get("https://www.instagram.com/reel/abc/", Path("."))
+    assert [b for _, b in got[1:]] == [None, *fetch.BROWSERS]
+    assert client.post("/api/training/links", json={"text": "nothing here"}).status_code == 400

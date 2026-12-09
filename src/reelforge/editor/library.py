@@ -50,6 +50,37 @@ def clips() -> dict[str, Path]:
     return out
 
 
+def _prefs_file() -> Path:
+    return reelforge_home() / "clip_prefs.json"
+
+
+def prefs() -> dict[str, dict]:
+    """{clip path: {fav, never, tags}}: what the user said about their clips. By path, so a clip keeps it when it is edited."""
+    try:
+        return json.loads(_prefs_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def pref_of(p: Path) -> dict:
+    return {"fav": False, "never": False, "tags": [], **prefs().get(str(p.resolve()), {})}
+
+
+def set_pref(p: Path, **kw) -> dict:
+    allp = prefs()
+    now = pref_of(p)
+    if "tags" in kw:
+        kw["tags"] = sorted({str(t).strip().lower()[:24] for t in kw["tags"] if str(t).strip()})[:12]
+    now.update({k: v for k, v in kw.items() if k in ("fav", "never", "tags")})
+    if now["never"]:
+        now["fav"] = False
+    allp[str(p.resolve())] = now
+    tmp = _prefs_file().with_suffix(".tmp")
+    tmp.write_text(json.dumps(allp, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_prefs_file())
+    return now
+
+
 def _head(p: Path) -> str:
     """The first and last part of a file: enough to tell copies."""
     with p.open("rb") as f:

@@ -22,7 +22,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .. import __version__
+from .. import __version__, fetch
 from ..corrections import Corrections
 from ..device import detect_device
 from ..errors import ReelForgeError
@@ -291,8 +291,16 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     @app.get("/api/clips")
     def list_clips() -> list[dict[str, Any]]:
-        return [{"id": k, "name": p.name, "mb": round(p.stat().st_size / 1e6, 1), "removable": library.home() in p.parents}
+        return [{"id": k, "name": p.name, "mb": round(p.stat().st_size / 1e6, 1), "removable": library.home() in p.parents, **library.pref_of(p)}
                 for k, p in library.clips().items()]
+
+    @app.post("/api/clips/{cid}/prefs")
+    async def clip_prefs(cid: str, request: Request) -> dict[str, Any]:
+        b = await request.json()
+        kw = {k: bool(b[k]) for k in ("fav", "never") if k in b}
+        if isinstance(b.get("tags"), list):
+            kw["tags"] = b["tags"]
+        return library.set_pref(clip_or_404(cid), **kw)
 
     @app.post("/api/clips")
     async def add_clips(files: list[UploadFile] = File(...)) -> dict[str, Any]:
@@ -328,9 +336,12 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         return FileResponse(library.thumb(cid, clip_or_404(cid)))
 
     @app.post("/api/remake")
-    async def make_remake(path: str = Form(""), name: str = Form(""), file: Optional[UploadFile] = File(None)) -> dict:
-        """Take a reel apart. Editing it is a second step (/edit)."""
+    async def make_remake(path: str = Form(""), name: str = Form(""), url: str = Form(""), file: Optional[UploadFile] = File(None)) -> dict:
+        """Take a reel apart. Editing it is a second step (/edit). url: a link to the reel instead of the file."""
         source = path.strip().strip('"')
+        if url.strip():
+            up = reelforge_home() / "uploads" / uuid.uuid4().hex[:8]
+            source = str(await asyncio.to_thread(fetch.get, url, up))
         if file is not None and file.filename:
             up = reelforge_home() / "uploads" / uuid.uuid4().hex[:8]
             up.mkdir(parents=True, exist_ok=True)
@@ -485,7 +496,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     # ---- train the model
     @app.get("/api/training")
     def get_training() -> dict[str, Any]:
-        return {**coach.public(), "clips": len(library.clips())}
+        return {**coach.public(), "clips": len(library.clips()), "links": links.public()}
 
     @app.post("/api/training/reels")
     async def add_training(files: list[UploadFile] = File(...)) -> dict[str, int]:
@@ -525,6 +536,31 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         if not coach.remove(name):
             raise ReelForgeError("It is practising on this reel right now.", "Pause training first.")
         return {"ok": True}
+
+    def arrived(p: Path) -> None:  # a reel from a link: checked, then given to training
+        try:
+            check_video_file(p)
+        except ReelForgeError:
+            p.unlink(missing_ok=True)
+            raise
+        dst = trainer.home() / "reels" / p.name
+        p.replace(dst)
+        coach.wake.set()
+
+    links = fetch.Queue(trainer.home() / "incoming", arrived)
+
+    @app.post("/api/training/links")
+    async def add_links(request: Request) -> dict[str, int]:
+        return {"added": links.add(str((await request.json()).get("text") or "")[:20000])}
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        return fetch.settings()
+
+    @app.post("/api/settings")
+    async def set_settings(request: Request) -> dict[str, Any]:
+        b = await request.json()
+        return fetch.save_settings(**{k: bool(v) for k, v in b.items()})
 
     @app.get("/api/backups")
     def get_backups() -> dict[str, Any]:

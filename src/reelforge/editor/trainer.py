@@ -182,7 +182,12 @@ class Trainer:
                         "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict")})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
-        return {"reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
+        film: dict[str, dict] = {}
+        for p in reels():  # what to film next: the shots the most reels have no clip for
+            for m in s["reels"].get(rid(p), {}).get("missing") or ():
+                f = film.setdefault(m["title"], {**m, "reels": 0})
+                f["reels"] += 1
+        return {"week": week(s), "film": sorted(film.values(), key=lambda f: -f["reels"])[:8], "reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
 
     def pause(self, on: bool) -> None:
         self._change(lambda s: s.update(paused=on))
@@ -350,6 +355,10 @@ class Trainer:
         say("Choosing clips")
         pr, sd, lib, ev, fixed, lay = remake.prepare(rep.out_dir, [], lambda i, n: say("Watching your clips", i / n))
         E = plan.make(sd, lib, ev, fixed, round(pr.fps), (pr.width, pr.height), lay.original_wav, True)
+        from . import needs
+
+        missing = [{"title": r["title"], "tip": r["tip"], "move": bool(r.get("move"))}
+                   for r in needs.shot_list(sd["shots"], pr.fps, lib) if r["clip"] is None and (not r["quick"] or r.get("move"))]
         best, marks, got = critic.improve(E, sd["shots"], rep.out_dir / "practice", ROUNDS, say)
         show = self._show(p, best, got["scores"][-1], rep.out_dir / "shown", say)
         say("Learning from it", .5)
@@ -366,7 +375,7 @@ class Trainer:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
             r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
-                     gain=last - (before if before is not None else first), error=None, result=show, redo=False)
+                     gain=last - (before if before is not None else first), error=None, result=show, redo=False, missing=missing)
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
             s["lessons"] = s["lessons"][-200:]
@@ -375,6 +384,17 @@ class Trainer:
             s["curve"] = s["curve"][-300:]
 
         self._change(put)
+
+
+def week(s: dict, now: float | None = None) -> dict:
+    """The last seven days in numbers: practice rounds, reels, how much better its edits got, and what it learned."""
+    now = now or time.time()
+    c = [q for q in s.get("curve", ()) if q["when"] > now - 7 * 86400]
+    les = [q for q in s.get("lessons", ()) if q["when"] > now - 7 * 86400]
+    votes = [r["verdict"] for r in s.get("reels", {}).values() if r.get("verdict") and r["verdict"]["when"] > now - 7 * 86400]
+    return {"rounds": len(c), "reels": len({q["reel"] for q in c}), "gain": round(float(np.mean([q["end"] - q["start"] for q in c])), 1) if c else 0.0,
+            "avg": c[-1]["avg"] if c else None, "was": c[0]["avg"] if c else None, "lessons": len(les),
+            "liked": sum(v["good"] for v in votes), "disliked": sum(not v["good"] for v in votes)}
 
 
 def _awake(on: bool) -> None:

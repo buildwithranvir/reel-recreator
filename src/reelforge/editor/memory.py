@@ -124,6 +124,10 @@ def _one(clause: str, words: list[str]) -> dict | None:
     x = _times(tok)
     if tok & {"flash", "flashes", "flashing"} and tok & ME or tok & {"silhouette", "masking"}:
         return None if x is None else {**out, "effect": {"fx": {"pflash": x, "light": x}}, "say": f"{_word(x)} flashes on you."}
+    if about_text and x is not None and 0 < x < 1 and not tok & {"chrome", "glass", "translucent", "transparent", "seethrough", "metal", "shiny"}:
+        return {**out, "effect": {"thin": .5}, "say": "Fewer captions: only the words that matter."}
+    if tok & {"me", "myself"} and x is not None and not about_text and not tok & {"flash", "flashes", "effect", "effects", "light"}             and not any(ws & tok for ws, _ in SUBJECT):
+        return {**out, "effect": {"me": x or .3}, "say": "More shots of you." if x > 1 else "Fewer shots of you."}
     if tok & {"face", "faces", "close", "closeup"} and "zoom" not in tok and x is not None and not about_text:
         return {**out, "effect": {"face": 0 if x < 1 else 1}, "say": "Fewer close-ups of your face." if x < 1 else "More of your face."}
     for ws, (part, kinds) in SUBJECT:
@@ -208,6 +212,10 @@ def apply(E: dict, wish: dict) -> None:
         more = [k for k, x in e.get("fx", {}).items() if x > 1]
         if more and not s.get("fx") and s["end"] - a0(i) >= 10 and (i % 2 or n is not None):
             s["fx"] = [["pflash", a0(i) + 2, min(a0(i) + 2 + plan.FX_FRAMES["pflash"], s["end"])]]
+        if e.get("me", 1) > 1 and s.get("options") and not s.get("chosen") and s.get("f", {}).get("you", 0) >= 0:
+            k = next((k for k, o in enumerate(s["options"]) if o.get("f", {}).get("you", 0) < 0), None)  # an option with you in it
+            if k is not None:
+                remake.use(s, k)
         if e.get("face") == 0 and s.get("options"):
             s["crop"] = list(s["crop"])
     if not ids and n is not None:
@@ -218,7 +226,7 @@ def apply(E: dict, wish: dict) -> None:
             keep.append(d)
             continue
         t = d["t"].lower().strip(".,!?")
-        if e.get("captions") is False or e.get("drop") == t:
+        if e.get("captions") is False or e.get("drop") == t or e.get("thin", 1) < 1 and t in plan.STOP and not d.get("behind"):
             continue
         if t in e.get("swap", {}):
             d["t"] = e["swap"][t]

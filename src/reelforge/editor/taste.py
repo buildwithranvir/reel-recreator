@@ -41,7 +41,7 @@ def _path() -> Path:
 def load() -> dict:
     """What to plan with: everything learned, then the user's own rules, which always win."""
     t = _raw()
-    t.update(gain=1.0, spot=None, captions=True, swap={}, face=1)
+    t.update(gain=1.0, spot=None, captions=True, swap={}, face=1, thin=1.0)
     for r in t["rules"]:
         e = r["effect"]
         for part in ("tr", "fx", "text"):
@@ -51,7 +51,9 @@ def load() -> dict:
         for k in ("zoom", "size", "gain", "pulse"):
             if k in e:
                 t[k] = round(min(2.0, t[k] * e[k]), 3)
-        for k in ("spot", "captions", "face"):
+        if "me" in e:
+            t["weights"]["you"] = round(min(3.0, max(.3, t["weights"]["you"] * e["me"])), 3)
+        for k in ("spot", "captions", "face", "thin"):
             if k in e:
                 t[k] = e[k]
         t["swap"].update(e.get("swap", {}))

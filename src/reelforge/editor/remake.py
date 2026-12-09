@@ -167,7 +167,7 @@ def prepare(root: Path, clips: list[str], step, captions: bool = True):
     if pr is None:
         raise ReelForgeError("This reel has not been taken apart yet.", "Drop it in again.")
     tr, oc = (_load(lay, "transcript", TranscriptResult), _load(lay, "ocr", OCRResult)) if captions else (None, None)
-    want = {k: v for k, v in library.clips().items() if not clips or k in clips}
+    want = {k: v for k, v in library.clips().items() if k in clips or not clips and not library.pref_of(v)["never"]}
     if not want:
         raise ReelForgeError("There are no clips to edit with.", "Add some of your own videos first.")
     lib = {}
@@ -175,6 +175,7 @@ def prepare(root: Path, clips: list[str], step, captions: bool = True):
         step(i, len(want))
         try:
             lib[str(p)] = library.look(cid, p)
+            lib[str(p)]["fav"] = library.pref_of(p)["fav"]
         except Exception as exc:  # one broken clip must not stop the edit
             log.warning("%s could not be read: %s", p.name, exc)
     if not lib:

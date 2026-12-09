@@ -70,7 +70,7 @@ def choose(shots, lib: dict, fps: float, tst: dict, assign: dict[int, list[str]]
                 cost += min(.3, .06 * tst["used"].get(mk, 0))
                 if si in stars:
                     cost -= 2.2 * (face is not None and .16 < face[3] < .45 and .33 < face[0] < .67)
-                cost -= 3.0 * (path in assign.get(si, ()))
+                cost -= 3.0 * (path in assign.get(si, ())) + .6 * bool(c.get("fav"))  # one the user loves
                 around = range(max(0, j[0] - 1), min(len(c["t"]), j[-1] + 2))  # and just outside it
                 q = min(c["good"][k] for k in around)
                 cost += 16.0 * max(0.0, .01 - q) + 3.0 * (q < -.045)  # the floor, a blur, the wrong way up
@@ -478,6 +478,8 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     ref = float(np.median([e["h"] for e in events])) * pic[3] * 1.05 if events else 0
     swap = tst["swap"]
     events = [{**e, "t": swap.get(e["t"].lower().strip(".,!?"), e["t"])} for e in events] if tst["captions"] else []
+    if tst.get("thin", 1) < 1:  # fewer captions: only the words that carry the line
+        events = [e for e in events if e["t"].lower().strip(".,!?'\"") not in STOP]
     E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"])
     if effects:
         behind(E["words"], scene, stars)
