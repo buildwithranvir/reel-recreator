@@ -214,8 +214,9 @@ def _fix(E: dict, rep: dict, tried: dict, ref: list[dict]) -> tuple[list[tuple[i
 
 
 def improve(E: dict, ref: list[dict], work: Path, rounds: int = 4, note: Callable[[str, float], None] = lambda t, f: None,
-            goal: float = 96.0) -> tuple[dict, dict, dict]:
-    """(better edit, its review, {scores, learned pairs, changes}). Stops at the goal, or when two rounds bring nothing."""
+            goal: float = 96.0, reel: Path | None = None, judged: int = 2) -> tuple[dict, dict, dict]:
+    """(better edit, its review, {scores, learned pairs, changes, judge}). Stops at the goal, or when two rounds bring nothing.
+    reel: the reel's folder: then the Judge puts the edit next to the reel, and its fixes get up to `judged` more rounds."""
     work.mkdir(parents=True, exist_ok=True)
 
     def test(X, r):
@@ -260,4 +261,39 @@ def improve(E: dict, ref: list[dict], work: Path, rounds: int = 4, note: Callabl
         stall = stall + 1 if scores[-1] - scores[-2] < .25 else 0
         if stall >= 2:
             break
-    return best, rep, dict(scores=scores, pairs=pairs, changes=changes)
+    report = None
+    if reel is not None:
+        best, rep, report = _judged(best, rep, ref, work, reel, judged, note, changes)
+    return best, rep, dict(scores=scores, pairs=pairs, changes=changes, judge=report)
+
+
+def _judged(best: dict, rep: dict, ref: list[dict], work: Path, reel: Path, rounds: int, note, changes: list) -> tuple[dict, dict, dict | None]:
+    """The Judge's rounds: the edit next to the reel, every difference fixed that can be, kept when the two come closer."""
+    from ..judge import fix, run
+
+    def look(X, r):
+        S = small(X, 960)  # captions must be big enough to measure
+        engine.render(S, work, lambda t: note(f"Next to the reel, round {r}: {t}", 0.0), quick=True)
+        note(f"Next to the reel, round {r}: comparing", 1.0)
+        return run.judge(reel, X, work / "final.mp4"), review(S, work / "final.mp4", ref)
+
+    try:
+        J, rv = look(best, 1)
+    except Exception as exc:  # the edit stands without the Judge
+        log.warning("the Judge could not look: %s", exc)
+        return best, rep, None
+    for r in range(2, rounds + 2):
+        new = copy.deepcopy(best)
+        done = fix.apply_all(new, J["findings"])
+        if not done:
+            break
+        try:
+            J2, rv2 = look(new, r)
+        except Exception as exc:
+            log.warning("the Judge could not look: %s", exc)
+            break
+        if J2["match"] <= J["match"] + .3:
+            break
+        changes.append({"judge": sorted({f["kind"] for f in done}), "match": [J["match"], J2["match"]]})
+        best, J, rv = new, J2, rv2
+    return best, rv, J

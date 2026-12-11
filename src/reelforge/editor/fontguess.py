@@ -40,6 +40,29 @@ def _allowed():
     return idx, np.array([f.family.lower() in fams for f in idx.faces])
 
 
+def kinds_of(cov: np.ndarray) -> tuple[dict[str, float], str | None]:
+    """How much a line of letters (coverage cropped to its ink) looks like each kind (sans, serif, script, tall), 0..1, and the
+    reel font it is most like. ({}, None) when it cannot tell."""
+    from .. import fontnet
+
+    try:
+        idx, allowed = _allowed()
+    except Exception:
+        return {}, None
+    if cov.size == 0 or cov.shape[0] < 8 or not allowed.any():
+        return {}, None
+    got = fontnet.propose(cov, k=int(allowed.sum()), allowed=allowed)
+    tot = sum(p for p, _ in got) or 1.0
+    kinds: dict[str, float] = {}
+    best = None
+    for p, i in got[:5]:
+        fam = next((k for k in REEL_FONTS if k.lower() == idx.faces[i].family.lower()), None)
+        if fam:
+            best = best or fam
+            kinds[KIND.get(fam, "sans")] = kinds.get(KIND.get(fam, "sans"), 0.0) + p / tot
+    return kinds, best
+
+
 def guess(video: Path, probe, events) -> dict | None:
     """{family, key, body, sure} for the reel's captions, or None when it cannot tell. events: OCR TextEvents."""
     from .. import fontnet

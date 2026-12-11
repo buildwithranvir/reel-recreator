@@ -192,7 +192,8 @@ class Trainer:
             r = s["reels"].get(rid(p), {})
             out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
                         "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error"),
-                        "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict")})
+                        "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict"),
+                        "judge": r.get("judge")})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
         film: dict[str, dict] = {}
@@ -396,10 +397,13 @@ class Trainer:
 
         missing = [{"title": r["title"], "tip": r["tip"], "move": bool(r.get("move"))}
                    for r in needs.shot_list(sd["shots"], pr.fps, lib) if r["clip"] is None and (not r["quick"] or r.get("move"))]
-        best, marks, got = critic.improve(E, sd["shots"], rep.out_dir / "practice", ROUNDS, say)
+        best, marks, got = critic.improve(E, sd["shots"], rep.out_dir / "practice", ROUNDS, say, reel=rep.out_dir)
         show = self._show(p, best, got["scores"][-1], rep.out_dir / "shown", say)
         say("Learning from it", .5)
         said = taste.learn_practice(got["pairs"], got["changes"], best)
+        if got.get("judge"):
+            said += taste.learn_judge(got["judge"])
+            result(p).with_suffix(".judge.json").write_text(json.dumps(got["judge"], ensure_ascii=False, default=str), encoding="utf-8")
         small = critic.small(best)
         critic.engine.render(small, rep.out_dir / "practice", lambda t: say("Learning from it", .7), quick=True)  # the one that won, not the last one tried
         remember_cuts(rep.reel_id, rep.out_dir / "practice" / "final.mp4", small)
@@ -412,7 +416,8 @@ class Trainer:
             r = s["reels"].setdefault(key, {})
             before = r.get("best")
             r.update(state="done", tries=0, first=r.get("first", first), best=max(last, before or 0), passes=r.get("passes", 0) + 1, parts=marks["parts"],
-                     gain=last - (before if before is not None else first), error=None, result=show, redo=False, missing=missing, code=CODE)
+                     gain=last - (before if before is not None else first), error=None, result=show, redo=False, missing=missing, code=CODE,
+                     judge={"match": got["judge"]["match"], "scores": got["judge"]["scores"]} if got.get("judge") else r.get("judge"))
             for t in said:
                 s["lessons"].append({"when": time.time(), "reel": p.stem, "text": t})
             s["lessons"] = s["lessons"][-200:]

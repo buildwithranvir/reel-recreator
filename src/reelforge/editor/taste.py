@@ -7,6 +7,8 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
+
 from ..paths import reelforge_home
 
 _lock = threading.Lock()
@@ -214,6 +216,37 @@ def add_note(text: str, reel: str) -> None:
 
 
 # ------------------------------------------------------------------ what practice teaches (editor/trainer.py)
+
+def learn_judge(report: dict) -> list[str]:
+    """What keeps coming back when the Judge puts an edit next to its reel becomes the way captions start out: bigger or
+    smaller, solid or see-through. Returns what was learned, in words."""
+    said = []
+    f = report.get("findings", [])
+    sizes = [x["fix"]["factor"] for x in f if x["kind"] == "line.size" and x.get("fix")]
+    solid = sum(1 for x in f if x["kind"] == "line.alpha" and (x.get("fix") or {}).get("value", 0) >= 1)
+    clear = sum(1 for x in f if x["kind"] == "line.alpha" and (x.get("fix") or {}).get("value", 1) < 1)
+    with _lock:
+        t = _raw()
+        if len(sizes) >= 3:
+            k = float(np.median(sizes))
+            if k > 1.3 and t["size"] < 1.6:
+                t["size"] = round(min(1.6, t["size"] * 1.05), 3)
+                said.append("Next to the reels, captions were too small. They start a little bigger now.")
+            elif k < .77 and t["size"] > .7:
+                t["size"] = round(max(.7, t["size"] * .95), 3)
+                said.append("Next to the reels, captions were too big. They start a little smaller now.")
+        if solid >= 3 and solid > 2 * clear and t["text"]["glass"] > .4:
+            t["text"]["glass"] = round(max(.4, t["text"]["glass"] * .92), 3)
+            said.append("The reels set captions solid. Fewer see-through ones.")
+        elif clear >= 3 and clear > 2 * solid and t["text"]["glass"] < 2.5:
+            t["text"]["glass"] = round(min(2.5, t["text"]["glass"] * 1.08), 3)
+            said.append("The reels set captions see-through. More of them.")
+        if said:
+            _save(t)
+    if report.get("match") is not None:
+        said.append(f"Next to the reel: {report['match']:.0f}% alike.")
+    return said
+
 
 def learn_practice(pairs: list, changes: list[dict], E: dict) -> list[str]:
     """pairs: [(what the better pick was like, what the worse one was like)]. Returns what was learned, in words."""

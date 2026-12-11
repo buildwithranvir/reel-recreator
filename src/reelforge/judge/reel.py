@@ -51,5 +51,5 @@ def read(root: Path) -> dict:
     if bf.is_file():
         b = json.loads(bf.read_text(encoding="utf-8"))
         beats = [round(t * fps) for t in b.get("beats", [])]
-    return {"fps": fps, "n": st["n"], "pic": st["pic"], "cuts": [q["a"] for q in st["shots"][1:]], "shots": shots, "words": words,
+    return {"fps": fps, "n": st["n"], "pic": st["pic"], "ph": st["pic"][3] * pr.height, "cuts": [q["a"] for q in st["shots"][1:]], "shots": shots, "words": words,
             "beats": beats}

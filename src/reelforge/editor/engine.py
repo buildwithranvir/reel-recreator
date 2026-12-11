@@ -446,7 +446,30 @@ def paint(bg, m, d, f, cv):
     glow = cv2.GaussianBlur(mm, (0, 0), max(3, s * .15)) * d.get("glow", .22) * (1 - bright[..., 0])
     gc = np.array((d.get("fill") if st == "solid" else d.get("tint", (1, 1, 1)))[::-1] if st != "pro" else (1, 1, 1), np.float32)
     a, col = sh.copy(), np.zeros_like(b)
-    for lc, la in ((gc, glow), (fill, mm * d.get("alpha", 1.0))):
+    layers = [(gc, glow)]
+    if d.get("box"):  # a plate behind the word, like the reel's: (r, g, b, opacity), corners rounded
+        r_, g_, b_, op = d["box"]
+        hard = (mm > .3).astype(np.uint8)
+        ys2, xs2 = np.nonzero(hard)
+        plate = np.zeros_like(mm)
+        if len(ys2):
+            p_ = int(s * .22)
+            rad = int(s * .18)
+            x_0, y_0, x_1, y_1 = max(0, xs2.min() - p_), max(0, ys2.min() - p_), min(mm.shape[1], xs2.max() + p_), min(mm.shape[0], ys2.max() + p_)
+            cv2.rectangle(plate, (x_0 + rad, y_0), (x_1 - rad, y_1), 1.0, -1)
+            cv2.rectangle(plate, (x_0, y_0 + rad), (x_1, y_1 - rad), 1.0, -1)
+            for cx_, cy_ in ((x_0 + rad, y_0 + rad), (x_1 - rad, y_0 + rad), (x_0 + rad, y_1 - rad), (x_1 - rad, y_1 - rad)):
+                cv2.circle(plate, (cx_, cy_), rad, 1.0, -1)
+            plate = cv2.GaussianBlur(plate, (0, 0), .8)
+        a, col = plate * op, np.broadcast_to(np.array((b_, g_, r_), np.float32), b.shape).copy()
+        layers = [(np.zeros(3, np.float32), sh)] + layers
+    if d.get("outline"):  # a ring of colour around every letter
+        r_, g_, b_ = d["outline"]
+        k_ = max(1, int(round(s * d.get("outline_w", .06))))
+        ring = np.clip(cv2.dilate(mm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k_ + 1, 2 * k_ + 1))) - mm * .0, 0, 1)
+        layers.append((np.array((b_, g_, r_), np.float32), ring * d.get("alpha", 1.0)))
+    layers.append((fill, mm * d.get("alpha", 1.0)))
+    for lc, la in layers:
         na = la + a * (1 - la)
         col = (lc * la[..., None] + col * (a * (1 - la))[..., None]) / np.maximum(na, 1e-5)[..., None]
         a = na

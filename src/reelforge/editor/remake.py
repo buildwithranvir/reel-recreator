@@ -346,7 +346,8 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
                 E["shots"][i]["chosen"] = True
 
         def check():
-            best, marks, got = critic.improve(E, sd["shots"], lay.root / "practice", 2, lambda t, f: ctx.progress_for("check")(f, t))
+            best, marks, got = critic.improve(E, sd["shots"], lay.root / "practice", 2, lambda t, f: ctx.progress_for("check")(f, t),
+                                               reel=lay.root)
             shutil.rmtree(lay.root / "practice", ignore_errors=True)
             taste.learn_practice(got["pairs"], got["changes"], best)
             best["marks"] = {"score": marks["score"], "first": got["scores"][0], "parts": marks["parts"], "fixed": len(got["changes"])}

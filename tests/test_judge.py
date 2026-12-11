@@ -78,3 +78,44 @@ def test_fixes_change_the_plan():
     done = fix.apply(E, found)
     assert len(done) == 4 and E["shots"][0]["end"] == 30 and E["shots"][2]["tr"] == "whipl"
     assert [w["t"] for w in E["words"]] == ["when", "wont"] and E["words"][1]["a"] == 70
+
+
+def test_the_judges_fixes_are_kept_only_when_the_edit_comes_closer_to_the_reel(monkeypatch, tmp_path):
+    from reelforge.editor import critic
+    from reelforge.judge import run
+
+    seen = []
+
+    def judge(reel, X, video):
+        m = 70.0 + 10 * X.get("fixed", 0)
+        seen.append(m)
+        return {"match": m, "scores": {}, "findings": [{"kind": "line.size", "fix": {"op": "test"}}]}
+
+    monkeypatch.setattr(run, "judge", judge)
+    monkeypatch.setattr(critic.engine, "render", lambda *a, **k: None)
+    monkeypatch.setattr(critic, "review", lambda S, v, ref: {"score": 1})
+    monkeypatch.setattr(critic, "small", lambda X, size=None: X)
+    rounds = iter([1, 1, 0])
+
+    def apply_all(E, found):
+        if next(rounds):
+            E["fixed"] = E.get("fixed", 0) + 1
+            return found
+        return []
+
+    monkeypatch.setattr("reelforge.judge.fix.apply_all", apply_all)
+    changes = []
+    best, rv, J = critic._judged({"words": [], "shots": []}, {}, [], tmp_path, tmp_path, 3, lambda t, f: None, changes)
+    assert best["fixed"] == 2 and J["match"] == 90 and len(changes) == 2
+
+
+def test_what_keeps_coming_back_becomes_the_start(tmp_path, monkeypatch):
+    monkeypatch.setenv("REELFORGE_HOME", str(tmp_path))
+    from reelforge.editor import taste
+
+    before = taste._raw()["size"]
+    f = [{"kind": "line.size", "fix": {"op": "line.size", "factor": 1.8}} for _ in range(4)]
+    f += [{"kind": "line.alpha", "fix": {"op": "words.alpha", "value": 1.0}} for _ in range(3)]
+    said = taste.learn_judge({"match": 80.0, "findings": f})
+    t = taste._raw()
+    assert t["size"] > before and t["text"]["glass"] < 1.4 and len(said) == 3
