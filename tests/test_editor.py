@@ -948,3 +948,9 @@ def test_a_shot_leans_towards_the_reels_colours_but_keeps_its_light():
     assert out[..., 0].mean() > warm[..., 0].mean() and out[..., 2].mean() < warm[..., 2].mean()  # bluer, less red
     assert abs(float(out.mean()) - float(warm.mean())) < 25  # about as bright
     assert (base.toward(warm, base.look_of(warm), None, .5) == warm).all()
+
+
+def test_the_report_card_has_its_own_address(client):
+    got = client.get("/api/training/judge/none.mp4")
+    assert got.status_code == 404 and "edit" in got.json()["detail"]
+    assert client.get("/api/jobs/nope/judge").status_code == 404

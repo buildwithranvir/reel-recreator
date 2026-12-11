@@ -582,7 +582,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             raise HTTPException(404, "the reel's analysis is gone")
         return p, root, E, trainer.result(p)
 
-    @app.get("/api/training/reels/{name}/judge")
+    @app.get("/api/training/judge/{name}")
     def training_judge(name: str) -> dict[str, Any]:
         p, root, E, video = training_edit(name)
         return card(judged(root, E, video, trainer.result(p).with_suffix(".card.json")))
@@ -596,7 +596,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             ff(["-ss", f"{max(0, ms) / 1000:.3f}", "-i", str(video), "-frames:v", "1", "-vf", f"{crop}scale=480:-2", str(out)], what="still")
         return FileResponse(out, media_type="image/jpeg")
 
-    @app.get("/api/training/reels/{name}/still/{side}/{ms}")
+    @app.get("/api/training/still/{name}/{side}/{ms}")
     def training_still(name: str, side: str, ms: int) -> FileResponse:
         p, root, E, video = training_edit(name)
         if side not in ("reel", "edit"):
