@@ -203,6 +203,12 @@ def font_of(lay: OutputLayout, pr: ProbeResult, oc) -> Optional[dict]:
     return got
 
 
+def fetch_settings() -> dict:
+    from ..fetch import settings
+
+    return settings()
+
+
 def beats_of(lay: OutputLayout) -> tuple[list[float], list[float]]:
     """(beats, first beats of the bar) of the reel's music, in seconds. Found once, then kept. Empty when there is no beat."""
     from ..analyzers.beats import track_beats
@@ -347,7 +353,7 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
 
         def check():
             best, marks, got = critic.improve(E, sd["shots"], lay.root / "practice", 2, lambda t, f: ctx.progress_for("check")(f, t),
-                                               reel=lay.root)
+                                               reel=lay.root, judged=2 if fetch_settings().get("judge_fix") else 0)
             shutil.rmtree(lay.root / "practice", ignore_errors=True)
             taste.learn_practice(got["pairs"], got["changes"], best)
             best["marks"] = {"score": marks["score"], "first": got["scores"][0], "parts": marks["parts"], "fixed": len(got["changes"])}

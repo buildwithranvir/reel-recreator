@@ -270,3 +270,49 @@ def looks(lines: list, R: dict, D: dict, rl: dict, el: dict, fps: float) -> tupl
                 out.append(_f("line.motion", where, at, mr, me, .3, None if mr == "none" else {"op": "words.anim", "words": ids, "value": AN[mr]},
                               f"“{t}” comes on with a {mr} in the reel; the edit's with a {me}."))
     return out, {k: round(float(np.mean(v)) * 100, 1) for k, v in marks.items() if v}
+
+
+# ------------------------------------------------------------------ camera and colour, shot by shot
+
+def camera(R: dict, E: dict, pair: dict[int, int], fps: float) -> tuple[list[dict], float]:
+    """How much each shot zooms in the reel (study's curve) against the edit's plan."""
+    out, marks = [], []
+    for i, k in [(0, 0), *pair.items()]:
+        rc, s = R["shots"][i].get("curve"), E["shots"][k]
+        if not rc or s.get("native") or s.get("card") is not None:
+            continue
+        want = float(np.ptp(rc))
+        have = float(np.ptp(s["curve"])) if s.get("curve") else float(s.get("zoom", ("in", 0))[1]) if isinstance(s.get("zoom"), (list, tuple)) else 0.0
+        if want < .03:
+            marks.append(1.0 if have < .06 else .7)
+            continue
+        ratio = have / want
+        marks.append(float(np.clip(ratio, 0, 1)) if ratio < 1 else float(np.clip(2 - ratio, .5, 1)))
+        if ratio < .45:
+            out.append(_f("shot.zoom", {"shot": k}, R["shots"][i]["a"] / fps, round(want, 3), round(have, 3), min(1, (1 - ratio)) * .5,
+                          {"op": "shot.zoom", "shot": k, "curve": [round(float(v), 5) for v in rc]},
+                          f"Shot {k + 1}: the reel {'zooms in' if rc[-1] > rc[0] else 'zooms out'} {abs(rc[-1] - rc[0]) * 100:.0f}%; the edit {'barely moves' if have < .01 else 'zooms less'}."))
+    return out, float(np.mean(marks)) * 100 if marks else 100.0
+
+
+def colour(R: dict, labs: dict[int, list], pair: dict[int, int], fps: float) -> tuple[list[dict], float]:
+    """The light and the colour of each shot: the reel's (study.colour) against the edit's (the same measure on its video).
+    labs: {edit shot: study.colour of its middle frame}."""
+    out, marks = [], []
+    for i, k in [(0, 0), *pair.items()]:
+        a, b = R["shots"][i].get("lab"), labs.get(k)
+        if not a or not b:
+            continue
+        dL, da, db = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        tint = float(np.hypot(da, db))
+        marks.append(float(np.clip(1 - max(0, abs(dL) - .05) / .25 - max(0, tint - .02) / .08, 0, 1)))
+        if abs(dL) > .12:
+            out.append(_f("shot.light", {"shot": k}, R["shots"][i]["a"] / fps, round(a[0], 3), round(b[0], 3), min(1, abs(dL) / .3) * .6,
+                          {"op": "shot.gain", "shot": k, "factor": round(float(np.clip((a[0] + .02) / (b[0] + .02), .6, 1.6)), 3)},
+                          f"Shot {k + 1} is {'brighter' if dL > 0 else 'darker'} than the reel's."))
+        if tint > .05:
+            warm = "warmer" if db > 0 else "cooler"
+            out.append(_f("shot.colour", {"shot": k}, R["shots"][i]["a"] / fps, [round(a[1], 3), round(a[2], 3)], [round(b[1], 3), round(b[2], 3)],
+                          min(1, tint / .12) * .5, {"op": "shot.look", "shot": k, "match": a},
+                          f"Shot {k + 1} looks {warm} than the reel's."))
+    return out, float(np.mean(marks)) * 100 if marks else 100.0

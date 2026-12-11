@@ -29,6 +29,22 @@ def apply(E: dict, findings: list[dict], kinds: set[str] | None = None) -> list[
             if s.get("tr") != "hand" and not s.get("chosen_tr"):
                 s["tr"] = fx["value"]
                 done.append(f)
+        elif op == "shot.zoom":
+            s = E["shots"][fx["shot"]]
+            from ..editor.plan import calm
+
+            s["curve"] = calm(fx["curve"], .12)
+            s.pop("zoom", None)
+            done.append(f)
+        elif op == "shot.gain":
+            s = E["shots"][fx["shot"]]
+            s["gain"] = round(float(min(2.0, max(.5, s.get("gain", 1.0) * fx["factor"]))), 3)
+            done.append(f)
+        elif op == "shot.look":
+            s = E["shots"][fx["shot"]]
+            s["match"] = fx["match"]
+            E["look"] = round(min(.85, max(E.get("look", .5), .5) + .1), 3)  # lean further towards the reel's colours
+            done.append(f)
         elif op == "word.time":
             d = E["words"][fx["word"]]
             d["a"], d["b"] = int(fx["a"]), int(max(fx["a"] + 2, fx["b"]))

@@ -104,9 +104,9 @@ def settings() -> dict:
 
     f = reelforge_home() / "settings.json"
     try:
-        return {"browser_login": False, **json.loads(f.read_text(encoding="utf-8"))}
+        return {"browser_login": False, "judge_fix": False, **json.loads(f.read_text(encoding="utf-8"))}
     except (OSError, ValueError):
-        return {"browser_login": False}
+        return {"browser_login": False, "judge_fix": False}
 
 
 def save_settings(**kw) -> dict:
@@ -114,7 +114,7 @@ def save_settings(**kw) -> dict:
 
     from .paths import reelforge_home
 
-    s = {**settings(), **{k: v for k, v in kw.items() if k in ("browser_login",)}}
+    s = {**settings(), **{k: v for k, v in kw.items() if k in ("browser_login", "judge_fix")}}
     (reelforge_home() / "settings.json").write_text(json.dumps(s), encoding="utf-8")
     return s
 

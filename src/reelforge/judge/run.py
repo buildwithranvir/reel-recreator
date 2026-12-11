@@ -13,7 +13,8 @@ from . import compare, edit, looks, reel
 
 log = logging.getLogger(__name__)
 MOST = 30  # words measured per edit: the biggest and longest first
-WEIGHT = {"cuts": .2, "transitions": .15, "captions": .15, "place": .1, "size": .1, "look": .1, "font": .1, "motion": .1}
+WEIGHT = {"cuts": .15, "transitions": .12, "captions": .12, "place": .1, "size": .1, "look": .08, "font": .08, "motion": .05, "camera": .1,
+          "colour": .1}
 VERSION = 2
 
 
@@ -87,6 +88,20 @@ def _drawn(E: dict, ids: list[int]) -> dict | None:
     return {"x": ((x0 + x1) / 2 - px) / pw, "y": ((y0 + y1) / 2 - py) / ph, "h": float(np.median(hs)) / ph, "w": (x1 - x0) / pw}
 
 
+def _labs(video: Path, E: dict) -> dict[int, list]:
+    """study.colour of each shot's middle frame in the edit's video, without its captions' brightest specks."""
+    import cv2
+
+    from ..editor.study import colour
+
+    starts = [0, *[s["end"] for s in E["shots"][:-1]]]
+    mids = {k: (a + s["end"]) // 2 for k, (a, s) in enumerate(zip(starts, E["shots"])) if s.get("card") is None}
+    fr, p = _frames(video, set(mids.values()))
+    px, py, pw, ph = (int(v * p.width / E["w"]) for v in E["pic"])
+    return {k: colour(cv2.cvtColor(fr[m][py:py + max(2, int(E["pic"][3] * p.height / E["h"])), px:px + max(2, int(E["pic"][2] * p.width / E["w"]))], cv2.COLOR_RGB2BGR))
+            for k, m in mids.items() if m in fr}
+
+
 def judge(root: Path, E: dict, video: Path) -> dict:
     """The report for an edit (plan E, rendered to video) of the reel in root."""
     from ..analyzers.textstyle import hex_to_rgb
@@ -120,6 +135,9 @@ def judge(root: Path, E: dict, video: Path) -> dict:
             if exact:
                 el[n].update(exact)
     f2, s2 = compare.looks(lines, R, D, rl, el, R["fps"])
+    f3, s3 = compare.camera(R, E, J["pairs"]["cuts"], R["fps"])
+    f4, s4 = compare.colour(R, _labs(Path(video), E), J["pairs"]["cuts"], R["fps"])
+    f2, s2 = f2 + f3 + f4, {**s2, "camera": round(s3, 1), "colour": round(s4, 1)}
     scores = {**J["scores"], **s2}
     have = {k: v for k, v in scores.items() if k in WEIGHT}
     match = sum(WEIGHT[k] * v for k, v in have.items()) / sum(WEIGHT[k] for k in have)
