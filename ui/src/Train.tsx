@@ -24,6 +24,7 @@ const LINK_STATE: Record<string, string> = {
 import Problem from "./components/Problem";
 import Top from "./components/Top";
 import { Library } from "./panels";
+import ReportCard from "./components/ReportCard";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
@@ -445,6 +446,8 @@ function Viewer({
   const a = useRef<HTMLVideoElement>(null);
   const b = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [report, setReport] = useState(false);
+  const loadReport = useCallback(() => api.trainingJudge(r.name), [r.name]);
   const both = () =>
     [a.current, b.current].filter(Boolean) as HTMLVideoElement[];
   function toggle() {
@@ -541,6 +544,28 @@ function Viewer({
             onDone={onDone}
             onError={onError}
           />
+        </div>
+        <div className="mt-5 border-t border-line pt-4">
+          <button
+            type="button"
+            data-testid="show-report"
+            aria-expanded={report}
+            className="link text-[16px]"
+            onClick={() => setReport(!report)}
+          >
+            {report
+              ? "Hide the report card"
+              : "Report card: what is different from the reel"}
+          </button>
+          {report && (
+            <div className="mt-4">
+              <ReportCard
+                load={loadReport}
+                still={(side, ms) => api.trainingStill(r.name, side, ms)}
+                onError={onError}
+              />
+            </div>
+          )}
         </div>
       </div>
     </section>

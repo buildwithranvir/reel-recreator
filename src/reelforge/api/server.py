@@ -370,6 +370,21 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                 f"crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},scale=360:-2", str(out)], what="still")
         return FileResponse(out)
 
+    @app.get("/api/jobs/{jid}/judge")
+    def job_judge(jid: str) -> dict[str, Any]:
+        root = layout_of(job_or_404(jid)).root
+        if not (root / "plan.json").is_file() or not (root / "final.mp4").is_file():
+            raise HTTPException(404, "no edit yet")
+        return card(judged(root, remake.load_plan(root), root / "final.mp4", root / "judge.json"))
+
+    @app.get("/api/jobs/{jid}/edit-still/{ms}")
+    def edit_still(jid: str, ms: int) -> FileResponse:
+        root = layout_of(job_or_404(jid)).root
+        f = root / "final.mp4"
+        if not f.is_file():
+            raise HTTPException(404, "no edit yet")
+        return still(f, ms, root / "stills" / f"e{int(f.stat().st_mtime)}-{ms}.jpg")
+
     @app.post("/api/jobs/{jid}/edit")
     async def start_edit(jid: str, request: Request) -> dict[str, bool]:
         job = job_or_404(jid)
@@ -534,6 +549,63 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         if f is None or not f.is_file():
             raise HTTPException(404, "no such video")
         return FileResponse(f, media_type="video/mp4")
+
+    judge_lock = threading.Lock()
+
+    def judged(root: Path, E: dict, video: Path, cache: Path) -> dict:
+        """The Judge's report for an edit, made once per video."""
+        from ..judge import run
+
+        if cache.is_file() and cache.stat().st_mtime >= video.stat().st_mtime:
+            try:
+                return json.loads(cache.read_text(encoding="utf-8"))
+            except ValueError:
+                pass
+        with judge_lock:
+            got = run.judge(root, E, video)
+            cache.write_text(json.dumps(got, ensure_ascii=False, default=str), encoding="utf-8")
+        return got
+
+    def card(J: dict) -> dict:
+        """What the page shows of a report."""
+        keep = ("kind", "where", "at", "say", "severity", "reel", "edit")
+        return {"match": J["match"], "scores": J["scores"], "cant": J.get("cant", []),
+                "findings": [{k: f.get(k) for k in keep} | {"fixable": f.get("fix") is not None} for f in J["findings"][:40]]}
+
+    def training_edit(name: str) -> tuple[Path, Path, dict, Path]:
+        p = next((q for q in trainer.reels() if q.name == name), None)
+        if p is None or not trainer.result(p).is_file() or not trainer.result(p).with_suffix(".json").is_file():
+            raise HTTPException(404, "no edit of this reel yet")
+        E = json.loads(trainer.result(p).with_suffix(".json").read_text(encoding="utf-8"))
+        root = Path(E["song"]).parents[1]  # the reel's work folder: .../work/<reel>/stems/original.wav
+        if not (root / "analysis" / "study.json").is_file():
+            raise HTTPException(404, "the reel's analysis is gone")
+        return p, root, E, trainer.result(p)
+
+    @app.get("/api/training/reels/{name}/judge")
+    def training_judge(name: str) -> dict[str, Any]:
+        p, root, E, video = training_edit(name)
+        return card(judged(root, E, video, trainer.result(p).with_suffix(".card.json")))
+
+    def still(video: Path, ms: int, out: Path, pic=None) -> FileResponse:
+        from ..ffmpeg import ffmpeg as ff
+
+        if not out.is_file():
+            out.parent.mkdir(parents=True, exist_ok=True)
+            crop = f"crop=iw*{pic[2]}:ih*{pic[3]}:iw*{pic[0]}:ih*{pic[1]}," if pic else ""
+            ff(["-ss", f"{max(0, ms) / 1000:.3f}", "-i", str(video), "-frames:v", "1", "-vf", f"{crop}scale=480:-2", str(out)], what="still")
+        return FileResponse(out, media_type="image/jpeg")
+
+    @app.get("/api/training/reels/{name}/still/{side}/{ms}")
+    def training_still(name: str, side: str, ms: int) -> FileResponse:
+        p, root, E, video = training_edit(name)
+        if side not in ("reel", "edit"):
+            raise HTTPException(404, "no such side")
+        tag = trainer.result(p).stem
+        if side == "reel":
+            return still(root / "media" / "source.mp4", ms, trainer.home() / "stills" / f"{tag}-r-{ms}.jpg", remake.load_study(root)["pic"])
+        v = int(video.stat().st_mtime)
+        return still(video, ms, trainer.home() / "stills" / f"{tag}-e{v}-{ms}.jpg")
 
     @app.post("/api/training/reels/{name}/verdict")
     async def judge_training(name: str, request: Request) -> dict[str, Any]:
