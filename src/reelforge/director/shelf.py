@@ -229,7 +229,7 @@ def logo(which: str) -> Path:
 
 
 def brand() -> dict:
-    return {**BRAND, **_read("brand.json", {}), "logos": {k: int(logo(k).stat().st_mtime) if logo(k).is_file() else 0 for k in LOGOS}, "stock_key": bool(stock_key())}
+    return {**BRAND, **_read("brand.json", {}), "logos": {k: int(logo(k).stat().st_mtime) if logo(k).is_file() else 0 for k in LOGOS}, "stock_key": bool(stock_key()), "kimi_key": bool(kimi_key())}
 
 
 def save_brand(b: dict) -> dict:
@@ -286,4 +286,21 @@ def save_stock_key(key: str) -> None:
     if key and not re.fullmatch(r"[A-Za-z0-9_-]{20,120}", key):
         raise ReelForgeError("That does not look like a Pexels key.", "Copy it from pexels.com/api, under “Your API key”.")
     with _lock:
-        _write("keys.json", {"pexels": key})
+        _write("keys.json", {**_read("keys.json", {}), "pexels": key})
+
+
+def kimi_key() -> str:
+    """The user's key for Kimi at NVIDIA. Kept like the other one."""
+    return str(_read("keys.json", {}).get("nvidia") or "")
+
+
+def save_kimi_key(key: str) -> None:
+    from . import kimi
+
+    key = key.strip()
+    if key:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,200}", key):
+            raise ReelForgeError("That does not look like an NVIDIA key.", "Copy the whole key from build.nvidia.com. It has no spaces.")
+        kimi.check(key)
+    with _lock:
+        _write("keys.json", {**_read("keys.json", {}), "nvidia": key})

@@ -14,7 +14,7 @@ from .. import speed
 from ..device import free_gpu_memory
 from ..errors import ReelForgeError
 from .. import ffmpeg
-from . import brain, doing, edits, make, shelf, style
+from . import brain, doing, edits, kimi, make, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
@@ -34,6 +34,16 @@ def thinker() -> tuple[Callable | None, str]:
     except RuntimeError as e:
         log.info("Gemma is not used: %s", e)
     return (brain.Brain, "Qwen") if not brain.ready() else (None, "")
+
+
+def far_thinker() -> tuple[Callable, str]:
+    """Kimi at NVIDIA: only for a video the user wanted made with it."""
+    key = shelf.kimi_key()
+    if not key:
+        raise ReelForgeError("There is no NVIDIA key yet.", "Paste it under My brand.")
+    open_ = lambda: kimi.Kimi(key)
+    open_.far = True
+    return open_, "Kimi"
 
 
 def root() -> Path:
@@ -158,6 +168,28 @@ class Maker:
             self.start(vid)
         return vid
 
+    def compare(self, vid: str) -> None:
+        """The same clips and the same job once more, thought out by Kimi. Only what was heard is taken over: that is not what is compared."""
+        p = folder(vid)
+        d = _load(p)
+        if not shelf.kimi_key():
+            raise ReelForgeError("There is no NVIDIA key yet.", "Paste it under My brand.")
+        if d.get("who") == "kimi":
+            raise ReelForgeError("This one was made by Kimi already.", "")
+        if gone := [c for c in d["clips"] if not Path(c).is_file()]:
+            raise ReelForgeError(f"{Path(gone[0]).name} was moved or deleted.", "Put it back first.")
+        with _lock:
+            if self.now or self.other():
+                raise ReelForgeError("The app is busy right now.", "Start this when it is done.")
+            new = f"{time.strftime('%Y%m%d-%H%M%S')}-kimi"
+            q = root() / new
+            q.mkdir()
+            if (p / "work" / "heard").is_dir():
+                shutil.copytree(p / "work" / "heard", q / "work" / "heard")
+            same = ("name", "clips", "extra", "shapes", "subtitles", "accent", "mode", "words", "music", "share")
+            _save(q, {k: d[k] for k in same if k in d} | {"id": new, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "who": "kimi"})
+            self.start(new)
+
     def start(self, vid: str) -> None:
         p = folder(vid)
         with _lock:
@@ -207,7 +239,7 @@ class Maker:
         try:
             speed.keep()
             free_gpu_memory()
-            open_, name = thinker()
+            open_, name = far_thinker() if d.get("who") == "kimi" else thinker()
             o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             with doing.told(said_):
                 r = make.make(o, p / "work", open_, tell)
@@ -244,8 +276,8 @@ class Maker:
             if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
-            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress", "ai")}
+                       | {"who": d.get("who") or "gemma", "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod

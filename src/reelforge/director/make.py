@@ -87,6 +87,7 @@ class Mind:
 
     def __init__(self, open_: Callable) -> None:
         self.open_, self.b = open_, None
+        self.far = getattr(open_, "far", False)  # the AI is not on this computer
 
     def ask(self, *a, **k):
         if self.b is None:
@@ -386,7 +387,9 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
 
     # ---- your extra clips
     shown: list[broll.Insert] = []
-    if mind and o.extra:
+    if mind and mind.far and o.extra:
+        notes.append("Your extra clips are not used here: pictures of your clips are not sent to Kimi.")
+    elif mind and o.extra:
         tell(0.14, "looking at your extra clips", step="plan")
         S = direct.sentences(plainly)
         seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(mind, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]

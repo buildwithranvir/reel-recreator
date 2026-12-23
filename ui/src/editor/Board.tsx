@@ -4,6 +4,7 @@ import { api, netError, type BoardGraphic, type BoardLine, type EditOp, type Mad
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 type Pick = { kind: "graphic" | "line" | "sub"; id: string } | null;
 const field = "w-full min-w-0 rounded-xl border-2 border-white/25 bg-white/10 px-3 py-2 text-white placeholder:text-white/60 hover:border-white/50";
+const who = (v: MadeVideo) => (v.who === "kimi" ? "Kimi" : "Gemma");
 const small = "btn disabled:opacity-45 hover:bg-white/15";
 
 /** The video as an editor sees it. It fills up while the tool works, and everything in it can be changed. */
@@ -279,7 +280,7 @@ function OfGraphic({ v, g, n, shape, edit, busy }: { v: MadeVideo; g: BoardGraph
         <>
           {g.files[shape] && <video key={g.files[shape]} controls muted preload="metadata" className="mt-3 max-h-[220px] w-full rounded-xl bg-black" src={api.videoGraphic(v.id, g.id, shape, g.files[shape]!)} />}
           <form className="mt-4" onSubmit={async (e) => (e.preventDefault(), (await edit({ do: "graphic_ask", id: g.id, text: wish })) && setWish(""))}>
-            <label className="font-semibold" htmlFor="wish">Tell Gemma what to change</label>
+            <label className="font-semibold" htmlFor="wish">Tell {who(v)} what to change</label>
             <textarea id="wish" rows={2} className={`${field} mt-1.5`} value={wish} placeholder="Show a laptop instead of a phone" onChange={(e) => setWish(e.target.value)} />
             <div className="mt-2 flex flex-wrap gap-3">
               <button type="submit" className={small} disabled={busy || !wish.trim()}>Change it</button>
@@ -315,7 +316,7 @@ function OfLine({ x, b, edit, busy }: { x: BoardLine; b: VideoBoard; edit: (op: 
       <p className="mt-2 text-white/75">From {b.clips[x.clip]}, at {clock(x.from)}</p>
       <form className="mt-4" onSubmit={async (e) => (e.preventDefault(), (await edit({ do: "add", line: x.id, text: wish })) && setWish(""))}>
         <label className="font-semibold" htmlFor="add">Add a graphic here</label>
-        <textarea id="add" rows={2} className={`${field} mt-1.5`} value={wish} placeholder="What should it show? Leave empty and Gemma decides." onChange={(e) => setWish(e.target.value)} />
+        <textarea id="add" rows={2} className={`${field} mt-1.5`} value={wish} placeholder="What should it show? Leave empty and the AI decides." onChange={(e) => setWish(e.target.value)} />
         <button type="submit" className={`${small} mt-2`} disabled={busy || !x.wanted}>Add it</button>
       </form>
     </>
@@ -344,7 +345,7 @@ function Ask({ v, b, ask, busy, working }: { v: MadeVideo; b: VideoBoard; ask: (
       <label htmlFor={`ask-${v.id}`} className="title">Ask for any change</label>
       <div className="mt-2 flex flex-wrap gap-3">
         <input id={`ask-${v.id}`} className={`${field} h-[52px] flex-1 basis-[280px] text-[17px]`} value={text} maxLength={600} placeholder="Make graphic 2 simpler and cut the line about RAM" onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="btn h-[52px] border-sun bg-sun px-7 text-[17px] text-ink hover:border-white hover:bg-white" disabled={busy || !text.trim()}>Ask Gemma</button>
+        <button type="submit" className="btn h-[52px] border-sun bg-sun px-7 text-[17px] text-ink hover:border-white hover:bg-white" disabled={busy || !text.trim()}>Ask {who(v)}</button>
       </div>
       <p className="mt-2 text-white/75">English or Hindi. It can cut or bring back lines, change, add or remove graphics, fix subtitles, and change the graphics' colour.{working ? " It reads your request when the graphic it is making is done." : ""}</p>
       {last.length > 0 && (
@@ -352,7 +353,7 @@ function Ask({ v, b, ask, busy, working }: { v: MadeVideo; b: VideoBoard; ask: (
           {last.map((r) => (
             <li key={r.id} className="border-t border-white/15 pt-2 [overflow-wrap:anywhere]">
               “{r.text}”
-              <span className="block text-white/75">{r.state === "waiting" ? "Waiting for Gemma" : r.answer}</span>
+              <span className="block text-white/75">{r.state === "waiting" ? `Waiting for ${who(v)}` : r.answer}</span>
             </li>
           ))}
         </ul>

@@ -58,7 +58,7 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
       {shown && <Board key={shown.id} v={shown} act={act} />}
       {older.length > 0 && (
         <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
-          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
+          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} kimi={d.brand.kimi_key} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
         </ul>
       )}
     </section>
@@ -111,7 +111,7 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
         <Now v={v} now={now} />
       </div>
       <Log v={v} />
-      <p className="mt-6 text-white/75" data-testid="local">All of this runs on your laptop.{local(v.outside)} You can close this page, it keeps working.</p>
+      <p className="mt-6 text-white/75" data-testid="local">{v.who === "kimi" ? "Kimi thinks at NVIDIA for this video: your script and test pictures of the graphics go there. Your clips and your voice stay on your laptop." : `All of this runs on your laptop.${local(v.outside)}`} You can close this page, it keeps working.</p>
     </div>
   );
 }
@@ -185,13 +185,13 @@ function local(n: number | null): string {
   return n === 0 ? " Checked while it works: no connection to the internet is open." : ` The app has ${n} connection${n > 1 ? "s" : ""} to the internet open right now. Making the video does not need any.`;
 }
 
-function Made({ v, act, busy, open, onOpen }: { v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean; open: boolean; onOpen: () => void }) {
+function Made({ v, act, busy, kimi, open, onOpen }: { kimi: boolean; v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean; open: boolean; onOpen: () => void }) {
   const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
   const show = v.files.includes(shape) ? shape : v.files[0];
   return (
     <li className="min-w-0 rounded-[22px] bg-white/10 p-5" data-testid="made-video">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h3 className="title truncate">{v.name}</h3>
+        <h3 className="title truncate">{v.name}, by {v.who === "kimi" ? "Kimi" : v.ai ?? "Gemma"}</h3>
         <span className="text-white/75">{new Date(v.made * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
       </div>
       {show ? (
@@ -202,6 +202,7 @@ function Made({ v, act, busy, open, onOpen }: { v: MadeVideo; act: (p: Promise<u
               <button key={s} type="button" aria-pressed={s === show} className={s === show ? "font-semibold underline underline-offset-4" : "hover:underline"} onClick={() => setShape(s)}>{s === "wide" ? "YouTube" : "Reels"}</button>
             ))}
             {!busy && <button type="button" className="btn hover:bg-white/15" data-testid="open-board" onClick={onOpen}>{open ? "Close the timeline" : "Edit in the timeline"}</button>}
+            {!busy && kimi && v.who !== "kimi" && <button type="button" className="btn hover:bg-white/15" data-testid="compare" onClick={() => confirm("Your script and test pictures of the graphics go to NVIDIA, who may use them to improve their AI. Your clips and voice stay here. Make this video with Kimi?") && act(api.videoDo(v.id, "compare"))}>Compare with Kimi</button>}
             <a className="btn" href={api.videoUrl(v.id, show, true)}>Save the video</a>
             <span className="text-white/75">
               {v.raw && v.seconds ? `${time(v.raw)} became ${time(v.seconds)}` : ""}
