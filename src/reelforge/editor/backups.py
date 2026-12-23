@@ -8,7 +8,8 @@ from pathlib import Path
 
 from ..paths import reelforge_home
 
-FILES = ("taste.json", "cuts.json", "clip_prefs.json", "training/state.json", "training/verdicts.json")
+FILES = ("taste.json", "cuts.json", "clip_prefs.json", "training/state.json", "training/verdicts.json",
+         "director/brand.json", "director/logo-light.png", "director/logo-dark.png")
 KEEP = 21  # days
 
 
@@ -68,5 +69,5 @@ def restore(name: str) -> None:
             tmp = dst.with_suffix(dst.suffix + ".tmp")
             shutil.copy2(q, tmp)
             tmp.replace(dst)
-        elif dst.is_file() and f != "training/state.json":
+        elif dst.is_file() and f != "training/state.json" and not f.startswith("director/"):
             dst.unlink()  # it did not exist then

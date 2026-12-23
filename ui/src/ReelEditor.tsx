@@ -1,0 +1,321 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, netError, type ApiErrorBody, type Brand, type Director, type Shelf, type ShelfItem } from "./api";
+import Problem from "./components/Problem";
+import Top from "./components/Top";
+
+const time = (s: number | null) => (s == null ? "" : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
+const total = (L: ShelfItem[]) => time(L.reduce((n, x) => n + (x.seconds ?? 0), 0));
+const SHAPE = { wide: "wide", tall: "tall", square: "square" };
+
+/** Raw clips in, an edited video out. This page holds what it works with: clips, creators, brand. */
+export default function ReelEditor() {
+  const [d, setD] = useState<Director | null>(null);
+  const [err, setErr] = useState<ApiErrorBody | null>(null);
+  const [adding, setAdding] = useState<{ to: Shelf; text: string } | null>(null);
+
+  const load = useCallback(() => api.director().then(setD).catch((e) => setErr(netError(e))), []);
+  const waiting = !!d && ([...d.clips, ...d.creators].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, waiting ? 1200 : 6000);
+    return () => window.clearInterval(t);
+  }, [load, waiting]);
+
+  const act = (p: Promise<unknown>) => (setErr(null), p.then(load).catch((e) => setErr(netError(e))));
+
+  async function add(to: Shelf, files: File[]) {
+    setErr(null);
+    for (const [k, f] of files.entries()) {
+      setAdding({ to, text: files.length > 1 ? `Adding ${k + 1} of ${files.length}…` : "Adding it…" });
+      const fd = new FormData();
+      fd.append("files", f);
+      try {
+        await api.directorAdd(to, fd);
+      } catch (e) {
+        setErr(netError(e));
+      }
+      await load();
+    }
+    setAdding(null);
+  }
+  async function choose(to: Shelf) {
+    setAdding({ to, text: "Choose them in the window that opened" });
+    await act(api.directorChoose(to));
+    setAdding(null);
+  }
+  const busy = (to: Shelf) => (adding?.to === to ? adding.text : null);
+
+  return (
+    <div className="min-h-full bg-mint" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}>
+      <Top tone="light" at="editor" />
+      <Problem error={err} onClose={() => setErr(null)} />
+      <main className="px-5 pb-16 pt-6 lg:px-10">
+        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
+          <h1 className="display huge">Reel Editor</h1>
+          <p className="max-w-[46ch] pb-1 text-[17px]">
+            You record. It cuts your clips together and adds subtitles, B-roll and motion graphics, for YouTube and for Reels.
+          </p>
+        </div>
+        <p className="mt-6 rounded-[20px] bg-ink px-6 py-4 text-[17px] text-white" data-testid="editor-status">
+          <b className="font-semibold">It can’t make the video yet.</b> That part is being built. Add your clips, creators and brand now, and it can start the moment it’s ready.
+        </p>
+
+        {d && (
+          <>
+            <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+              <MyClips clips={d.clips} busy={busy("clips")} onAdd={(f) => add("clips", f)} onChoose={() => choose("clips")} act={act} />
+              <Creators d={d} busy={busy("creators")} onAdd={(f) => add("creators", f)} onChoose={() => choose("creators")} act={act} />
+            </div>
+            <MyBrand brand={d.brand} onError={setErr} onSaved={(b) => setD((x) => x && { ...x, brand: b })} />
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Drop({ busy, onAdd, onChoose, label, dark = false, testid }: { busy: string | null; onAdd: (f: File[]) => void; onChoose: () => void; label: string; dark?: boolean; testid: string }) {
+  const [over, setOver] = useState(false);
+  return (
+    <button
+      type="button"
+      data-testid={testid}
+      disabled={!!busy}
+      onClick={onChoose}
+      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const f = [...e.dataTransfer.files];
+        if (f.length && !busy) onAdd(f);
+      }}
+      className={`mt-5 flex w-full flex-col items-center justify-center rounded-[22px] px-5 py-8 text-center text-ink ${over ? "bg-mint" : dark ? "bg-white hover:bg-mint" : "bg-sun hover:bg-mint"}`}
+    >
+      <span className="display text-[26px]">{busy ?? (over ? "Let go" : label)}</span>
+      {!busy && <span className="mt-1.5">or click to choose. Chosen files stay where they are, dropped files are copied.</span>}
+    </button>
+  );
+}
+
+function MyClips({ clips, busy, onAdd, onChoose, act }: { clips: ShelfItem[]; busy: string | null; onAdd: (f: File[]) => void; onChoose: () => void; act: (p: Promise<unknown>) => void }) {
+  const talking = clips.filter((c) => c.kind !== "extra");
+  const extra = clips.filter((c) => c.kind === "extra");
+  const move = (id: string, by: number) => {
+    const ids = talking.map((c) => c.id);
+    const i = ids.indexOf(id);
+    [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
+    act(api.directorOrder("clips", [...ids, ...extra.map((c) => c.id)]));
+  };
+  return (
+    <section className="min-w-0 rounded-[28px] bg-white p-6 lg:p-8" aria-labelledby="clips-h">
+      <h2 id="clips-h" className="display text-[34px]">My clips</h2>
+      <p className="mt-2 max-w-[60ch] text-soft">Leave your mistakes and repeated takes in. If you say a line three times, the plan is that it picks the best one for you.</p>
+      <Drop testid="clips-drop" busy={busy} onAdd={onAdd} onChoose={onChoose} label="Drop your clips here" />
+      {clips.length > 0 && (
+        <div className="mt-8 grid gap-8 xl:grid-cols-2">
+          <div className="min-w-0">
+            <h3 className="title">You talking{talking.length > 0 && <span className="font-normal text-soft"> {total(talking)}</span>}</h3>
+            <p className="mt-1 text-soft">In the order you say it in the video.</p>
+            <ol className="mt-3" data-testid="talking">
+              {talking.map((c, i) => (
+                <Row key={c.id} c={c} from="clips" act={act}>
+                  <button type="button" className="-my-1 h-8 w-8 rounded-lg text-[18px] text-ink hover:bg-wash disabled:opacity-25" disabled={!i} aria-label={`Move ${c.name} earlier`} onClick={() => move(c.id, -1)}>↑</button>
+                  <button type="button" className="-my-1 h-8 w-8 rounded-lg text-[18px] text-ink hover:bg-wash disabled:opacity-25" disabled={i === talking.length - 1} aria-label={`Move ${c.name} later`} onClick={() => move(c.id, 1)}>↓</button>
+                  {c.kind && <button type="button" className="hover:underline" onClick={() => act(api.directorKind(c.id, "extra"))}>Not talking</button>}
+                </Row>
+              ))}
+              {!talking.length && <li className="text-soft">None yet.</li>}
+            </ol>
+          </div>
+          <div className="min-w-0">
+            <h3 className="title">Extra clips{extra.length > 0 && <span className="font-normal text-soft"> {total(extra)}</span>}</h3>
+            <p className="mt-1 text-soft">Shown over your voice as B-roll. Any order.</p>
+            <ul className="mt-3" data-testid="extra">
+              {extra.map((c) => (
+                <Row key={c.id} c={c} from="clips" act={act}>
+                  <button type="button" className="hover:underline" onClick={() => act(api.directorKind(c.id, "talking"))}>I talk in it</button>
+                </Row>
+              ))}
+              {!extra.length && <li className="text-soft">None yet. Film your laptop, your hands typing, or an AI tool on screen.</li>}
+            </ul>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Row({ c, from, act, dark = false, children }: { c: ShelfItem; from: Shelf; act: (p: Promise<unknown>) => void; dark?: boolean; children?: React.ReactNode }) {
+  const quiet = dark ? "text-white/70" : "text-soft";
+  return (
+    <li className={`flex items-center gap-4 border-t py-3 ${dark ? "border-white/15" : "border-line"}`} data-testid="shelf-item">
+      <span className={`grid h-[54px] w-[96px] shrink-0 place-items-center overflow-hidden rounded-xl ${dark ? "bg-white/10" : "bg-wash"}`}>
+        {c.ready && !c.problem && <img src={api.directorThumb(from, c.id)} alt="" className="h-full w-full object-cover" loading="lazy" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-semibold" title={c.name}>{c.name.replace(/\.[^.]+$/, "")}</p>
+        <p className={`text-[15px] ${c.missing || c.problem ? "text-now" : quiet}`}>
+          {c.missing ? "The file was moved or deleted" : (c.problem ?? (c.ready ? `${time(c.seconds)}, ${c.shape ? SHAPE[c.shape] : ""}` : "Looking at it…"))}
+        </p>
+        <div className={`flex flex-wrap items-center gap-x-3 text-[15px] ${quiet}`}>
+          {children}
+          <button type="button" className="hover:underline" aria-label={`Remove ${c.name}`}
+            onClick={() => confirm(c.copied ? `Remove “${c.name}”? The copy in this app is deleted.` : `Remove “${c.name}” from the list? Your file stays where it is.`) && act(api.directorRemove(from, c.id))}>
+            Remove
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function Creators({ d, busy, onAdd, onChoose, act }: { d: Director; busy: string | null; onAdd: (f: File[]) => void; onChoose: () => void; act: (p: Promise<unknown>) => void }) {
+  const [text, setText] = useState("");
+  const open = d.links.filter((l) => l.state !== "done");
+  return (
+    <section className="min-w-0 rounded-[28px] bg-ink p-6 text-white lg:p-8" aria-labelledby="creators-h">
+      <h2 id="creators-h" className="display text-[34px]">Creators I like</h2>
+      <p className="mt-2 text-white/75">Long videos whose editing you love. Only the style will be learned, their footage and music are never used.</p>
+      <Drop testid="creators-drop" dark busy={busy} onAdd={onAdd} onChoose={onChoose} label="Drop videos here" />
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.trim()) act(api.directorLinks(text).then(() => setText("")));
+        }}
+      >
+        <input aria-label="Links to videos" data-testid="creator-link" className="h-12 min-w-0 flex-1 rounded-xl bg-white/15 px-4 text-white placeholder:text-white/70 focus:bg-white focus:text-ink" placeholder="or paste a YouTube link" value={text} onChange={(e) => setText(e.target.value)} />
+        <button type="submit" className="btn h-12" disabled={!text.trim()}>Add</button>
+      </form>
+      {open.map((l) => (
+        <p key={l.url} className="mt-3 break-words text-[15px] text-white/75">
+          {l.state === "failed" ? `${l.error ?? "Could not be downloaded."} ` : "Downloading "}
+          {l.url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60)}
+        </p>
+      ))}
+      <ul className="mt-5">
+        {d.creators.map((c) => <Row key={c.id} c={c} from="creators" act={act} dark />)}
+      </ul>
+    </section>
+  );
+}
+
+function MyBrand({ brand, onSaved, onError }: { brand: Brand; onSaved: (b: Brand) => void; onError: (e: ApiErrorBody | null) => void }) {
+  const [f, setF] = useState(() => ({ ...brand, words: brand.words.join(", ") }));
+  const [key, setKey] = useState("");
+  const [saved, setSaved] = useState(false);
+  const timer = useRef(0);
+  const save = (p: Promise<Brand>) =>
+    p
+      .then((b) => {
+        onSaved(b);
+        onError(null);
+        setSaved(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setSaved(false), 2500);
+      })
+      .catch((e) => onError(netError(e)));
+  type Text = "name" | "handle" | "ending" | "words" | "music";
+  const was = { ...brand, words: brand.words.join(", ") };
+  const field = (k: Text, label: string, hint: string, placeholder = "") => (
+    <label className="block">
+      <span className="font-semibold">{label}</span>
+      <input className="field mt-1.5" data-testid={`brand-${k}`} value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} onBlur={() => f[k] !== was[k] && save(api.saveBrand({ [k]: f[k] }))} />
+      <span className="mt-1 block text-[15px] text-soft">{hint}</span>
+    </label>
+  );
+  const paper = f.mode === "dark" ? "#171b24" : "#eef0f5";
+  const ink = f.mode === "dark" ? "#f4f6fa" : "#14161c";
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(f.accent.slice(i, i + 2), 16) || 0);
+  const onAccent = 0.3 * r + 0.59 * g + 0.11 * b > 150 ? "#14161c" : "#ffffff";
+  return (
+    <section className="mt-6 rounded-[28px] bg-white p-6 lg:p-8" aria-labelledby="brand-h">
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 id="brand-h" className="display text-[34px]">My brand</h2>
+        <span role="status" className="font-semibold">{saved ? "Saved" : ""}</span>
+      </div>
+      <p className="mt-2 text-soft">Set this once. Every video uses it, and it saves by itself.</p>
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-7 lg:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
+            {field("name", "Channel name", "Shown on the end screen.")}
+            {field("handle", "Handle", "", "@yourname")}
+          </div>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
+            <LogoBox which="light" brand={brand} save={save} label="Logo" hint="For light backgrounds." />
+            <LogoBox which="dark" brand={brand} save={save} label="White logo" hint="For dark backgrounds, if you have one." />
+          </div>
+          {field("ending", "Last words on screen", "What the end screen asks people to do.", "Subscribe for more on AI")}
+          {field("words", "Words to spell right", "Names and terms you say, with commas between them.", "ChatGPT, RAG, n8n")}
+        </div>
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
+          <div className="grid aspect-video place-items-center rounded-[20px] p-8" style={{ background: paper, color: ink }} aria-label="Preview of your colour">
+            <p className="display text-center text-[clamp(30px,3.6vw,54px)]">
+              This is how your <span className="rounded-[.14em] px-[.14em]" style={{ background: f.accent, color: onAccent }}>colour</span> looks
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-6">
+            <label className="block">
+              <span className="font-semibold">Colour</span>
+              <input type="color" data-testid="brand-accent" className="mt-1.5 block h-12 w-24 cursor-pointer rounded-xl border-2 border-line bg-white p-1" value={f.accent} onChange={(e) => setF({ ...f, accent: e.target.value })} onBlur={() => f.accent !== brand.accent && save(api.saveBrand({ accent: f.accent }))} />
+            </label>
+            <fieldset>
+              <legend className="font-semibold">Background of graphics</legend>
+              <div className="mt-1.5 flex gap-2">
+                {(["light", "dark"] as const).map((m) => (
+                  <button key={m} type="button" aria-pressed={f.mode === m} className={`btn h-12 ${f.mode === m ? "border-ink bg-ink text-white hover:bg-ink" : "border-line"}`} onClick={() => (setF({ ...f, mode: m }), save(api.saveBrand({ mode: m })))}>
+                    {m === "light" ? "Light" : "Dark"}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+          {field("music", "Music folder", "A folder with songs you are allowed to use.", "C:\\Users\\You\\Music\\For videos")}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save(api.saveBrand({ stock_key: key }).then((x) => (setKey(""), x)));
+            }}
+          >
+            <label className="block">
+              <span className="font-semibold">Pexels key, for free stock clips</span>
+              <span className="mt-1.5 flex gap-2">
+                <input type="password" autoComplete="off" data-testid="brand-key" className="field" value={key} placeholder={brand.stock_key ? "Saved. Paste a new one to replace it" : "Paste your key"} onChange={(e) => setKey(e.target.value)} />
+                <button type="submit" className="btn h-auto shrink-0" disabled={!key.trim()}>Save</button>
+              </span>
+            </label>
+            <p className="mt-1 text-[15px] text-soft">
+              Free from <a className="link" href="https://www.pexels.com/api/" target="_blank" rel="noreferrer">pexels.com/api</a>. It stays on this laptop.
+            </p>
+          </form>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function LogoBox({ which, brand, save, label, hint }: { which: "light" | "dark"; brand: Brand; save: (p: Promise<Brand>) => void; label: string; hint: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const v = brand.logos[which];
+  const take = (file: File | undefined) => {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    save(api.saveLogo(which, fd));
+  };
+  return (
+    <div>
+      <span className="font-semibold">{label}</span>
+      <button type="button" data-testid={`logo-${which}`} onClick={() => input.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => (e.preventDefault(), take(e.dataTransfer.files[0]))}
+        className={`mt-1.5 grid h-28 w-full place-items-center overflow-hidden rounded-xl border-2 border-dashed p-3 ${which === "dark" ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-soft"}`}>
+        {v ? <img src={api.logoUrl(which, v)} alt={`Your ${label.toLowerCase()}`} className="max-h-20 max-w-full object-contain" /> : "Drop or choose a picture"}
+      </button>
+      <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" aria-label={`Choose ${label.toLowerCase()}`} onChange={(e) => (take(e.target.files?.[0]), (e.target.value = ""))} />
+      <p className="mt-1 text-[15px] text-soft">
+        {hint}
+        {v > 0 && <> <button type="button" className="link" onClick={() => save(api.dropLogo(which))}>Remove</button></>}
+      </p>
+    </div>
+  );
+}

@@ -89,3 +89,20 @@ def test_drawn_once_with_transparency_and_wrong_ones_left_out(tmp_path):
     when = got[0].path.stat().st_mtime_ns
     assert M.render([a], tmp_path)[0].path.stat().st_mtime_ns == when
     assert not list(tmp_path.glob("*.part*"))
+
+
+@pytest.mark.skipif(__import__("sys").platform != "win32", reason="Windows only")
+def test_started_programs_are_found_and_kept_at_full_speed():
+    import os
+    import sys
+
+    from reelforge import speed
+
+    p = subprocess.Popen([sys.executable, "-c", "import subprocess,sys;q=subprocess.Popen([sys.executable,'-c','input()'],stdin=subprocess.PIPE);print(q.pid,flush=True);input();q.communicate(b'\\n')"],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        grandchild = int(p.stdout.readline())
+        assert {os.getpid(), p.pid, grandchild} <= speed.family()
+        assert speed.full(p.pid) and speed.full(grandchild) and not speed.full(0)
+    finally:
+        p.communicate("\n")

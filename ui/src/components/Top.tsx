@@ -8,7 +8,7 @@ export default function Top({
   children,
 }: {
   tone: "dark" | "light";
-  at: "recreate" | "train";
+  at: "recreate" | "editor" | "train";
   children?: React.ReactNode;
 }) {
   const ink = tone === "dark" ? "text-white" : "text-ink";
@@ -28,8 +28,9 @@ export default function Top({
       <a href="#/" className="display text-[22px] leading-none" translate="no">
         REEL RECREATOR
       </a>
-      <nav aria-label="Main" className="flex gap-1">
+      <nav aria-label="Main" className="-mx-1 flex flex-wrap gap-1">
         {link("recreate", "#/", "Recreate")}
+        {link("editor", "#/editor", "Reel Editor")}
         {link("train", "#/train", "Train the model")}
       </nav>
       {at !== "train" && <Pulse />}

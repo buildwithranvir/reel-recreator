@@ -10,9 +10,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from synth import make_cut_clip, make_reel  # noqa: E402
 
+from reelforge import speed  # noqa: E402
 from reelforge.log import setup_logging  # noqa: E402
 from reelforge.paths import configure_model_cache  # noqa: E402
 
+speed.keep()
 setup_logging()
 configure_model_cache()
 os.environ["REELFORGE_CAPCUT_INSTALL"] = "0"  # never write into the real CapCut drafts folder from tests

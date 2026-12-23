@@ -33,8 +33,9 @@ def links_in(text: str) -> list[str]:
     return out
 
 
-def download(url: str, folder: Path, cookies_from: str | None = None) -> Path:
-    """The reel behind a link, as an mp4 in folder. cookies_from: a browser to borrow a login from, for reels that need one."""
+def download(url: str, folder: Path, cookies_from: str | None = None, longest: int = LONGEST, most: int = 0) -> Path:
+    """The reel behind a link, as an mp4 in folder. cookies_from: a browser to borrow a login from, for reels that need one.
+    longest: seconds; most: the longest side in pixels, when the picture only has to be looked at."""
     import yt_dlp
 
     url = check_link(url)
@@ -46,12 +47,13 @@ def download(url: str, folder: Path, cookies_from: str | None = None) -> Path:
             got.append(d["filename"])
 
     def short(info, *, incomplete):  # noqa: ARG001
-        if (info.get("duration") or 0) > LONGEST:
-            return f"longer than {LONGEST // 60} minutes"
+        if (info.get("duration") or 0) > longest:
+            return f"longer than {longest // 60} minutes"
         return None
 
     opts = {
-        "format": "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+        "format": (f"bv*[width<={most}][height<={most}]+ba/b[width<={most}][height<={most}]/bv*+ba/b" if most
+                   else "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"),
         "merge_output_format": "mp4",
         "outtmpl": str(folder / "%(extractor)s-%(id)s.%(ext)s"),
         "restrictfilenames": True,
@@ -83,7 +85,7 @@ def download(url: str, folder: Path, cookies_from: str | None = None) -> Path:
             raise ReelForgeError("The site would not give this reel without a login.",
                                  "Download it on your phone and drop the file in instead, or try another link.") from None
         if "longer than" in text or "does not pass filter" in text:
-            raise ReelForgeError("That video is too long to be a reel.", f"Use videos shorter than {LONGEST // 60} minutes.") from None
+            raise ReelForgeError("That video is too long.", f"Use videos shorter than {longest // 60} minutes.") from None
         raise ReelForgeError("The reel could not be downloaded.", "Check the link, or download it and drop the file in.") from None
     if not path.is_file():
         path = next((Path(p) for p in got[::-1] if Path(p).is_file()), path)
@@ -119,16 +121,16 @@ def save_settings(**kw) -> dict:
     return s
 
 
-def get(url: str, folder: Path) -> Path:
+def get(url: str, folder: Path, **kw) -> Path:
     """download(), and when a site wants a login and the user allowed it, again with the login of their browser."""
     try:
-        return download(url, folder)
+        return download(url, folder, **kw)
     except ReelForgeError as exc:
         if "login" not in exc.message or not settings()["browser_login"]:
             raise
         for b in BROWSERS:
             try:
-                return download(url, folder, b)
+                return download(url, folder, b, **kw)
             except ReelForgeError:
                 continue
         raise
@@ -137,9 +139,10 @@ def get(url: str, folder: Path) -> Path:
 class Queue:
     """Links waiting to be downloaded, one at a time, into a folder. then(path) is called for each reel that arrives."""
 
-    def __init__(self, folder: Path, then=lambda p: None) -> None:
+    def __init__(self, folder: Path, then=lambda p: None, **kw) -> None:
         import threading
 
+        self.kw = kw  # for download()
         self.folder, self.then = folder, then
         self.items: list[dict] = []
         self.lock = threading.Lock()
@@ -174,7 +177,7 @@ class Queue:
                 self.wake.clear()
                 continue
             try:
-                p = get(it["url"], self.folder)
+                p = get(it["url"], self.folder, **self.kw)
                 it.update(state="done", name=p.name)
                 self.then(p)
             except ReelForgeError as exc:

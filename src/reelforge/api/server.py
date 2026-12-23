@@ -806,6 +806,10 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                 "cut_beat_summary": res.report.get("cut_beat_summary"),
                 "labels": str(labels / f"{res.reel_id}.json")}
 
+    from ..director import routes as director
+
+    director.add(app, keep)
+
     # ------------------------------------------------------------------ static UI
     if (WEBUI / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=WEBUI / "assets"), name="assets")
@@ -843,6 +847,9 @@ def _public(job: dict[str, Any]) -> dict[str, Any]:
 def serve(port: int = 8765, open_browser: bool = True, out_root: Path = Path("out")) -> None:
     import uvicorn
 
+    from .. import speed
+
+    speed.keep()
     app = create_app(out_root)
     url = f"http://127.0.0.1:{port}/"
     if open_browser:

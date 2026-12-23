@@ -162,6 +162,38 @@ export interface WordChange {
   deleted?: boolean;
 }
 
+export interface ShelfItem {
+  id: string;
+  name: string;
+  kind: "talking" | "extra" | null;
+  seconds: number | null;
+  shape: "wide" | "tall" | "square" | null;
+  problem: string | null;
+  ready: boolean;
+  missing: boolean;
+  copied: boolean;
+}
+
+export interface Brand {
+  name: string;
+  handle: string;
+  accent: string;
+  mode: "light" | "dark";
+  ending: string;
+  words: string[];
+  music: string;
+  logos: { light: number; dark: number };
+  stock_key: boolean;
+}
+
+export type Shelf = "clips" | "creators";
+export interface Director {
+  clips: ShelfItem[];
+  creators: ShelfItem[];
+  links: LinkItem[];
+  brand: Brand;
+}
+
 export class ApiError extends Error {
   body: ApiErrorBody;
   constructor(body: ApiErrorBody) {
@@ -255,6 +287,18 @@ export const api = {
   pauseTraining: (on: boolean) => rf("/api/training/pause", json("POST", { on })).then((r) => handle<Ok>(r)),
   plan: (id: string) => rf(`/api/jobs/${id}/plan`).then((r) => handle<Plan>(r)),
   savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[] }) => rf(`/api/jobs/${id}/plan`, json("PUT", c)).then((r) => handle<Ok>(r)),
+  director: () => rf("/api/director").then((r) => handle<Director>(r)),
+  directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
+  directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
+  directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
+  directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
+  directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
+  directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  directorThumb: (from: Shelf, id: string) => u(`/api/director/${from}/${id}/thumb`),
+  saveBrand: (b: Partial<Omit<Brand, "words" | "stock_key">> & { words?: string; stock_key?: string }) => rf("/api/director/brand", json("PUT", b)).then((r) => handle<Brand>(r)),
+  saveLogo: (which: "light" | "dark", form: FormData) => rf(`/api/director/brand/logo/${which}`, { method: "POST", body: form }).then((r) => handle<Brand>(r)),
+  dropLogo: (which: "light" | "dark") => rf(`/api/director/brand/logo/${which}`, { method: "DELETE" }).then((r) => handle<Brand>(r)),
+  logoUrl: (which: "light" | "dark", v: number) => u(`/api/director/brand/logo/${which}?v=${v}`),
   clipThumb: (id: string) => u(`/api/clips/${id}/thumb`),
   refUrl: (id: string, ms: number) => u(`/api/jobs/${id}/ref/${ms}`),
   shotUrl: (id: string, i: number, k: number) => u(`/api/jobs/${id}/shot/${i}/${k}`),

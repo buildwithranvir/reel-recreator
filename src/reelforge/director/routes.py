@@ -1,0 +1,119 @@
+"""The REEL EDITOR section of the app, as addresses under /api/director."""
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any, Awaitable, Callable
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+
+from .. import fetch
+from ..errors import ReelForgeError
+from ..ingest import VIDEO_EXTS
+from . import shelf
+
+LONGEST = 3 * 3600  # seconds: creators' videos are long
+SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS}
+
+
+def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]]) -> None:
+    links = fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(p), longest=LONGEST, most=1280)
+    window = threading.Lock()
+
+    def _arrived(p: Path) -> None:
+        dst = shelf.CREATORS.folder / p.name
+        p.replace(dst)
+        shelf.CREATORS.add(dst)
+
+    def which(name: str) -> shelf.Shelf:
+        if name not in SHELVES:
+            raise HTTPException(404, "no such list")
+        return SHELVES[name]
+
+    @app.get("/api/director")
+    def everything() -> dict[str, Any]:
+        for s in SHELVES.values():
+            if any(x["state"] == "new" for x in s.items()):
+                s.look()
+        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand()}
+
+    @app.post("/api/director/links")
+    async def add_links(request: Request) -> dict[str, int]:
+        return {"added": links.add(str((await request.json()).get("text") or "")[:20000])}
+
+    @app.put("/api/director/brand")
+    async def put_brand(request: Request) -> dict[str, Any]:
+        b = await request.json()
+        if "stock_key" in b:
+            shelf.save_stock_key(str(b.pop("stock_key")))
+        return shelf.save_brand(b)
+
+    @app.post("/api/director/brand/logo/{which_logo}")
+    async def put_logo(which_logo: str, file: UploadFile = File(...)) -> dict[str, Any]:
+        data = await file.read(20_000_001)
+        if len(data) > 20_000_000:
+            raise ReelForgeError("This logo is too big.", "Use a picture under 20 MB.")
+        await run_in_threadpool(shelf.save_logo, which_logo, data)
+        return shelf.brand()
+
+    @app.delete("/api/director/brand/logo/{which_logo}")
+    def drop_logo(which_logo: str) -> dict[str, Any]:
+        shelf.logo(which_logo).unlink(missing_ok=True)
+        return shelf.brand()
+
+    @app.get("/api/director/brand/logo/{which_logo}")
+    def get_logo(which_logo: str) -> FileResponse:
+        p = shelf.logo(which_logo)
+        if not p.is_file():
+            raise HTTPException(404, "no logo yet")
+        return FileResponse(p)
+
+    @app.post("/api/director/{name}/files")
+    async def add_files(name: str, files: list[UploadFile] = File(...)) -> dict[str, int]:
+        s, n = which(name), 0
+        for up in files:
+            if Path(up.filename or "").suffix.lower() not in VIDEO_EXTS:
+                raise ReelForgeError(f"{up.filename} is not a video.", "Use .mp4 or .mov files.")
+            p = await keep(up, s.folder)
+            try:
+                n += await run_in_threadpool(s.add, p) is not None
+            except ReelForgeError:
+                p.unlink(missing_ok=True)
+                raise
+        return {"added": n}
+
+    @app.post("/api/director/{name}/choose")
+    def choose(name: str) -> dict[str, int]:
+        """Opens the computer's own file window. The videos stay where they are."""
+        s = which(name)
+        if not window.acquire(blocking=False):
+            raise ReelForgeError("The window for choosing files is already open.", "Look behind this window.")
+        try:
+            got = shelf.pick("Choose your clips" if name == "clips" else "Choose videos of creators you like")
+        finally:
+            window.release()
+        return {"added": sum(s.add(p) is not None for p in got)}
+
+    @app.put("/api/director/{name}/order")
+    async def order(name: str, request: Request) -> dict[str, bool]:
+        which(name).order([str(x) for x in (await request.json()).get("ids") or []])
+        return {"ok": True}
+
+    @app.post("/api/director/clips/{vid}/kind")
+    async def kind(vid: str, request: Request) -> dict[str, bool]:
+        shelf.CLIPS.set_kind(vid, str((await request.json()).get("kind")))
+        return {"ok": True}
+
+    @app.delete("/api/director/{name}/{vid}")
+    def remove(name: str, vid: str) -> dict[str, bool]:
+        which(name).remove(vid)
+        return {"ok": True}
+
+    @app.get("/api/director/{name}/{vid}/thumb")
+    def thumb(name: str, vid: str) -> FileResponse:
+        p = which(name).thumb(vid)
+        if not p.is_file():
+            raise HTTPException(404, "no picture yet")
+        return FileResponse(p, media_type="image/jpeg")
