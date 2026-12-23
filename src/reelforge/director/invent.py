@@ -391,7 +391,7 @@ def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int) -> d
     pick = random.Random(f"{seed}{line}")
     craft = SCRIPT + learn.advice("full", book) + teach(pick, 4)
     p = tidy(b.ask(craft, f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\nIDEA: {idea}', schema=script_schema(line), heat=0.45, most=2400, seed=seed % 10000), line)
-    p["ground"], p["letters"] = pick.choice(["paper", "night", "glow"]), "bold"
+    p["ground"], p["letters"] = pick.choice(["paper", "colour", "night"]), "bold"
     return p
 
 

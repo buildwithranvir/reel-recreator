@@ -221,7 +221,7 @@ def like(m: dict | None, u: dict[str, list[float]]) -> float:
         off = max(p25 - m[k], m[k] - p75, 0)
         if k == "still":
             off = max(m[k] - p75, 0)  # less standing still is never a fault
-        out.append(max(0.0, 1 - off / max(1.4 * (p90 - p10), 1e-3)))
+        out.append(max(0.0, 1 - off / max(0.7 * (p90 - p10), 1e-3)))
     return round(10 * float(np.mean(out)), 2)
 
 
