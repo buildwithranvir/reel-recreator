@@ -191,7 +191,8 @@ def faults(p: dict, line: str, also: str = "") -> list[str]:
     if twice and len(p["blocks"]) < 4:
         out.append(f"the same words twice: {', '.join(sorted(twice))[:80]}")
     typed = {x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "code"}
-    lazy = [s for s in shown[1:] if "_" in s and s not in typed or re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
+    named = lambda s: re.search(r"[^\W\d_]{3,}.*\.[a-z0-9]{2,4}$", s, re.I) and not re.match(r"(file|document|doc|data|untitled|test)[\W_]*\d*\.", s, re.I)  # "Biology_Notes.pdf" is what a real file is called
+    lazy = [s for s in shown[1:] if not named(s.strip()) and ("_" in s and s not in typed) or not named(s.strip()) and re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
     if lazy:
         out.append(f'placeholders instead of real contents: {", ".join(lazy[:4])}. Write what would really stand there')
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]

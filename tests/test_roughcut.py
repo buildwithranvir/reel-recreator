@@ -2,6 +2,7 @@
 import numpy as np
 
 from reelforge.director.listen import Heard, Said, load, save, settle
+from reelforge.director import roughcut
 from reelforge.director.roughcut import rough
 
 
@@ -100,3 +101,20 @@ def test_what_ranvir_really_says():
         h.loud[int(w.a * 100):int(w.b * 100)] = -15
     kept = " ".join(x.text for x in rough([h]).lines if x.keep)
     assert kept == "you need two things, firstly, Ollama, जो आप download कर सकते हैं. सबसे पहले, वो सारी PDF को समझता है. so now tell me what we make next."
+
+
+def test_a_thought_of_a_long_line_can_go_alone():
+    import numpy as np
+    from reelforge.director.listen import Heard, Said
+    text = "it runs on your own machine today, so it is a little bit slow, but it does all of it for free, it eats some memory of it, and that is all right"
+    W = [Said(w, round(1 + i * 0.4, 2), round(1.3 + i * 0.4, 2)) for i, w in enumerate(text.split())]
+    h = Heard(W, np.full(int(W[-1].b * 100) + 100, -65.0), "en", W[-1].b + 1)
+    for w in W:
+        h.loud[int(w.a * 100):int(w.b * 100)] = -15
+    full = roughcut.rough([h])
+    assert len(full.lines) == 5 and len(full.pieces) == 1  # divided for the user, not in the film
+    assert [w for x in full.lines for w in x.words] == W
+    less = roughcut.rough([h], {full.lines[3].id: False})
+    assert len(less.pieces) == 2 and "memory" not in " ".join(p.text for p in less.pieces) and not less.lines[3].keep
+    gone = full.lines[3]
+    assert less.pieces[0].b <= gone.a + 0.01 and less.pieces[1].a >= gone.b - 0.01

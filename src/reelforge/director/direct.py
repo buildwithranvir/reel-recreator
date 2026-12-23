@@ -45,7 +45,7 @@ def spoken(cut: Cut, clips: list[Heard]) -> list[Said]:
     kept = {id(w) for x in cut.lines if x.keep for w in x.words}
     out, t = [], 0.0
     for p in cut.pieces:
-        out += [Said(w.text, round(max(0.0, w.a - p.a) + t, 3), round(min(w.b, p.b) - p.a + t, 3), w.sure, f"{p.clip}:{w.a}") for w in clips[p.clip].words
+        out += [Said(w.text, round(max(0.0, w.a - p.a) + t, 3), round(min(w.b, p.b) - p.a + t, 3), w.sure, w.id) for w in clips[p.clip].words
                 if id(w) in kept and (w.a + w.b) / 2 >= p.a and (w.a + w.b) / 2 < p.b]
         t += p.b - p.a
     return out

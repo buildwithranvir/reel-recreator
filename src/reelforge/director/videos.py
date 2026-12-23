@@ -167,7 +167,7 @@ class Maker:
                 raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
             self.now = vid
             self.stop_.clear()
-            again = {"done": 0} if _load(p)["state"] == "done" else {}  # made before: the bar begins anew
+            again = {"done": 0, "progress": None} if _load(p)["state"] == "done" else {}  # made before: the bar begins anew
             _change(p, state="working", error=None, doing="starting", since=time.time(), **again)
             self.thread = threading.Thread(target=self._run, args=(p,), name="reel-editor", daemon=True)
             self.thread.start()

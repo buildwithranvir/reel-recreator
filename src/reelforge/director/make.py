@@ -9,10 +9,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import numpy as np
+
 from ..errors import ReelForgeError
 from . import assemble, broll, direct, doing, edits, hinglish, invent, listen, motion, roughcut
 from .listen import Heard, Said
-from .roughcut import same, plain
 
 log = logging.getLogger(__name__)
 
@@ -236,19 +237,25 @@ def draw(G: list[dict], o: Order, shape: str, work: Path, look: dict | None = No
     return out
 
 
-def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
-    """Listens to the finished video once more: are all words still there, in order?"""
-    with listen.Ears() as e:
-        again = e.hear(out, names)
-    want, got = [plain(w.text) for w in words], [plain(w.text) for w in again.words]
-    k, _ = same([w for w in want if w], [w for w in got if w])
-    doing.say("Comparing what is heard in the finished video with your script")
-    doing.result(f"{k:.0%} of the words are there")
-    return [] if k >= 0.9 else [f"only {k:.0%} of the words were heard again in the finished video"]
+def check_words(out: Path, H: list[Heard], pieces: list) -> list[str]:
+    """Is your voice in the finished video wherever it is in the recording? Compared by loudness, a fifth of a second at a time.
+    Listening for the words again does not work for mixed speech: the same sentence is written in other letters the second time."""
+    doing.say("Comparing the sound of the finished video with your recording", by="This app")
+    L = listen.loudness(listen.sound(out))
+    want = np.concatenate([H[p.clip].loud[round(p.a / listen.STEP):round(p.b / listen.STEP)] - H[p.clip].quiet for p in pieces])
+    n = min(len(L), len(want)) // 20 * 20
+    talk, got = want[:n].reshape(-1, 20).max(1) > 8, L[:n].reshape(-1, 20).max(1)
+    lost = np.flatnonzero(talk & (got < np.percentile(got[talk], 50) - 26)) if talk.any() else np.array([], int)
+    doing.result(f"your voice is there in {1 - len(lost) / max(1, talk.sum()):.0%} of the moments in which you talk")
+    where = sorted({int(i * 0.2) for i in lost})
+    return [f"your voice is missing at {', '.join(f'{t // 60}:{t % 60:02d}' for t in where[:6])}"] if len(lost) > 1 else []
 
 
 def _tag(W: list[Said], heard: list[Said]) -> list[Said]:
     """Words written down before they had ids get the one of the word heard at that time."""
+    if len(W) == len(heard):
+        for w, h in zip(W, heard):
+            w.id = w.id or h.id
     for w in W:
         if not w.id and heard:
             w.id = min(heard, key=lambda h: abs(h.a - w.a)).id
@@ -306,7 +313,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
     film, wave, t = [], [], 0.0
     for p in cut.pieces:
         film.append({"clip": p.clip, "from": p.a, "a": round(t, 3), "b": round(t + p.b - p.a, 3), "text": p.text})
-        wave += [round(min(100.0, max(0.0, (float(L.max()) + 60) * 1.9))) for k in range(max(1, round((p.b - p.a) * 10))) if len(L := H[p.clip].level(p.a + k / 10, p.a + k / 10 + 0.1))]
+        wave += [round(min(100.0, max(0.0, (float(L.mean()) - H[p.clip].quiet + 6) * 3.2))) for k in range(max(1, round((p.b - p.a) * 10))) if len(L := H[p.clip].level(p.a + k / 10, p.a + k / 10 + 0.1))]
         t += p.b - p.a
 
     def script(W: list[Said]) -> list[dict]:
@@ -317,7 +324,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         when = {w.id: w.a for w in heard}
         out = []
         for x in cut.lines:
-            ids = [f"{x.clip}:{w.a}" for w in x.words]
+            ids = [w.id for w in x.words]
             text = " ".join(q for i in ids for q in read.get(i, [])) if x.keep else " ".join(w.text for w in hinglish.roman(None, x.words))
             out.append({"id": x.id, "ids": ids, "text": text or x.text, "clip": x.clip, "from": x.a, "keep": x.keep, "why": x.why, "score": x.score, "at": next((when[i] for i in ids if i in when), None)})
         return out
@@ -345,7 +352,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
             S = direct.sentences(W)
             plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(mind, S, st), o.share, total)]})(story_of(mind, S)))
             for m in plan["moments"]:
-                ids = [w["id"] for w in m["words"]] if m["words"] and m["words"][0].get("id") else [w.id for w in W if m["words"][0]["a"] - 0.001 <= w.a <= m["words"][-1]["a"] + 0.001]
+                ids = [w["id"] for w in m["words"]] if m["words"] and all(w.get("id") for w in m["words"]) else [w.id for w in W if m["words"][0]["a"] - 0.001 <= w.a <= m["words"][-1]["a"] + 0.001]
                 base["moments"].append({"ids": list(dict.fromkeys(ids))})
             base["story"] = plan["story"]
         edits.write(first, base)
@@ -431,9 +438,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         out[shape] = str(f)
         fresh()
     tell(0.98, "listening to the result", step="check")
-    if mind:
-        mind.close()  # both do not fit on the graphics card
-    notes += _keep(work / f"checked-{_stamp([asdict(p) for p in cut.pieces], [w.text for w in heard])}.json", lambda: check_words(Path(next(iter(out.values()))), heard, o.names))
+    notes += check_words(Path(next(iter(out.values()))), H, cut.pieces)
     fresh()
     r = {"files": out, "seconds": round(total, 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}

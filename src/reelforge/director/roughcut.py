@@ -5,7 +5,7 @@ Taking out something that was meant is worse than leaving something in. Whatever
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rapidfuzz import fuzz
 
@@ -40,7 +40,7 @@ class Line:
 
     @property
     def id(self) -> str:
-        return f"{self.clip}:{self.words[0].a}"
+        return self.words[0].id
 
     @property
     def keys(self) -> list[str]:
@@ -196,8 +196,46 @@ def edges(h: Heard, first: Said, last: Said, before: float, after: float) -> tup
     return max(a0, a - 0.06), min(b0, b + 0.1)
 
 
+def parts(x: Line, most: int = 14, least: int = 4) -> list[Line]:
+    """A long line in its thoughts, divided at commas, so that one of them can be taken out by itself."""
+    if len(x.words) <= most:
+        return [x]
+    runs: list[list[Said]] = [[]]
+    for i, w in enumerate(x.words):
+        runs[-1].append(w)
+        if re.search(r"[,;:.!?।]$", w.text) and len(runs[-1]) >= least and len(x.words) - i - 1 >= least:
+            runs.append([])
+    if len(runs) == 1:
+        return [x]
+    out = []
+    for i, r in enumerate(runs):
+        z = runs[i + 1][0].a if i + 1 < len(runs) else 1e9
+        out.append(replace(x, words=r, cut=[w for w in x.cut if (i == 0 or w.a >= r[0].a) and w.a < z]))
+    return out
+
+
+def whole(L: list[Line]) -> list[Line]:
+    """The lines that stay; thoughts of one line that both stay are one again, so that no cut comes between them."""
+    out: list[Line] = []
+    last = None
+    for x in L:
+        if x.keep and out and last is not None and last.keep and last.take == x.take and last.clip == x.clip and last.a < x.a:
+            out[-1] = replace(out[-1], words=out[-1].words + x.words, cut=out[-1].cut + x.cut)
+        elif x.keep:
+            out.append(x)
+        last = x
+    return out
+
+
 def rough(clips: list[Heard], keep: dict[str, bool] | None = None) -> Cut:
     """keep: what the user decided about a line, by its id. It counts more than anything found out here."""
+    for i, h in enumerate(clips):  # every word gets a name of its own, also when two begin at the same moment
+        there: set[str] = set()
+        for w in h.words:
+            w.id = f"{i}:{w.a}"
+            while w.id in there:
+                w.id += "+"
+            there.add(w.id)
     L = [x for i, h in enumerate(clips) for x in lines_of(i, h)]
     unsure: list[str] = []
     for x in L:
@@ -255,12 +293,13 @@ def rough(clips: list[Heard], keep: dict[str, bool] | None = None) -> Cut:
                 x.keep, x.why = False, "broke off"
                 unsure.append(f'Left out, because it breaks off: "{x.text}"')
     L.sort(key=lambda x: (min(L_.clip * 1e6 + L_.a for L_ in groups[x.take]), x.clip, x.a))
+    L = [y for x in L for y in parts(x)]
     for x in L:
         if (mine := (keep or {}).get(x.id)) is not None and mine != x.keep:
             x.keep, x.why = mine, "" if mine else "you took it out"
     # ---- the pieces of film
     pieces: list[Piece] = []
-    for x in L:
+    for x in whole(L):
         if not x.keep:
             continue
         h = clips[x.clip]

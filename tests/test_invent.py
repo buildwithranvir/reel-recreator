@@ -116,3 +116,10 @@ def test_small_repairs_without_asking_again():
     assert [x["text"] for x in q["blocks"][0]["parts"]] == ["Analyze leads", "Q3 report"]
     assert [x["text"] for x in q["blocks"][1]["parts"]] == ["Terms of Service"]
     assert [e["on"] for e in q["beats"]] == ["a1", "b1"]  # what is gone cannot be acted on
+
+
+def test_a_real_file_name_is_no_placeholder():
+    plan = lambda name: {"title": "It reads *everything*", "layout": "center", "links": [], "beats": [], "blocks": [{"id": "a", "look": "card", "name": "Notes", "parts": [{"id": "a1", "kind": "row", "text": name}]}]}
+    lazy = lambda name: any("placeholder" in f for f in invent.faults(plan(name), "it reads it"))
+    assert not lazy("Biology_Notes.pdf") and not lazy("exam-chapter-3.pdf")
+    assert lazy("file_1.pdf") and lazy("my_text") and lazy("Data 1")

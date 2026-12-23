@@ -193,3 +193,28 @@ def test_words_in_the_time_of_others():
     assert out[0].a == 1.0 and out[3].b <= 1.6 and all(p.b <= q.a + 0.001 for p, q in zip(out, out[1:]))
     assert [w.text for w in make.reword(out, [w.id for w in out[:4]], "download")] == ["download", "now"]
     assert [w.text for w in make.reword(W, ["0:1", "0:2"], "")] == ["now"] and make.reword(W, ["7:7"], "x") == W
+
+
+def test_words_that_begin_together_stay_two(work, monkeypatch):
+    run, board, do, E, made = work
+    h = talk()
+    h.words[10].a = h.words[9].a
+    monkeypatch.setattr(make, "hear", lambda *a: [h])
+    run()
+    ids = [w[0] for w in board()["words"]]
+    assert len(set(ids)) == len(ids) and [w[1] for w in board()["words"]][:20] == [w.text for w in h.words][:20]
+
+
+def test_a_missing_voice_is_noticed(tmp_path, monkeypatch):
+    from reelforge.director import listen
+    from reelforge.director.roughcut import rough
+    h = talk()
+    P = rough([h]).pieces
+    loud = np.concatenate([h.loud[round(p.a * 100):round(p.b * 100)] for p in P])
+    monkeypatch.setattr(listen, "sound", lambda p: None)
+    monkeypatch.setattr(listen, "loudness", lambda a: loud + 3)
+    assert make.check_words(tmp_path, [h], P) == []
+    hole = loud.copy()
+    hole[300:400] = -70
+    monkeypatch.setattr(listen, "loudness", lambda a: hole)
+    assert "0:03" in make.check_words(tmp_path, [h], P)[0]

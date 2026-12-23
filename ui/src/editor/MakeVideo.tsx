@@ -120,7 +120,7 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
 function left(v: MadeVideo, now: number): string {
   const g = v.progress;
   if (g?.step !== "graphics" || !g.graphic) return g?.step === "film" || g?.step === "check" ? "The graphics are done, the rest is quicker." : "The graphics take longest, several minutes each.";
-  if (!g.each.length) return "How long it will take can be told after the first graphic.";
+  if (!g.each.length) return v.files.length ? "Graphics that did not change are used again, so this is quicker than the first time." : "How long it will take can be told after the first graphic.";
   const each = g.each.reduce((a, b) => a + b, 0) / g.each.length;
   const s = each * (g.graphic.total - g.graphic.at - 1) + Math.max(30, each - (now - g.since));
   return `About ${Math.max(1, Math.round(s / 60))} min until the graphics are done, then the video is put together.`;
