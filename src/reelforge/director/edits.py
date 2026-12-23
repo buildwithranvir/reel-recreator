@@ -115,6 +115,8 @@ def do(op: dict, board: dict) -> Callable[[dict], None]:
         return lambda d: _graphic(d, gid).update(gone=bool(op.get("gone", True)))
     if what == "graphic_ask" and text:
         return lambda d: (_graphic(d, gid).update(gone=False), _graphic(d, gid)["steps"].append({"ask": text}))
+    if what == "graphic_make" and text:  # from nothing, as described
+        return lambda d: d["graphics"].__setitem__(gid, {"gone": False, "fresh": True, "steps": [{"ask": text}]})
     if what == "graphic_new":
         return lambda d: (_graphic(d, gid).update(gone=False), _graphic(d, gid)["steps"].append({"new": len(_graphic(d, gid)["steps"]) + 1}))
     if what == "graphic_words":
@@ -153,14 +155,15 @@ You see the lines of the video with their numbers (OUT means it was cut out), an
 do:
   cut_line: takes line "number" out of the video.  bring_back_line: puts a line marked OUT back in.
   change_graphic: changes graphic "number"; "text" says exactly what should be different, as an instruction to the motion designer, with everything the user said about it.
-  other_graphic: throws graphic "number" away and invents a completely different one, when the user dislikes it without saying what should be different.
+  other_graphic: throws graphic "number" away and makes a completely different one ("make it again", "dobara banao", "I don't like it"). "text" is everything the user said it should show, or empty when they said nothing about that.
   remove_graphic: takes graphic "number" away; the speaker is seen instead.
   add_graphic: makes a new graphic for line "number"; "text" says what it should show, or is empty.
   fix_words: a wrong word in the subtitles; "text" is how it stands there now, "to" how it should be written.
   subtitles_off, subtitles_on.
   colour: "text" is the new main colour of the graphics as a hex code such as #ff5500.  dark, light: the background of the graphics.
   cannot: everything else (music, zoom, speed, filters, transitions, voice, new footage, ...); "text" names it in a few words.
-"All graphics" means one instruction for each graphic. If you are not sure which line is meant, take the one whose words fit best."""
+"All graphics" means one instruction for each graphic. Never drop anything the user described. "Make graphic 2 again with a phone that rings" is other_graphic with the text "a phone that rings".
+Take a line only when it really has the words or the meaning the user speaks of. When no line fits, use cannot with the text "no line about ..."."""
 DO = ["cut_line", "bring_back_line", "change_graphic", "other_graphic", "remove_graphic", "add_graphic", "fix_words", "subtitles_off", "subtitles_on", "colour", "dark", "light", "cannot"]
 
 
@@ -181,13 +184,16 @@ def understand(b, text: str, board: dict) -> tuple[list[dict], list[str]]:
         g = G[n] if 0 <= n < len(G) else None
         short = lambda s: s if len(s) < 60 else s[:57].rstrip() + "..."
         if k in ("cut_line", "bring_back_line") and line:
+            if line["keep"] == (k != "cut_line"):
+                told.append(f"“{short(line['text'])}” is {'in the video' if line['keep'] else 'left out'} already")
+                continue
             ops.append({"do": "line", "id": line["id"], "keep": k != "cut_line"})
             told.append(f"{'Cut out' if k == 'cut_line' else 'Brought back'}: “{short(line['text'])}”")
         elif k in ("change_graphic", "other_graphic", "remove_graphic") and g:
             if k == "change_graphic" and not t:
                 continue
-            ops.append({"do": {"change_graphic": "graphic_ask", "other_graphic": "graphic_new", "remove_graphic": "graphic_gone"}[k], "id": g["id"], "text": t})
-            told.append({"change_graphic": f"Graphic {n + 1}: {t}", "other_graphic": f"Graphic {n + 1}: a completely different one", "remove_graphic": f"Graphic {n + 1} removed"}[k])
+            ops.append({"do": {"change_graphic": "graphic_ask", "other_graphic": "graphic_make" if t else "graphic_new", "remove_graphic": "graphic_gone"}[k], "id": g["id"], "text": t})
+            told.append({"change_graphic": f"Graphic {n + 1}: {t}", "other_graphic": f"Graphic {n + 1} made anew" + (f": {t}" if t else ""), "remove_graphic": f"Graphic {n + 1} removed"}[k])
         elif k == "add_graphic" and line and line["keep"]:
             ops.append({"do": "add", "line": line["id"], "text": t})
             told.append(f"New graphic for “{short(line['text'])}”")
@@ -208,7 +214,7 @@ def understand(b, text: str, board: dict) -> tuple[list[dict], list[str]]:
             ops.append({"do": "look", "mode": k})
             told.append(f"Graphics on a {k} background")
         elif k == "cannot":
-            told.append(f"Not possible here yet: {t or 'this'}")
+            told.append(f"{t[0].upper()}{t[1:]} was found" if t.lower().startswith("no line") else f"Not possible here yet: {t or 'this'}")
     return ops, told
 
 

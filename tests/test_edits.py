@@ -167,10 +167,15 @@ def test_in_the_users_own_words(work):
     b, q = board(), E.read()["requests"][0]
     assert q["state"] == "done" and "Cut out" in q["answer"] and "Not possible here yet: louder music" in q["answer"]
     assert not b["lines"][2]["keep"] and made["changed"] == [(True, "bigger phone")] and "first line" in b["subtitles"]["wide"][0]["text"]
+    Gemma.ops = [op("other_graphic", 1, "a phone that rings"), op("cut_line", 3), op("cannot", 0, "no line about cats")]
+    E.ask("make it again with a phone that rings, cut the last line and the one about cats")
+    run()
+    q = E.read()["requests"][1]["answer"]
+    assert made["changed"][-1] == (False, "a phone that rings") and "left out already" in q and "No line about cats was found" in q
     Gemma.ops = [op("cannot", 0, "a zoom")]
     E.ask("zoom in")
     run()
-    assert E.read()["requests"][1]["state"] == "failed" and Gemma.asked.count("instructions") == 2
+    assert E.read()["requests"][2]["state"] == "failed" and Gemma.asked.count("instructions") == 3
 
 
 def test_a_change_while_it_works_is_taken_in(work, monkeypatch):
