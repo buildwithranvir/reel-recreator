@@ -59,7 +59,7 @@ def test_weak_plans_are_refused_with_a_reason():
 
 @draws
 def test_all_kinds_and_all_events_are_drawn_in_both_shapes(tmp_path):
-    texts = {"code": "ask()|check()", "icons": "mail|bot", "chips": "fast|free", "number": "$1,200", "icon": ""}
+    texts = {"code": "ask()|check()", "icons": "mail|bot", "chips": "fast|free", "number": "$1,200", "icon": "", "bars": "Paid 90|Yours 60", "huge": "60 lines", "draw": "M10 90 L50 10 L90 90 Z"}
     parts = [{"kind": k, "text": texts.get(k, "Some words"), "icon": "mail", "n": 9, "value": 60} for k in invent.KINDS]
     shots = []
     for i in range(0, len(parts), 4):
@@ -69,7 +69,7 @@ def test_all_kinds_and_all_events_are_drawn_in_both_shapes(tmp_path):
         shots += [(f"{s}{i}", motion.Shot("studio", {"plan": p | {"blocks": [{**b, "parts": [{**x, "id": f"{b['id']}{k + 1}"} for k, x in enumerate(b["parts"])]} for b in p["blocks"]]}, "words": shot(plan()).props["words"]}, 6.0, s))
                   for s in ("wide", "tall")]
     for name, (faults, sheet) in invent.look(shots, tmp_path).items():
-        assert sheet and not [f for f in faults if "nothing happens" not in f], (name, faults)
+        assert sheet and not [f for f in faults if "nothing happens" not in f and "mostly empty" not in f], (name, faults)
 
 
 @draws

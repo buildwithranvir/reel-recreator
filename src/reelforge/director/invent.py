@@ -357,6 +357,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     craft = [SCRIPT + (BESIDE if small else "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
+    hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
     brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small else f'\nGROUND: {free[tries.index(q) % len(free)] if q in tries else free[0]}')
     shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
@@ -375,6 +376,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             try:
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
                 q.plan["ground"] = "night" if small else free[i % len(free)]
+                q.plan["letters"] = hands[i % len(hands)]
             except ValueError:  # an answer cut off in the middle
                 q.faults = ["the plan was too long: fewer blocks and parts"]
                 doing.result("the design became too long and is not used")

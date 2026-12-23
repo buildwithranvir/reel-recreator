@@ -90,9 +90,15 @@ def mistakes(faults: list[str]) -> None:
 
 
 # ---- what worked ----------------------------------------------------------------------------------------------------
+def bar() -> float:
+    """How good is good: better than most of its own latest work. It is a strict judge of itself, so a fixed mark would never be reached."""
+    L = sorted(r["score"] for r in know()["rounds"][-40:] if r.get("ok"))
+    return max(3.4, L[int(len(L) * 0.55)]) if len(L) >= 5 else 3.4
+
+
 def worked(line: str, plan: dict, score: float, place: str) -> None:
     """A design of its own that came out clean and is understood becomes an example for later ones."""
-    if not plan or score < 6.2:
+    if not plan or score < bar():
         return
     p = {k: v for k, v in plan.items() if k in ("see", "title", "layout", "ground", "letters", "blocks", "links", "beats")}
 

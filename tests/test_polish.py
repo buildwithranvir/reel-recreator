@@ -111,7 +111,7 @@ def test_mistakes_are_remembered_and_fade_when_they_stop():
 
 
 def test_only_good_work_becomes_an_example_and_it_stays_varied():
-    learn.worked("bad one", plan(), 4, "full")
+    learn.worked("bad one", plan(), 3, "full")
     for i in range(learn.BEST + 20):
         learn.worked(f"line about laptops number {i}", plan("row" if i % 5 else "hub"), 7 + i % 3 / 10, "full")
     B = learn.know()["best"]

@@ -44,7 +44,7 @@ export default ({ plan, words = [] }, c) => {
       const v = {};
       for (const k in q.base) v[k] = q.at(k, t);
       q.v = v;
-      const o = clamp(v.o) * (1 - 0.68 * clamp(v.dim));
+      const o = clamp(v.o) * (1 - 0.5 * clamp(v.dim));
       e.style.visibility = o < 0.004 ? "hidden" : "";
       e.style.opacity = o.toFixed(3);
       e.style.transform = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) rotate(${v.r.toFixed(2)}deg) scale(${v.s.toFixed(4)})`;
@@ -218,7 +218,13 @@ export default ({ plan, words = [] }, c) => {
     while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
   }
   const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
-  if (!tall && blocks.length > 1 && ["column", "row"].includes(P.layout)) {
+  if (!tall && blocks.length > 3 && ["row", "steps", "column"].includes(P.layout)) {
+    // many things in one line become small: in two rows they are large. The order stays the same
+    const big = () => Math.min(room.w / inner.offsetWidth, room.h / inner.offsetHeight), was = P.layout, now = big();
+    inner.classList.replace(was, "grid");
+    if (blocks.length > 4) inner.style.gridTemplateColumns = "repeat(3, max-content)";
+    if (big() < now * 1.15) inner.classList.replace("grid", was), (inner.style.gridTemplateColumns = "");
+  } else if (!tall && blocks.length > 1 && ["column", "row"].includes(P.layout)) {
     // side by side or one below the other: whichever lets it be larger
     const big = () => Math.min(room.w / inner.offsetWidth, room.h / inner.offsetHeight), was = P.layout, now = big(), other = was === "row" ? "column" : "row";
     inner.classList.replace(was, other);
@@ -541,14 +547,14 @@ export default ({ plan, words = [] }, c) => {
     if (t < 1) {
       let p = 0.1;
       for (const b of [...busy, out]) (b - p > 2.6 && bad.push(`nothing happens between ${p.toFixed(1)}s and ${b.toFixed(1)}s`)), (p = Math.max(p, b));
-      if (blocks.length && Z < 0.8) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
+      if (blocks.length && Z < (c.clear ? 0.8 : 0.95)) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
     }
     const W = innerWidth, H = innerHeight, head = title ? T.getBoundingClientRect() : null;
     if (t > dur * 0.5 && t < out && blocks.length && !(eye.v?.k > 0.03)) {
       const L = life.filter((x) => x.a <= t && x.z > t).map((x) => x.q.e.getBoundingClientRect());
       if (L.length && !c.clear) {
         const w = Math.max(...L.map((r) => r.right)) - Math.min(...L.map((r) => r.left)), h = Math.max(...L.map((r) => r.bottom)) - Math.min(...L.map((r) => r.top));
-        if ((w * h) / (room.w * room.h) < (tall ? 0.24 : 0.27)) bad.push("the picture is mostly empty: use larger blocks with more in them, another layout, or one huge thing");
+        if ((w * h) / (room.w * room.h) < (tall ? 0.26 : 0.36)) bad.push("the picture is mostly empty: use larger blocks with more in them, another layout, or one huge thing");
       }
     }
     for (const id in nodes) {
