@@ -118,3 +118,16 @@ def test_a_clip_is_described_from_one_sheet(tmp_path):
             return {"what": "a test card", "usable": True}
 
     assert broll.describe(B(), p, tmp_path / "s" / "x.jpg")["what"] == "a test card"
+
+
+def test_floating_graphics_fill_what_the_full_ones_leave():
+    S = direct.sentences(words("This is how the video opens today. " + "A small model runs on your own laptop without any internet. " * 8))
+    total = S[-1].b + 0.5
+    want = [(2, 2, 9, "full"), (4, 4, 5, "beside"), (5, 5, 5, "full")]
+    full = direct.moments(S, want, 0.2, total)
+    side = direct.asides(S, want, full, 0.4, total)
+    assert len(full) >= 1 and len(side) >= 2 and all(m.a >= 1.0 for m in side)
+    for m in side:
+        assert direct.BESIDE[0] <= m.b - m.a <= direct.BESIDE[1] + 0.6
+        assert not any(m.a < q.b and m.b > q.a for q in [*full, *[x for x in side if x is not m]])
+    assert direct.asides(S, want, full, 0, total) == [] or sum(m.b - m.a for m in direct.asides(S, want, full, 0, total)) <= 1

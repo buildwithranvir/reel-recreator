@@ -116,7 +116,7 @@ def asides(S: list[Sentence], wanted: list[tuple], there: list[Moment], share: f
     out: list[Moment] = []
     room = share * total
     L = [(i, min(j, len(S) - 1), h + (4 if how == "beside" else 0)) for i, j, h, how in (q if len(q) > 3 else (*q, "full") for q in wanted)]
-    L += [(i, i, h / 3) for i, _, h in rules(S)]
+    L += [(i, i, h / 3) for i, _, h in rules(S)] + [(i, i, 0.1) for i in range(len(S))]
     for i, j, _ in sorted(L, key=lambda q: -q[2]):
         while j > i and S[j].b - S[i].a > BESIDE[1]:
             j -= 1
@@ -126,7 +126,7 @@ def asides(S: list[Sentence], wanted: list[tuple], there: list[Moment], share: f
         while W[-1].b - W[0].a > BESIDE[1] and len(W) > 3:  # one very long sentence: its beginning
             W.pop()
         m = span([w for s in S for w in s.words], sum(len(s.words) for s in S[:i]), sum(len(s.words) for s in S[:i]) + len(W) - 1, total)
-        if not BESIDE[0] <= m.b - m.a <= BESIDE[1] + 0.6 or m.a < 1.0 or m.b - m.a > room + 1 or any(m.a < q.b + 0.8 and m.b > q.a - 0.8 for q in [*there, *out]):
+        if not BESIDE[0] <= m.b - m.a <= BESIDE[1] + 0.6 or m.a < 1.0 or m.b - m.a > room + 1 or any(m.a < q.b and m.b > q.a for q in there) or any(m.a < q.b + 0.8 and m.b > q.a - 0.8 for q in out):
             continue
         out.append(m)
         room -= m.b - m.a
