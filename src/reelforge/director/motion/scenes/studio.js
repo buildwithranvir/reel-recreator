@@ -1,0 +1,519 @@
+// Builds and plays what the AI thought up for one spoken moment. The AI decides what is on screen, what is inside what, what is connected,
+// and what happens to which part on which word. This file knows no finished pictures: it gives the parts their looks, their weight and their room.
+// props: {plan, words: [[word, seconds], ...]}
+// plan: {title: "It *forgets* you", layout, blocks: [{id, look, name, icon, size, parts: [{id, kind, text, icon, n, value}]}], links: [{from, to, look}], beats: [{word, act, on, to, value, text}]}
+import { icon, known } from "./parts.js";
+
+const flat = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+export default ({ plan, words = [] }, c) => {
+  const { world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, box, place } = c;
+  const P = structuredClone(plan), nodes = {}, A = []; // everything that moves
+  const css = (e, o) => (Object.assign(e.style, o), e);
+
+  // ---- time: when a word is said. The nth beat on the same word takes its nth saying
+  const said = (w, after = 0) => {
+    const k = flat(w || "");
+    if (!k) return null;
+    const L = words.filter(([x]) => flat(x) === k).map((x) => x[1]);
+    return L.find((x) => x >= after - 0.01) ?? L.at(-1) ?? null;
+  };
+
+  // ---- things that move: every property is a list of small moves on a clock
+  const REST = { x: 0, y: 0, s: 1, r: 0, o: 1, blur: 0, dim: 0, glow: 0 };
+  const SHAPE = { out: ease.out, soft: ease.soft, in: ease.in, io: ease.io, line: ease.line };
+  const mover = (e, base = {}) => {
+    const q = { e, base: { ...REST, ...base }, tw: {}, paint: [] };
+    q.to = (goal, t, d = 0.7, z = "out") => {
+      for (const k in goal) (q.tw[k] ||= []).push({ t, d, z, b: goal[k] }), q.tw[k].sort((m, n) => m.t - n.t);
+      return q;
+    };
+    q.at = (k, t) => {
+      let v = q.base[k];
+      const L = q.tw[k] || [];
+      for (let i = 0; i < L.length; i++) {
+        const m = L[i];
+        if (t < m.t) break;
+        const stop = L[i + 1] ? Math.min(t, L[i + 1].t) : t; // the next move takes over from where this one had got to
+        const x = m.z === "spring" ? spring(stop, m.t, { dur: m.d, bounce: 0.18 }) : m.z === "bounce" ? spring(stop, m.t, { dur: m.d, bounce: 0.45 }) : SHAPE[m.z](clamp((stop - m.t) / m.d));
+        v = lerp(v, m.b, x);
+      }
+      return v;
+    };
+    q.draw = (t) => {
+      const v = {};
+      for (const k in q.base) v[k] = q.at(k, t);
+      q.v = v;
+      const o = clamp(v.o) * (1 - 0.68 * clamp(v.dim));
+      e.style.visibility = o < 0.004 ? "hidden" : "";
+      e.style.opacity = o.toFixed(3);
+      e.style.transform = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) rotate(${v.r.toFixed(2)}deg) scale(${v.s.toFixed(4)})`;
+      e.style.filter = v.blur > 0.15 ? `blur(${v.blur.toFixed(1)}px)` : "";
+      if ("glow" in q.tw) e.style.setProperty("--glow", clamp(v.glow).toFixed(3));
+      for (const f of q.paint) f(t, v);
+    };
+    A.push(q);
+    return q;
+  };
+
+  // ---- the headline: words come as they are spoken, one of them in the accent colour
+  const T = box.w > 0 ? el("div", "st-title display", world) : null, heads = [];
+  const title = String(P.title || "").trim();
+  if (title) {
+    let hot = false, last = 0.05;
+    for (const raw of title.split(/\s+/)) {
+      if (raw.startsWith("*")) hot = true;
+      const w = raw.replace(/\*/g, ""), e = el("span", hot ? "hot" : "", T, w), s = said(w, last - 0.2);
+      if (/\*[.,!?:]*$/.test(raw) && (raw.length > 1 || !hot)) hot = false;
+      T.append(" ");
+      const t0 = s !== null && s < last + 1.6 ? Math.max(last, s - 0.12) : last;
+      last = t0 + 0.09;
+      heads.push(mover(e, { o: 0, y: 26, blur: 9 }).to({ o: 1, y: 0, blur: 0 }, t0, 0.55));
+    }
+  }
+
+  // ---- building
+  const stage = el("div", "st-stage", world);
+  const inner = el("div", `st-lay ${P.layout || "row"}${tall ? " tall" : ""}`, stage);
+  const tint = (e, n) => icon(n, 24, e);
+  const value = (p, d = 0) => (Number.isFinite(+p.value) ? clamp(+p.value, 0, 100) : d);
+
+  const KIND = {
+    row(e, p, q) {
+      if (p.icon && p.icon !== "none") tint(el("span", "st-ic", e), p.icon);
+      q.text = el("span", "st-t", e, p.text);
+      q.mark = el("span", "st-mark", e);
+    },
+    text(e, p, q) {
+      q.text = el("span", "st-t display", e, p.text);
+    },
+    chips(e, p, q) {
+      q.bits = String(p.text).split("|").map((x) => x.trim()).filter(Boolean).slice(0, 6).map((x) => el("span", "st-chip", e, x));
+    },
+    icons(e, p, q) {
+      q.bits = String(p.text || p.icon).split(/[|,]/).map((x) => x.trim()).filter(Boolean).slice(0, 8).map((x) => {
+        const b = el("span", "st-ic big", e);
+        tint(b, x);
+        return b;
+      });
+    },
+    icon(e, p, q) {
+      q.pic = el("span", "st-hero", e);
+      icon(p.icon && p.icon !== "none" ? p.icon : p.text, 120, q.pic);
+    },
+    bubble_me: (e, p, q) => (q.text = el("span", "st-t", e, p.text)),
+    bubble_ai: (e, p, q) => (q.text = el("span", "st-t", e, p.text)),
+    input(e, p, q) {
+      q.text = el("span", "st-t", e, p.text);
+      q.type = true;
+      q.caret = el("i", "caret", e);
+      tint(el("span", "st-send", e), "arrow-right");
+    },
+    code(e, p, q) {
+      q.bits = String(p.text).split("|").slice(0, 6).map((x) => el("div", "", e, x.trim() || " "));
+    },
+    page(e, p, q) {
+      if (p.text) q.text = el("b", "", e, p.text);
+      q.bits = [...Array(Math.max(3, Math.min(7, +p.n || 4)))].map((_, i) => css(el("i", "", e), { width: `${[96, 88, 93, 72, 90, 81, 60][i]}%` }));
+    },
+    tiles(e, p, q) {
+      const n = Math.max(3, Math.min(60, Math.round(+p.n || 24))), cols = n <= 6 ? n : Math.ceil(Math.sqrt(n * 2.2));
+      const g = css(el("div", "st-grid", e), { gridTemplateColumns: `repeat(${cols},1fr)` });
+      q.bits = [...Array(n)].map(() => el("i", "", g));
+      if (p.text) q.text = el("span", "st-t", e, p.text);
+      q.fill = value(p, 100);
+    },
+    number(e, p, q) {
+      q.num = el("span", "st-num display", e, p.text);
+      q.count = true;
+    },
+    meter(e, p, q) {
+      if (p.text) q.text = el("span", "st-t", e, p.text);
+      q.pct = p.show === false ? null : el("span", "st-pct", e);
+      q.bar = el("i", "", el("div", "st-bar", e));
+      q.fill = value(p, 0);
+    },
+    ring(e, p, q) {
+      const s = svg("svg", { viewBox: "0 0 120 120", width: 220, height: 220 }, e);
+      svg("circle", { cx: 60, cy: 60, r: 50, class: "st-ring0" }, s);
+      q.arc = svg("circle", { cx: 60, cy: 60, r: 50, class: "st-ring1", pathLength: 100, transform: "rotate(-90 60 60)" }, s);
+      q.num = el("span", "st-num display", e, "");
+      if (p.text) q.text = el("span", "st-t", e, p.text);
+      q.fill = value(p, 0);
+      q.ring = true;
+    },
+    wave(e, p, q) {
+      q.bits = [...Array(44)].map(() => el("i", "", e));
+      q.wave = true;
+    },
+    trend(e, p, q) {
+      const up = value(p, 100) >= 50, s = svg("svg", { viewBox: "0 0 400 170", class: "st-trend" }, e);
+      const d = up ? "M6 150C80 146 120 128 170 118S260 84 300 58S360 24 392 14" : "M6 18C70 26 110 30 160 62S250 96 300 128S360 150 392 154";
+      svg("path", { d: d + (up ? "V168H6Z" : "V168H6Z"), class: "st-area" }, s);
+      q.line = svg("path", { d, class: "st-line", pathLength: 1 }, s);
+      q.area = s.firstChild;
+      if (p.text) q.text = el("span", "st-t", e, p.text);
+    },
+  };
+
+  const blocks = (P.blocks || []).slice(0, 5);
+  blocks.forEach((b, i) => {
+    const e = el("div", `st-block ${b.look || "card"} ${b.size || "medium"}`, inner), q = mover(e, { o: 0, y: 46, s: 0.965, blur: 7 });
+    Object.assign(q, { id: b.id, kind: "block", parts: [], i, b });
+    nodes[b.id] = q;
+    if (b.look === "window") {
+      const top = el("div", "st-top", e);
+      for (let k = 0; k < 3; k++) el("i", "", top);
+      q.name = el("span", "", top, b.name || "");
+      if (b.icon && b.icon !== "none") tint(top, b.icon);
+    } else if (b.name || (b.icon && b.icon !== "none")) {
+      const h = el("div", "st-name", e);
+      if (b.icon && b.icon !== "none") (q.pic = el("span", "st-ic", h)), icon(b.icon, 24, q.pic);
+      if (b.name) q.name = el("span", "", h, b.name);
+      if (!(b.parts || []).length) h.classList.add("only");
+    }
+    q.badge = el("span", "st-badge", e);
+    q.hold = (b.parts || []).length ? el("div", "st-in", e) : null;
+    (b.parts || []).slice(0, 7).forEach((p, k) => {
+      const kind = KIND[p.kind] ? p.kind : "row", pe = el("div", `st-p ${kind}`, q.hold), m = mover(pe, { o: 0, y: 22 });
+      Object.assign(m, { id: p.id || b.id + (k + 1), kind, p, of: q, fill: null });
+      KIND[kind](pe, p, m);
+      m.badge = kind === "row" ? m.mark : el("span", "st-badge", pe);
+      q.parts.push(m);
+      nodes[m.id] = m;
+    });
+  });
+
+  // ---- arranging: the hub stands in the middle, its friends on both sides
+  if (P.layout === "hub" && blocks.length > 2) {
+    const L = el("div", "st-side", inner), R = el("div", "st-side", inner), [hub, ...rest] = blocks.map((b) => nodes[b.id].e);
+    inner.append(L, hub, R);
+    rest.forEach((e, k) => (k % 2 ? R : L).append(e));
+    if (rest.length === 1) R.remove();
+  }
+  // how large it may be: it fills the room it has, whatever is in it
+  const th = title ? T.offsetHeight : 0;
+  css(T, { left: box.x + "px", top: box.y + "px", width: box.w + "px" });
+  if (title) {
+    let f = tall ? 92 : place === "full" ? 92 : 68;
+    T.style.fontSize = f + "px";
+    while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
+  }
+  const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
+  if (!tall && blocks.length > 1 && ["column", "row"].includes(P.layout)) {
+    // side by side or one below the other: whichever lets it be larger
+    const big = () => Math.min(room.w / inner.offsetWidth, room.h / inner.offsetHeight), was = P.layout, now = big(), other = was === "row" ? "column" : "row";
+    inner.classList.replace(was, other);
+    if (big() < now * 1.3 || (was === "row" && now > 1)) inner.classList.replace(other, was);
+  }
+  const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, tall ? 1.7 : 1.75) : 1;
+  const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
+  css(stage, { left: room.x + (room.w - iw * Z) / 2 + "px", top: room.y + (title ? free / 2 - 0 : lift) + "px", width: iw + "px", height: ih + "px", transform: `scale(${Z})` });
+  if (title) T.style.top = box.y + free / 2 + (blocks.length ? 0 : (box.h - T.offsetHeight) / 2 - free / 2) + "px";
+
+  // ---- where everything lies at rest, measured once
+  const base = stage.getBoundingClientRect(), k0 = base.width / iw || 1;
+  for (const id in nodes) {
+    const r = nodes[id].e.getBoundingClientRect(), v = nodes[id].base;
+    nodes[id].r = { w: r.width / k0 / v.s, h: r.height / k0 / v.s };
+  }
+  const rect = (q) => {
+    let x = 0, y = 0;
+    for (let e = q.e; e && e !== stage; e = e.offsetParent) (x += e.offsetLeft), (y += e.offsetTop);
+    return { x, y, w: q.e.offsetWidth, h: q.e.offsetHeight, cx: x + q.e.offsetWidth / 2, cy: y + q.e.offsetHeight / 2 };
+  };
+  for (const id in nodes) nodes[id].at0 = rect(nodes[id]);
+
+  // ---- what happens when
+  const beats = (P.beats || []).slice(0, 14).filter((b) => nodes[b.on]);
+  let prev = 0;
+  for (const b of beats) {
+    const s = said(b.word, prev - 0.3);
+    b.t = Math.min(dur - 1.1, Math.max(s === null ? prev + 0.5 : s - 0.08, 0.25));
+    prev = b.t;
+  }
+  beats.sort((m, n) => m.t - n.t);
+  // coming in: on its own "show" beat, else with its block; a block without one comes in with the first ones
+  const first = (id) => beats.find((b) => b.act === "show" && b.on === id)?.t;
+  const used = (q) => Math.min(...[q, ...(q.parts || [])].flatMap((m) => beats.filter((b) => (b.on === m.id && b.act !== "show") || b.to === m.id).map((b) => b.t)), Infinity);
+  let n0 = 0;
+  const early = blocks.map((b) => nodes[b.id]).filter((q) => first(q.id) === undefined);
+  if (blocks.length && !early.length) early.push(nodes[beats.find((b) => b.act === "show" && nodes[b.on].kind === "block")?.on] || nodes[blocks[0].id]);
+  for (const b of blocks) {
+    const q = nodes[b.id], own = first(b.id), kids = q.parts.map((m) => first(m.id)).filter((x) => x !== undefined);
+    let t = early.includes(q) ? 0.15 + 0.16 * n0++ : own;
+    t = Math.min(t, Math.max(0.1, Math.min(used(q), ...kids) - 0.45)); // it is there before something happens to it
+    q.t0 = t;
+    q.to({ o: 1, blur: 0 }, t, 0.45, "soft").to({ y: 0, s: 1 }, t, 0.95, "spring");
+    let k = 0;
+    for (const m of q.parts) {
+      const s = first(m.id);
+      m.t0 = s === undefined ? t + 0.22 + 0.09 * k++ : Math.max(s, t + 0.15);
+      m.t0 = Math.min(m.t0, Math.max(t + 0.1, used(m) - 0.3));
+      m.to({ o: 1 }, m.t0, 0.35, "soft").to({ y: 0 }, m.t0, 0.8, "spring");
+      if (m.kind.startsWith("bubble")) m.base.s = 0.9, m.to({ s: 1 }, m.t0, 0.7, "spring");
+    }
+  }
+
+  // ---- lines between things
+  const net = svg("svg", { class: "st-net", width: iw, height: ih }, null);
+  stage.insertBefore(net, inner);
+  const wires = [];
+  const wire = (from, to, look, t) => {
+    const a = nodes[from], b = nodes[to];
+    if (!a || !b || a === b || a.of === b || b.of === a) return null;
+    const old = wires.find((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a));
+    if (old) return old;
+    const p = (a.kind === "block" ? a : a).at0, q = b.at0, dx = q.cx - p.cx, dy = q.cy - p.cy;
+    const side = Math.abs(dx) - (p.w + q.w) / 2 >= Math.abs(dy) - (p.h + q.h) / 2;
+    const s = side ? [p.cx + (Math.sign(dx) * p.w) / 2, p.cy] : [p.cx, p.cy + (Math.sign(dy) * p.h) / 2], e = side ? [q.cx - (Math.sign(dx) * q.w) / 2, q.cy] : [q.cx, q.cy - (Math.sign(dy) * q.h) / 2];
+    if (side && Math.abs(s[1] - e[1]) < Math.min(p.h, q.h) * 0.4) s[1] = e[1] = p.h < q.h ? s[1] : e[1]; // straight when it can be
+    const m = side ? [(s[0] + e[0]) / 2, s[1], (s[0] + e[0]) / 2, e[1]] : [s[0], (s[1] + e[1]) / 2, e[0], (s[1] + e[1]) / 2];
+    const d = `M${s}C${m[0]} ${m[1]} ${m[2]} ${m[3]} ${e}`, g = svg("g", {}, net);
+    const w = { a, b, look, t, path: svg("path", { d, class: "st-wire", pathLength: 1 }, g), dots: [], ends: [s, e].map(([cx, cy]) => svg("circle", { cx, cy, r: 5.5, class: "st-end" }, g)) };
+    w.long = w.path.getTotalLength();
+    if (look === "flow") for (let k = 0; k < 3; k++) w.dots.push(svg("circle", { r: 4.5, class: "st-dot" }, g));
+    wires.push(w);
+    return w;
+  };
+  for (const l of P.links || []) if (nodes[l.from] && nodes[l.to]) wire(l.from, l.to, l.look, Math.max(nodes[l.from].t0, nodes[l.to].t0) + 0.35);
+
+  // ---- the beats
+  const top = el("div", "st-over", stage); // things on their way fly above everything
+  const pulse = (q, t, k = 1) => q.to({ s: 1 + 0.045 * k }, t, 0.13, "out").to({ s: 1 }, t + 0.13, 0.6, "spring");
+  const badge = (q, t, good) => {
+    const e = el("i", good ? "good" : "bad", q.badge);
+    icon(good ? "check" : "x", 24, e);
+    const m = mover(e, { s: 0, o: 0 }).to({ o: 1 }, t, 0.08).to({ s: 1 }, t, 0.6, "bounce");
+    for (const o of q.badges || []) o.to({ s: 0, o: 0 }, t, 0.2);
+    (q.badges ||= []).push(m);
+    q.paint.push((x) => (x >= t ? (q.e.dataset.tone = good ? "good" : "bad") : (q.badges[0] === m || q.badges.indexOf(m) === 0) && delete q.e.dataset.tone));
+  };
+  const fly = (e, a, b, t, d = 0.75, more = {}) => {
+    const bow = Math.min(90, Math.hypot(b.cx - a.cx, b.cy - a.cy) * 0.16);
+    const m = mover(e, { x: a.cx, y: a.cy, o: 0, s: more.s0 ?? 0.6 });
+    m.to({ o: 1 }, t, 0.12).to({ s: 1 }, t, 0.3).to({ x: b.cx }, t + 0.06, d, "io").to({ o: 0, s: more.s1 ?? 0.5 }, t + d - 0.02, 0.16, "in");
+    m.to({ y: lerp(a.cy, b.cy, 0.5) - bow }, t + 0.06, d / 2, "soft").to({ y: b.cy }, t + 0.06 + d / 2, d / 2, "in");
+    return m;
+  };
+  const gone = (q, t) => {
+    // what stood after it in the same block moves up into its place
+    const L = q.of ? q.of.parts : [];
+    if (!q.of) return;
+    const k = L.indexOf(q), next = L[k + 1], step = next ? next.at0.y - q.at0.y : 0;
+    q.left = true;
+    q.shift = q.shift || 0;
+    for (const m of L.slice(k + 1)) if (!m.left) (m.up = (m.up || 0) - step), m.to({ y: m.up }, t + 0.32, 0.7, "io");
+  };
+  let lit = null;
+  beats.forEach((b, i) => {
+    const q = nodes[b.on], to = nodes[b.to], t = Math.max(b.t, b.act === "show" ? 0 : q.t0 + 0.35);
+    const v = Number.isFinite(+b.value) ? +b.value : null, y0 = q.up || 0;
+    switch (b.act) {
+      case "show": return;
+      case "focus": {
+        const all = Object.values(nodes), near = new Set([q, q.of, ...(q.parts || [])]);
+        for (const m of all) if (m.kind === "block" ? !near.has(m) : m.of === q.of && q.of && m !== q) m.to({ dim: 1 }, t, 0.45, "soft");
+        for (const m of near) if (m) m.to({ dim: 0 }, t, 0.3, "soft");
+        if (lit && lit !== q) lit.to({ glow: 0 }, t, 0.4, "soft");
+        q.to({ glow: 1 }, t, 0.45, "soft");
+        lit = q;
+        const nextLook = beats.slice(i + 1).find((x) => !near.has(nodes[x.on]) || (nodes[x.on] === q && ["drop", "hide", "move_into"].includes(x.act)) || (x.to && !near.has(nodes[x.to])));
+        if (nextLook) for (const m of all) m.to({ dim: 0 }, Math.max(t + 0.5, nextLook.t - 0.2), 0.4, "soft");
+        else for (const m of all) m.to({ dim: 0 }, Math.max(t + 1.6, out - 1.3), 0.5, "soft"); // at the end the whole picture is seen once more
+        return pulse(q, t);
+      }
+      case "good": case "bad": badge(q, t, b.act === "good"); if (b.act === "bad") for (let k = 0; k < 6; k++) q.to({ x: (k % 2 ? -1 : 1) * 9 * (1 - k / 6) }, t + k * 0.06, 0.06, "io"); q.to({ x: 0 }, t + 0.36, 0.1); return b.act === "good" ? pulse(q, t) : null;
+      case "shake": for (let k = 0; k < 9; k++) q.to({ x: (k % 2 ? -1 : 1) * 12 * (1 - k / 9), r: (k % 2 ? 1 : -1) * 0.8 * (1 - k / 9) }, t + k * 0.06, 0.06, "io"); return q.to({ x: 0, r: 0 }, t + 0.54, 0.1);
+      case "fill": case "empty": {
+        const L = q.fill !== null && q.fill !== undefined ? [q] : (q.parts || []).filter((m) => m.fill !== null && m.fill !== undefined);
+        for (const m of L) (m.fills ||= []).push({ t, v: v ?? (b.act === "fill" ? 100 : 0) });
+        return L.length ? null : pulse(q, t);
+      }
+      case "drop": { // loses its hold and falls out of the picture
+        const s = i % 2 ? -1 : 1;
+        q.e.classList.add("st-loose");
+        q.to({ x: s * 30, r: s * 5 }, t, 0.25, "in").to({ y: y0 + (ih - q.at0.y) + 420 / Z }, t + 0.18, 0.75, "in").to({ x: s * 130, r: s * 26 }, t + 0.25, 0.75, "line").to({ o: 0 }, t + 0.72, 0.2);
+        return gone(q, t);
+      }
+      case "hide": q.to({ o: 0, s: 0.94, blur: 8 }, t, 0.4, "in"); return gone(q, t);
+      case "strike": {
+        const e = el("i", "st-strike", q.e);
+        q.paint.push((x) => (e.style.transform = `scaleX(${at(x, t, 0.4).toFixed(3)})`));
+        return q.to({ dim: 0.55 }, t + 0.15, 0.4, "soft");
+      }
+      case "send": if (to) { // a piece of it travels to the other one, along the line when there is one
+        const up = (m) => m.of || m, known_ = wires.find((w) => [w.a, w.b].map(up).includes(up(q)) && [w.a, w.b].map(up).includes(up(to)));
+        const w = known_ || wire(q.id, to.id, "line", Math.max(q.t0, to.t0) + 0.2), e = el("div", "st-packet", top);
+        if (b.text) e.textContent = b.text;
+        else icon(q.p?.icon && q.p.icon !== "none" ? q.p.icon : q.b?.icon && q.b.icon !== "none" ? q.b.icon : "file-text", 34, e);
+        if (w) {
+          const back = up(w.a) !== up(q), m = mover(e, { o: 0, s: 0.5 }).to({ o: 1, s: 1 }, t, 0.25).to({ o: 0, s: 0.5 }, t + 0.86, 0.16, "in");
+          m.paint.push((x) => {
+            const k = ease.io(clamp((x - t - 0.08) / 0.82)), z = w.path.getPointAtLength(w.long * (back ? 1 - k : k));
+            css(e, { left: z.x + "px", top: z.y + "px" });
+          });
+        } else fly(e, q.at0, to.at0, t, 0.85);
+        to.to({ glow: 1 }, t + 0.85, 0.15).to({ glow: 0 }, t + 1.25, 0.7, "soft");
+        return pulse(to, t + 0.88);
+      } return pulse(q, t);
+      case "move_into": if (to) {
+        const a = q.at0, d = to.at0, n = q.v ? 0 : 0;
+        q.e.classList.add("st-loose");
+        q.to({ x: d.cx - a.cx + n }, t, 0.7, "io").to({ y: d.cy - a.cy }, t, 0.7, "io").to({ s: 0.25 }, t + 0.1, 0.62, "in").to({ o: 0 }, t + 0.6, 0.12);
+        if (q.of) gone(q, t);
+        to.to({ glow: 1 }, t + 0.66, 0.12).to({ glow: 0 }, t + 1.1, 0.7, "soft");
+        return pulse(to, t + 0.68, 1.4);
+      } return;
+      case "copies": { // the same again and again, fanned out behind it
+        const n = Math.max(2, Math.min(6, Math.round(v || 4)));
+        for (let k = n; k >= 1; k--) {
+          const e = q.e.cloneNode(true), a = q.at0;
+          e.classList.add("st-ghost");
+          css(e, { left: a.x + "px", top: a.y + "px", width: a.w + "px", height: a.h + "px" });
+          stage.insertBefore(e, net);
+          mover(e, { o: 0 }).to({ o: Math.max(0.16, 0.85 - k * 0.14) }, t + k * 0.09, 0.15).to({ x: k * Math.min(34, a.w * 0.09), y: -k * Math.min(26, a.h * 0.12), s: 1 - k * 0.025 }, t + k * 0.09, 0.8, "spring");
+        }
+        return pulse(q, t);
+      }
+      case "change": { // turns into something else on the spot
+        const name = q.text || q.num || q.name;
+        if (b.text && name) (q.swaps ||= []).push({ t, e: name, text: b.text });
+        else if (b.text && q.pic && known(b.text)) (q.swaps ||= []).push({ t, e: q.pic, icon: b.text });
+        return pulse(q, t + 0.16);
+      }
+      case "grow": return q.to({ s: 1.16 }, t, 0.9, "spring");
+      case "shrink": return q.to({ s: 0.72 }, t, 0.7, "io").to({ dim: 0.5 }, t, 0.6, "soft");
+    }
+  });
+  const from = 0.1; // the second look of a changed text
+  const swap = (q, t) => {
+    for (const e of new Set(q.swaps.map((s) => s.e))) {
+      e.dataset.was ??= e.textContent;
+      const L = q.swaps.filter((s) => s.e === e), done = L.filter((s) => t >= s.t + 0.16).at(-1), near = L.find((s) => t >= s.t && t < s.t + 0.45);
+      const text = done ? done.text : e.dataset.was;
+      if (done?.icon ? e.dataset.ic !== done.icon : e.textContent !== text && !L[0].icon) {
+        if (done?.icon) (e.textContent = ""), icon(done.icon, 24, e), (e.dataset.ic = done.icon);
+        else e.textContent = text;
+      }
+      const k = near ? (t < near.t + 0.16 ? (t - near.t) / 0.16 : 1 - (t - near.t - 0.16) / 0.29) : 0;
+      css(e, { filter: k > 0.02 ? `blur(${(k * 9).toFixed(1)}px)` : "", opacity: (1 - k * 0.75 + from * 0).toFixed(3) });
+    }
+  };
+
+  // ---- the living parts
+  const level = (q, t) => {
+    let v = 0;
+    const L = [{ t: q.t0 + 0.1, v: q.fill }, ...(q.fills || [])];
+    for (const f of L) v = lerp(v, f.v, at(t, f.t, 1.15, ease.io));
+    return v;
+  };
+  for (const id in nodes) {
+    const q = nodes[id];
+    if (q.kind === "block") continue;
+    if (q.bar) q.paint.push((t) => {
+      const v = level(q, t);
+      q.bar.style.width = v.toFixed(2) + "%";
+      q.e.dataset.full = v > 97 ? 1 : 0;
+      if (q.pct) q.pct.textContent = q.p.value || q.fills ? "" : "";
+    });
+    if (q.ring) q.paint.push((t) => {
+      const v = level(q, t);
+      q.arc.setAttribute("stroke-dasharray", `${v.toFixed(2)} 200`);
+      q.num.textContent = Math.round(v) + "%";
+    });
+    if (q.kind === "tiles") q.paint.push((t) => {
+      const n = q.bits.length, v = (level(q, t) / 100) * n;
+      q.bits.forEach((b, i) => {
+        const on = clamp(v - i);
+        b.style.setProperty("--on", on.toFixed(2));
+        b.style.transform = `scale(${(0.86 + 0.14 * on + (on > 0 && on < 1 ? 0.12 : 0)).toFixed(3)})`;
+      });
+    });
+    if (q.count) q.paint.push((t) => { if (!q.swaps) q.num.textContent = count(q.p.text, at(t, q.t0 + 0.05, 1.2, ease.soft)); });
+    if (q.type) q.paint.push((t) => {
+      const cps = Math.max(24, [...q.p.text].length / 1.5), n = typed(q.p.text, t, q.t0 + 0.25, cps);
+      if (!q.swaps) q.text.textContent = [...q.p.text].slice(0, n).join("");
+      q.caret.style.opacity = n < [...q.p.text].length || t % 1 < 0.55 ? 1 : 0;
+    });
+    if (q.kind === "bubble_ai") {
+      const L = q.p.text.split(/(\s+)/);
+      q.text.textContent = "";
+      const S = L.map((x) => el("span", "", q.text, x));
+      q.paint.push((t) => { if (!q.swaps) S.forEach((s, k) => (s.style.opacity = at(t, q.t0 + 0.2 + k * 0.035, 0.25, ease.line).toFixed(2))); });
+      q.S = S;
+    }
+    if (q.wave) q.paint.push((t) => q.bits.forEach((b, i) => (b.style.height = `${(8 + 92 * Math.abs(Math.sin(i * 0.9 + t * 3.1) * Math.sin(i * 0.23 + t * 1.3 + 1)) * Math.sin(((i + 1) / 45) * 3.14)).toFixed(1)}%`)));
+    if (q.line) q.paint.push((t) => {
+      const k = at(t, q.t0 + 0.1, 1.5, ease.io);
+      q.line.setAttribute("stroke-dasharray", `${k.toFixed(4)} 2`);
+      q.area.style.opacity = (k * 0.9).toFixed(3);
+    });
+    if (q.kind === "chips" || q.kind === "icons" || q.kind === "code" || q.kind === "page") q.bits.forEach((b, i) => mover(b, { o: 0, y: 14 }).to({ o: 1 }, q.t0 + 0.1 + i * 0.1, 0.3).to({ y: 0 }, q.t0 + 0.1 + i * 0.1, 0.7, "spring"));
+  }
+  // ---- the picture stays in balance: when something comes or goes, what is there moves to the middle
+  const pan = mover(el("div"), {}), whenOut = (q) => Math.min(...beats.filter((b) => b.on === q.id && ["hide", "drop", "move_into"].includes(b.act)).map((b) => b.t + 0.3), Infinity);
+  const life = blocks.map((b) => {
+    const q = nodes[b.id], ends = q.parts.map(whenOut), bare = b.look === "bare" && !b.name && ends.length;
+    return { q, a: q.t0, z: Math.min(whenOut(q), bare ? Math.max(...ends) : Infinity) };
+  });
+  const middle = (t) => {
+    const L = life.filter((x) => x.a <= t + 0.05 && x.z > t).map((x) => x.q.at0);
+    if (!L.length) return null;
+    return [(Math.min(...L.map((r) => r.x)) + Math.max(...L.map((r) => r.x + r.w))) / 2, (Math.min(...L.map((r) => r.y)) + Math.max(...L.map((r) => r.y + r.h))) / 2];
+  };
+  const turns = [...new Set(life.flatMap((x) => [x.a, x.z]).filter((x) => x < out - 0.4))].sort((a, b) => a - b);
+  const start = middle((turns[0] ?? 0) + 0.7);
+  if (start) Object.assign(pan.base, { x: (iw / 2 - start[0]) * Z, y: (ih / 2 - start[1]) * Z });
+  turns.forEach((t, i) => {
+    const m = middle(t);
+    if (!m || t < (turns[0] ?? 0) + 0.7 || (turns[i + 1] && turns[i + 1] - t < 0.3)) return;
+    const goal = { x: (iw / 2 - m[0]) * Z, y: (ih / 2 - m[1]) * Z };
+    pan.to(goal, t - 0.1, 0.9, "io");
+  });
+  const swappers = Object.values(nodes).filter((q) => q.swaps);
+
+  // ---- for the checks: what a person would object to
+  const busy = [...heads, ...Object.values(nodes)].flatMap((q) => Object.values(q.tw).flat().map((m) => m.t)).concat(Object.values(nodes).flatMap((q) => [...(q.fills || []), ...(q.swaps || [])].map((f) => f.t))).filter((t) => t > 0 && t < out).sort((a, b) => a - b);
+  window.look = (t) => {
+    const bad = [];
+    if (t < 1) {
+      let p = 0.1;
+      for (const b of [...busy, out]) (b - p > 2.6 && bad.push(`nothing happens between ${p.toFixed(1)}s and ${b.toFixed(1)}s`)), (p = Math.max(p, b));
+      if (blocks.length && Z < 0.8) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
+    }
+    const R = stage.parentElement.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+    for (const id in nodes) {
+      const q = nodes[id];
+      if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose")) continue;
+      for (const e of [q.text, q.num, q.name]) if (e && e.scrollWidth > e.clientWidth + 3 && getComputedStyle(e).display !== "inline") bad.push(`the text "${e.textContent.slice(0, 30)}" in ${id} is too long for its place`);
+      const r = q.e.getBoundingClientRect();
+      if (q.v.x === 0 && q.v.s <= 1.001 && (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H)) bad.push(`${id} leaves the picture`);
+    }
+    return bad;
+  };
+
+  return (t) => {
+    const leave = at(t, out, 0.5, ease.in);
+    world.style.opacity = (1 - leave).toFixed(3);
+    for (const q of A) q.draw(t);
+    stage.style.translate = `${pan.v.x.toFixed(2)}px ${pan.v.y.toFixed(2)}px`;
+    for (const q of swappers) {
+      if (q.S && t >= q.swaps[0].t + 0.16) q.S.forEach((s) => (s.style.opacity = 1));
+      swap(q, t);
+    }
+    for (const w of wires) {
+      const k = at(t, w.t, 0.7, ease.io), o = Math.min(w.a.v.o * (1 - 0.6 * w.a.v.dim), w.b.v.o * (1 - 0.6 * w.b.v.dim));
+      w.path.setAttribute("stroke-dasharray", `${k.toFixed(4)} 2`);
+      w.path.parentNode.style.opacity = clamp(o).toFixed(3);
+      w.path.style.visibility = k < 0.01 ? "hidden" : "";
+      w.ends[0].style.opacity = k > 0.02 ? 1 : 0;
+      w.ends[1].style.opacity = k > 0.97 ? 1 : 0;
+      w.dots.forEach((d, i) => {
+        const x = (t * 0.42 + i / 3) % 1, z = w.path.getPointAtLength(w.long * x);
+        d.setAttribute("cx", z.x), d.setAttribute("cy", z.y);
+        d.style.opacity = k > 0.99 ? Math.sin(x * Math.PI).toFixed(2) : 0;
+      });
+    }
+  };
+};

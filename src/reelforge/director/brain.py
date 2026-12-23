@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .. import speed
 from ..ffmpeg import _CREATE_NO_WINDOW
 from ..paths import models_dir
 
@@ -100,10 +101,11 @@ class Brain:
 class Ollama:
     """The same questions, answered by a model in Ollama on this computer. Its online models are refused: nothing said in a video leaves the laptop."""
 
-    def __init__(self, model: str, room: int = 8192, host: str = "http://127.0.0.1:11434") -> None:
+    def __init__(self, model: str, room: int = 8192, host: str = "http://127.0.0.1:11434", layers: int | None = None) -> None:
         if "cloud" in model:
             raise RuntimeError("only models on this computer are used")
         self.model, self.room, self.host, self.speed = model, room, host, None
+        self.layers = layers  # how much of it the graphics card holds; None: Ollama decides, carefully
         try:
             with urllib.request.urlopen(f"{host}/api/tags", timeout=10) as r:
                 have = {m["name"] for m in json.load(r)["models"]}
@@ -137,6 +139,9 @@ class Ollama:
         options = {"temperature": heat, "top_p": 0.95, "top_k": 64, "num_ctx": self.room, "num_predict": most}
         if seed >= 0:
             options["seed"] = seed
+        if self.layers is not None:
+            options["num_gpu"] = self.layers
+        speed.unslow("ollama.exe", "llama-server.exe")
         body = {"model": self.model, "messages": [{"role": "system", "content": system}, user], "stream": False, "think": think, "options": options, "keep_alive": "10m"}
         if schema:
             body["format"] = schema

@@ -49,19 +49,35 @@ class _Entry(ctypes.Structure):
                 ("threads", ctypes.c_ulong), ("parent", ctypes.c_ulong), ("pri", ctypes.c_long), ("flags", ctypes.c_ulong), ("exe", ctypes.c_wchar * 260)]
 
 
-def family() -> set[int]:
-    """This program and every program started by it, or by those."""
+def _all() -> list[tuple[int, int, str]]:
+    """(number, number of the one that started it, file name) of every program."""
     k = ctypes.windll.kernel32
     k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
     snap = ctypes.c_void_p(k.CreateToolhelp32Snapshot(2, 0))
-    kids: dict[int, list[int]] = {}
+    out = []
     e = _Entry()
     e.dwSize = ctypes.sizeof(e)
     more = k.Process32FirstW(snap, ctypes.byref(e))
     while more:
-        kids.setdefault(e.parent, []).append(e.pid)
+        out.append((e.pid, e.parent, e.exe))
         more = k.Process32NextW(snap, ctypes.byref(e))
     k.CloseHandle(snap)
+    return out
+
+
+def unslow(*names: str) -> None:
+    """Helpers of ours that somebody else started, such as Ollama: no background work either, as long as the laptop is plugged in."""
+    if sys.platform == "win32" and plugged_in():
+        for pid, _, exe in _all():
+            if exe.lower() in names:
+                full(pid)
+
+
+def family() -> set[int]:
+    """This program and every program started by it, or by those."""
+    kids: dict[int, list[int]] = {}
+    for pid, parent, _ in _all():
+        kids.setdefault(parent, []).append(pid)
     out, todo = set(), [os.getpid()]
     while todo:
         pid = todo.pop()

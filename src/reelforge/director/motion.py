@@ -37,6 +37,7 @@ SCENES: dict[str, tuple[tuple[str, ...], tuple[str, int, int] | None, float]] = 
     "tokens": (("text",), None, 4.0),
     "code": (("lines",), ("lines", 1, 12), 3.5),
     "browser": (("image",), None, 3.0),
+    "studio": (("plan",), None, 1.0),  # what the AI composes itself, see invent.py
 }
 
 
