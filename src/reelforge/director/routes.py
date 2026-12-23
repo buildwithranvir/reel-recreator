@@ -47,6 +47,14 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         await run_in_threadpool(maker.learner.switch, bool((await request.json()).get("on")))
         return maker.learner.public()
 
+    @app.get("/api/director/learning/{which}.jpg")
+    def trained(which: str) -> FileResponse:
+        from . import train
+        p = train.picture(which) if which in ("ours", "theirs") else None
+        if not p or not p.is_file():
+            raise ReelForgeError("There is no practice picture yet.")
+        return FileResponse(p, media_type="image/jpeg", headers={"cache-control": "no-store"})
+
     @app.post("/api/director/videos")
     async def new_video(request: Request) -> dict[str, str]:
         b = await request.json()

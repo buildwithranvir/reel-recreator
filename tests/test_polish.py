@@ -107,7 +107,7 @@ def test_mistakes_are_remembered_and_fade_when_they_stop():
     assert learn.advice().index("label never stands alone") < learn.advice().index("only numbers that are spoken")
     for _ in range(120):
         learn.mistakes([])
-    assert learn.advice() == ""
+    assert "WENT WRONG" not in learn.advice()
 
 
 def test_only_good_work_becomes_an_example_and_it_stays_varied(monkeypatch):

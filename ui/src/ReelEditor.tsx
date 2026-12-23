@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, netError, type ApiErrorBody, type Brand, type Director, type Learning, type Shelf, type ShelfItem, type Style } from "./api";
+import { api, netError, type ApiErrorBody, type Brand, type Director, type Learning, type Shelf, type ShelfItem, type Schooling, type Style } from "./api";
 import Problem from "./components/Problem";
 import Top from "./components/Top";
 import MakeVideo from "./editor/MakeVideo";
@@ -83,14 +83,14 @@ export default function ReelEditor() {
 /** The tool studies and practises on its own while the computer is free. */
 function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void }) {
   const [open, setOpen] = useState(false);
-  const rules = [...l.notes.full, ...l.notes.beside];
+  const rules = [...(l.train?.rules ?? []), ...l.notes.full, ...l.notes.beside];
   const state = !l.on ? "Practice is off." : l.waiting ? "Waiting until your video is done." : l.working ? (l.now.what ?? "Starting…") : "Starting…";
   return (
     <section className="mt-6 rounded-[28px] bg-white p-6 lg:p-8" aria-labelledby="practice-h" data-testid="practice">
       <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
         <div className="min-w-0 max-w-[62ch]">
           <h2 id="practice-h" className="display text-[34px]">Getting better</h2>
-          <p className="mt-2 text-soft">It studies the videos you like and practises designing graphics while your laptop is free. It also learns from every video it makes and from everything you change. When you start a video, practice stops at once.</p>
+          <p className="mt-2 text-soft">It trains on the videos you like while your laptop is free: it designs their moments itself, compares, and keeps only what makes its next designs better. It also learns from every video it makes and from everything you change. When you start a video, practice stops at once.</p>
           <p className="mt-4 text-[17px]" role="status"><b>{state}</b>{l.on && l.working && l.now.about ? ` ${l.now.about}` : ""}</p>
         </div>
         <button type="button" onClick={() => act(api.learning(!l.on))} aria-pressed={l.on} className={`rounded-full px-7 py-3.5 text-[17px] font-semibold ${l.on ? "bg-ink text-white hover:bg-ink/85" : "bg-sun text-ink hover:bg-mint"}`}>
@@ -98,17 +98,18 @@ function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void 
         </button>
       </div>
       <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
-        {([["Practice designs", l.practised], ["Good ones kept as examples", l.good], ["Creators studied", l.studied], ["Videos learned from", l.videos]] as const).map(([k, n]) => (
+        {([["Practice designs", l.practised + (l.train?.rounds ?? 0)], ["Good ones kept as examples", l.good], ["Creators studied", l.studied], ["Videos learned from", l.videos]] as const).map(([k, n]) => (
           <div key={k}><dd className="display text-[34px]">{n}</dd><dt className="text-soft">{k}</dt></div>
         ))}
       </dl>
       {l.before !== null && l.after !== null && <p className="mt-5">Mistakes in a first try: {l.before} at the beginning, {l.after} now.</p>}
+      {l.train && l.train.rounds > 0 && <Exams t={l.train} />}
       {(rules.length > 0 || l.mistakes.length > 0 || l.wishes.length > 0) && (
         <>
           <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-5 font-semibold underline underline-offset-4">{open ? "Hide what it learned" : "See what it learned"}</button>
           {open && (
             <div className="mt-4 grid gap-8 lg:grid-cols-3">
-              <Learned title="From the videos you like" L={rules} />
+              <Learned title="Rules it follows" L={rules} />
               <Learned title="From its own mistakes" L={l.mistakes.map((m) => m.do)} />
               <Learned title="From you" L={l.wishes} />
             </div>
@@ -116,6 +117,47 @@ function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void 
         </>
       )}
     </section>
+  );
+}
+
+/** How the exams came out, and the latest design next to the one it was compared with. */
+function Exams({ t }: { t: Schooling }) {
+  const L = t.marks.slice(-24);
+  const said = { start: "First exam", again: "Exam again", new: "New rule", without: "Without a rule" };
+  return (
+    <div className="mt-8 border-t-2 border-line pt-6" data-testid="exams">
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
+        <div className="min-w-0">
+          <h3 className="text-[19px] font-semibold">Exam marks</h3>
+          {L.length ? (
+            <>
+              <p className="mt-1"><span className="display text-[44px]">{L[L.length - 1].mark.toFixed(1)}</span> out of 10{L.length > 1 && `, ${L[0].mark.toFixed(1)} at the start`}</p>
+              <div className="mt-3 flex h-24 items-end gap-1" role="img" aria-label={`Exam marks so far: ${L.map((m) => m.mark.toFixed(1)).join(", ")}`}>
+                {L.map((m, i) => <span key={i} className={`max-w-10 flex-1 rounded-t-md ${i === L.length - 1 ? "bg-mint" : "bg-ink/20"}`} style={{ height: `${Math.max(4, m.mark * 10)}%` }} />)}
+              </div>
+            </>
+          ) : <p className="mt-2 text-soft">The first exam comes after a few practice rounds.</p>}
+          <p className="mt-4">{t.rounds} rounds on {t.moments} moments from the videos you like. {t.of > 0 && `Its design was judged better in ${t.won} of the last ${t.of}.`}</p>
+          {t.exams.length > 0 && (
+            <ul className="mt-4 space-y-2">
+              {t.exams.filter((e) => e.rule).slice(0, 4).map((e) => (
+                <li key={e.at + e.rule} className="break-words"><b>{said[e.what]}, {e.kept ? "kept" : "dropped"}</b> ({e.was.toFixed(1)} to {e.mark.toFixed(1)}): {e.rule}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {t.last && (
+          <div className="grid min-w-0 gap-5 sm:grid-cols-2">
+            {([["ours", "Its own design", t.last.us], ["theirs", "From the video you like", t.last.them]] as const).map(([k, name, n]) => (
+              <figure key={k} className="min-w-0">
+                <img src={api.trainPicture(k, t.last!.at)} alt={`Six moments: ${name.toLowerCase()}`} className="w-full rounded-xl bg-ink" />
+                <figcaption className="mt-2"><b>{name}</b>, {n.toFixed(1)} out of 10</figcaption>
+              </figure>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

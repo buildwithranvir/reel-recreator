@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import doing, learn, motion
+from . import doing, learn, motion, train
 
 log = logging.getLogger(__name__)
 
@@ -333,8 +333,8 @@ def teach(pick: random.Random, n: int = 4, own: list[dict] = ()) -> str:
         f'SPOKEN: "{x["line"]}"\n{json.dumps(x["plan"], ensure_ascii=False, separators=(",", ":"))}' for x in [*out[:n - len(own)], *own])
 
 
-def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[list[str], Path | None]]:
-    """Draws six moments of each on one sheet: {name: (faults, sheet)}."""
+def look(shots: list[tuple[str, motion.Shot]], folder: Path, more: int = 0) -> dict[str, tuple[list[str], Path | None]]:
+    """Draws six moments of each on one sheet: {name: (faults, sheet)}. more: this many further pictures, evenly spaced, are drawn after them for measuring."""
     from PIL import Image
 
     files: dict[str, str] = {}
@@ -342,7 +342,7 @@ def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[
     jobs = []
     for name, s in shots:
         j = motion._job(s, files)
-        jobs.append({**j, "id": name, "out": str(folder / name), "shots": [round(s.dur * k, 2) for k in (0.1, 0.27, 0.43, 0.58, 0.73, 0.88)]})
+        jobs.append({**j, "id": name, "out": str(folder / name), "shots": [round(s.dur * k, 2) for k in (*(0.1, 0.27, 0.43, 0.58, 0.73, 0.88), *((k + 0.5) / more for k in range(more)))]})
     try:
         back = motion._run(jobs, files, 3)
     except (subprocess.TimeoutExpired, RuntimeError):  # one that never ends must not take the others with it
@@ -386,6 +386,15 @@ def dress(mode: str, seed: int, n: int) -> list[tuple[str, str]]:
     return [("colour" if k % 4 == 2 else main, letters) for k in range(n)]
 
 
+def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int) -> dict:
+    """One design of one idea in one go, with the given rules: what the training compares."""
+    pick = random.Random(f"{seed}{line}")
+    craft = SCRIPT + learn.advice("full", book) + teach(pick, 4)
+    p = tidy(b.ask(craft, f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\nIDEA: {idea}', schema=script_schema(line), heat=0.45, most=2400, seed=seed % 10000), line)
+    p["ground"], p["letters"] = pick.choice(["paper", "night", "glow"]), "bold"
+    return p
+
+
 def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: list = (), used: list[str] = (), shape: str = "wide", place: str = "full",
            theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = (), room: tuple[str, str] | None = None) -> list[Try]:
     """room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
@@ -421,6 +430,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             try:
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
+                q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
                 q.plan["letters"] = room[1] if room else hands[i % len(hands)]
             except ValueError:  # an answer cut off in the middle
                 q.faults = ["the plan was too long: fewer blocks and parts"]
@@ -430,7 +440,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
         ready = [i for i in todo if tries[i].plan]
         if ready:
             doing.say(f"Drawing six test pictures of idea {' and '.join(str(i + 1) for i in ready)}", by="The drawing engine")
-        seen = look([(f"idea{i + 1}-{r}", shot(tries[i])) for i in ready], folder) if ready else {}
+        seen = look([(f"idea{i + 1}-{r}", shot(tries[i])) for i in ready], folder, 0 if small or shape != "wide" else 24) if ready else {}
         for i in ready:
             q = tries[i]
             f, q.sheet = seen[f"idea{i + 1}-{r}"]
@@ -460,7 +470,10 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 if not r:
                     q.first = [*q.first, q.faults[-1]]
             q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * q.wrong - 0.6 * len(q.odd))
-            doing.result(f"easy to understand {v['explains']}, clean {v['clean']}, beautiful {v['beautiful']} out of 10")
+            near = None if small or shape != "wide" else train.near(folder, f"idea{i + 1}-{r}", dur)
+            if near is not None:  # its own opinion is moody; how it measures against the videos the user likes is not
+                q.score = round(0.7 * q.score + 0.3 * near, 2)
+            doing.result(f"easy to understand {v['explains']}, clean {v['clean']}, beautiful {v['beautiful']} out of 10" + (f"; {near} out of 10 like the videos you like" if near is not None else ""))
             if q.score < 8 and v["fix"]:
                 q.faults.append(v["fix"])
         # what is measurably wrong is corrected, until there are two sound ones to choose from; the opinion alone is not worth the time

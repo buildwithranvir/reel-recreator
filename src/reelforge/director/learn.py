@@ -181,10 +181,14 @@ def from_video(work: Path, made: dict[str, list[dict]], notes: list[str]) -> Non
 
 
 # ---- what is told before a design -----------------------------------------------------------------------------------
-def advice(place: str = "full") -> str:
-    """What it knows by now, for the one who designs."""
+def advice(place: str = "full", book: list[str] | None = None) -> str:
+    """What it knows by now, for the one who designs. book: the rules that proved themselves in the training."""
+    from . import train
     d = know()
     out = ""
+    book = train.rules() if book is None else book
+    if book:
+        out += "\n\nRULES THAT MADE YOUR DESIGNS BETTER. Follow every one\n- " + "\n- ".join(book)
     notes = sentences(d["notes"].get("full" if place == "full" else "beside") or [])
     if notes:
         out += "\n\nWHAT THE BEST VIDEOS DO (studied; make your own of it, never a copy)\n- " + "\n- ".join(notes[:9])
@@ -372,7 +376,7 @@ class Learner:
         self.now = {**({} if "what" in x else self.now), **{k: v for k, v in x.items() if v or v == 0}}
 
     def _run(self) -> None:
-        from . import shelf
+        from . import shelf, train
         while self.on():
             if self.taken():
                 self.wake.wait(20)
@@ -382,6 +386,9 @@ class Learner:
             self.working = True
             try:
                 with doing.told(self._heard):
+                    for c in shelf.CREATORS.items():
+                        if Path(c["path"]).is_file():
+                            train.gather(Path(c["path"]), c["id"])
                     open_, name = self.open_()
                     if not open_:
                         return
@@ -397,6 +404,10 @@ class Learner:
                         while self.on():
                             seed = len(know()["rounds"]) + int(time.time()) % 100000 * 1000
                             folder = file().with_name("practice") / str(seed % 6)
+                            if len(know()["rounds"]) % 5 and train.step(mind, [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file()]):
+                                change(lambda d: d.update(steps=d.get("steps", 0) + 1))
+                                if know()["steps"] % 8:  # mostly training against the videos; now and then a sentence of its own
+                                    continue
                             practise(mind, folder, seed)
             except Busy:
                 pass
@@ -407,11 +418,12 @@ class Learner:
                 self.working, self.now = False, {}
 
     def public(self) -> dict:
+        from . import train
         d = know()
         R = d["rounds"]
         mean = lambda L, k: round(sum(r[k] for r in L) / len(L), 2) if L else None
         part = max(5, min(20, len(R) // 3))
-        return {"on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
+        return {"train": train.public(), "on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
                 "good": len(d["best"]), "studied": sum(s.get("parts", 0) >= 5 for s in d["seen"].values()), "notes": d["notes"], "captions": d["captions"],
                 "mistakes": [{"do": m["do"], "n": m["n"]} for m in sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]], "wishes": d["wishes"][-6:],
                 "before": mean(R[:part], "wrong") if len(R) >= 2 * part else None, "after": mean(R[-part:], "wrong") if len(R) >= 2 * part else None}

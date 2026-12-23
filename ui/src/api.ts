@@ -212,6 +212,23 @@ export interface Learning {
   wishes: string[];
   before: number | null;
   after: number | null;
+  train?: Schooling;
+}
+
+/** Its training against the videos the user likes: it designs their moments itself and is compared with them. Marks go from 0 to 10. */
+export interface Schooling {
+  moments: number;
+  rounds: number;
+  sat: number;
+  rules: string[];
+  marks: { mark: number; kept: boolean }[];
+  exams: { at: string; what: "start" | "again" | "new" | "without"; rule: string; mark: number; was: number; kept: boolean; us: number; them: number }[];
+  hands: number;
+  first: number | null;
+  now: number | null;
+  won: number;
+  of: number;
+  last: { mark: number; us: number; them: number; at: string } | null;
 }
 
 export interface MadeVideo {
@@ -415,6 +432,7 @@ export const api = {
   directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
+  trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
   learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),

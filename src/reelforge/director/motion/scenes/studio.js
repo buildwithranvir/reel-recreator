@@ -7,7 +7,7 @@ import { icon, known } from "./parts.js";
 const flat = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 export default ({ plan, words = [], corner = false }, c) => {
-  const { world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, place } = c;
+  const { hand, world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, place } = c;
   let box = c.box;
   const P = structuredClone(plan), nodes = {}, A = []; // everything that moves
   const css = (e, o) => (Object.assign(e.style, o), e);
@@ -243,8 +243,9 @@ export default ({ plan, words = [], corner = false }, c) => {
   const rooms = corner && !tall && place === "full"
     ? [{ ...box, h: c.h - edge - box.y, k: 1 }, { ...box, w: c.w - edge - 20 - box.x, k: 0.97 }, { ...box, x: edge + 20, w: c.w - 2 * edge - 40, k: 1.06 }]
     : [{ ...box, k: 1 }];
+  if (hand.air !== 1) inner.style.gap = parseFloat(getComputedStyle(inner).rowGap) * hand.air + "px " + parseFloat(getComputedStyle(inner).columnGap) * hand.air + "px";
   if (few) {
-    const top = tall ? 2.4 : 2.3, tries = ways.flatMap((way, i) => {
+    const top = (tall ? 2.4 : 2.3) * hand.size, tries = ways.flatMap((way, i) => {
       set(way);
       return rooms.map((r) => ({ way, r, big: Math.min(r.w / inner.offsetWidth, (r.h - head) / inner.offsetHeight, top) * r.k * (i ? 0.87 : 1) }));
     });
@@ -261,7 +262,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
   }
   const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
-  const most = tall ? 2.4 : 2.3; // nothing is blown up further than this
+  const most = (tall ? 2.4 : 2.3) * hand.size; // nothing is blown up further than this
   const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, most) : 1;
   const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
   css(stage, { left: room.x + (room.w - iw * Z) / 2 + "px", top: room.y + (title ? free / 2 - 0 : lift) + "px", width: iw + "px", height: ih + "px", transform: `scale(${Z})` });
@@ -309,13 +310,13 @@ export default ({ plan, words = [], corner = false }, c) => {
     let t = early.includes(q) ? 0.15 + 0.16 * n0++ : own;
     t = Math.min(t, Math.max(0.1, Math.min(used(q), ...kids) - 0.45)); // it is there before something happens to it
     q.t0 = t;
-    q.to({ o: 1, blur: 0 }, t, 0.45, "soft").to({ y: 0, s: 1 }, t, 0.95, "spring");
+    q.to({ o: 1, blur: 0 }, t, 0.45 * hand.pace, "soft").to({ y: 0, s: 1 }, t, 0.95 * hand.pace, "spring");
     let k = 0;
     for (const m of q.parts) {
       const s = first(m.id);
       m.t0 = s === undefined ? t + 0.22 + 0.09 * k++ : Math.max(s, t + 0.15);
       m.t0 = Math.min(m.t0, Math.max(t + 0.1, used(m) - 0.3));
-      m.to({ o: 1 }, m.t0, 0.35, "soft").to({ y: 0 }, m.t0, 0.8, "spring");
+      m.to({ o: 1 }, m.t0, 0.35 * hand.pace, "soft").to({ y: 0 }, m.t0, 0.8 * hand.pace, "spring");
       if (m.kind.startsWith("bubble")) m.base.s = 0.9, m.to({ s: 1 }, m.t0, 0.7, "spring");
     }
   }
@@ -493,7 +494,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   };
   for (const q of Object.values(nodes)) for (const f of q.fills || []) { // it runs while it is talked about, until the next thing happens
     const next = beats.find((b) => b.t > f.t + 0.3)?.t ?? out - 0.3;
-    f.d = clamp(next - f.t + 0.15, 1.15, 2.8);
+    f.d = clamp(next - f.t + 0.15, 1.15, 2.8 * hand.run);
   }
   const only = Object.values(nodes).filter((q) => q.type).length === 1; // one cursor blinks, never four
   for (const id in nodes) {
