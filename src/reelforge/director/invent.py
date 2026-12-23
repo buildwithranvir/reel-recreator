@@ -203,9 +203,20 @@ class Try:
     idea: str
     plan: dict = field(default_factory=dict)
     faults: list[str] = field(default_factory=list)
+    wrong: int = 0  # how many of them were measured; the rest is the opinion of the AI, which likes nothing
     score: float = 0
     verdict: dict = field(default_factory=dict)
     sheet: Path | None = None
+
+
+def rank(q: Try) -> tuple:
+    """What was measured counts before what the AI thinks of its own work."""
+    return q.sheet is not None, -q.wrong, q.score
+
+
+def good(q: Try) -> bool:
+    """May it be shown in a video? Nothing measurably wrong, and the idea comes across at least a little."""
+    return bool(q.plan) and q.sheet is not None and not q.wrong and q.verdict.get("explains", 0) >= 3
 
 
 def think(b, line: str, story: str = "", used: list[str] = ()) -> dict:
@@ -300,6 +311,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             q = tries[i]
             f, q.sheet = seen[f"idea{i + 1}-{r}"]
             q.faults += f
+            q.wrong = len(q.faults)
             if not q.sheet:
                 continue
             tell(f"looking at idea {i + 1}")
@@ -312,4 +324,4 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
         todo = [i for i in todo if tries[i].faults]
         if not todo:
             break
-    return sorted((max([*older[i], q], key=lambda x: x.score) for i, q in enumerate(tries)), key=lambda q: -q.score)
+    return sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)

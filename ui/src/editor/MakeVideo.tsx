@@ -42,7 +42,7 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
               <input type="checkbox" className="h-5 w-5 accent-sun" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
               Subtitles
             </label>
-            <button type="button" className="btn h-16 px-7 text-[19px]" data-testid="make-go" disabled={!talking.length || !shapes.length || d.clips.some((c) => !c.ready)} onClick={() => act(api.makeVideo(shapes, subtitles))}>
+            <button type="button" className="btn h-16 border-sun bg-sun px-8 text-[19px] text-ink hover:border-white hover:bg-white disabled:opacity-40" data-testid="make-go" disabled={!talking.length || !shapes.length || d.clips.some((c) => !c.ready)} onClick={() => act(api.makeVideo(shapes, subtitles))}>
               Make it
             </button>
           </div>
@@ -95,7 +95,7 @@ function Made({ v, act, busy }: { v: MadeVideo; act: (p: Promise<unknown>) => vo
             <a className="btn" href={api.videoUrl(v.id, show, true)}>Save the video</a>
             <span className="text-white/75">
               {v.raw && v.seconds ? `${time(v.raw)} became ${time(v.seconds)}` : ""}
-              {`, ${v.graphics === 1 ? "1 graphic" : `${v.graphics} graphics`}`}
+              {`, ${v.graphics === 1 ? "1 graphic" : `${v.graphics} graphics`}${v.broll ? ` and ${v.broll} of your extra clips` : ""}`}
             </span>
           </div>
         </>

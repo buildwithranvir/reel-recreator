@@ -5,7 +5,7 @@ import subprocess
 import numpy as np
 import pytest
 
-from reelforge.director import assemble, direct, make
+from reelforge.director import assemble, broll, direct, make
 from reelforge.director.listen import Heard, Said
 from reelforge.director.roughcut import Piece, rough
 
@@ -80,6 +80,7 @@ def test_a_whole_video_without_ai(tmp_path, monkeypatch):
 def test_pieces_and_graphics_fill_every_frame(tmp_path, monkeypatch):
     made = []
     monkeypatch.setattr(assemble, "_run", lambda args, what, wait=0: (made.append(int(args[args.index("-frames:v") + 1])), open(args[-1], "w").close()))
+    monkeypatch.setattr(assemble, "codec", lambda: ("-c:v", "x"))
     clip = tmp_path / "a.mp4"
     clip.write_text("x")
     C = [assemble.Clip(clip, 1920, 1080, (0.5, 0.4), False)]
@@ -87,3 +88,33 @@ def test_pieces_and_graphics_fill_every_frame(tmp_path, monkeypatch):
     total = sum(p.b - p.a for p in P)
     assemble.film(C, P, [(1.5, 4.0, clip), (6.0, total, clip)], "wide", tmp_path / "f")
     assert sum(made) == round(total * assemble.FPS)
+
+
+def test_extra_clips_only_where_they_fit():
+    S = direct.sentences(words(SCRIPT))
+    clips = [{"seconds": 8.0, "what": "a desk full of paper", "usable": True}, {"seconds": 1.0, "what": "short", "usable": True}, {"seconds": 9.0, "what": "a beach", "usable": True}, {"seconds": 9.0, "what": "", "usable": False}]
+
+    class B:
+        def ask(self, system, text, schema=None, **k):
+            assert schema["properties"]["places"]["items"]["properties"]["clip"]["enum"] == [1, 3]  # too short and unusable ones are not offered
+            return {"places": [{"clip": 1, "sentence": 2, "fits": 9}, {"clip": 3, "sentence": 5, "fits": 4}]}
+
+    want = broll.choose(B(), S, clips)
+    L = broll.place(S, want, [], clips)
+    assert len(L) == 1 and L[0].clip == 0 and S[1].a - 0.1 <= L[0].a and L[0].b <= S[2].a and L[0].start + L[0].b - L[0].a <= 8
+    assert broll.place(S, want, [direct.Moment(S[1].a, S[1].b, "")], clips) == []  # never over a graphic
+    close = direct.Moment(L[0].b + 0.4, L[0].b + 5, "")
+    assert broll.place(S, want, [close], clips)[0].b == close.a  # no glimpse of the face in between
+
+
+def test_a_clip_is_described_from_one_sheet(tmp_path):
+    from PIL import Image
+    p = tmp_path / "x.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x568:r=25:d=3", "-pix_fmt", "yuv420p", str(p)], check=True)
+
+    class B:
+        def ask(self, *a, images=(), **k):
+            assert Image.open(images[0]).size == (1344, 448)
+            return {"what": "a test card", "usable": True}
+
+    assert broll.describe(B(), p, tmp_path / "s" / "x.jpg")["what"] == "a test card"

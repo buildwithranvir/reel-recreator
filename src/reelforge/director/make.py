@@ -10,12 +10,11 @@ from pathlib import Path
 from typing import Callable
 
 from ..errors import ReelForgeError
-from . import assemble, direct, invent, listen, motion, roughcut
+from . import assemble, broll, direct, invent, listen, motion, roughcut
 from .listen import Heard, Said
 from .roughcut import same, plain
 
 log = logging.getLogger(__name__)
-GOOD = 5.5  # a graphic scored lower than this is not shown: the face is better than a bad picture
 
 
 @dataclass
@@ -28,6 +27,7 @@ class Order:
     music: str = ""
     share: float = 0.4  # how much of the video graphics may fill
     subtitles: bool = True
+    extra: list[Path] = field(default_factory=list)  # clips to show over the voice
 
 
 def _keep(f: Path, make: Callable[[], object]):
@@ -86,7 +86,7 @@ def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: 
             T = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[q["see"] for q in out if q["plan"]], shape=shape, theme=look, seed=i,
                               tell=lambda s: tell((i + 0.5) / len(M), f"graphic {i + 1} of {len(M)}: {s}"))
             q = T[0]
-            return {"text": m.text, "plan": q.plan if q.score >= GOOD else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
+            return {"text": m.text, "plan": q.plan if invent.good(q) else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
 
         tell(i / len(M), f"graphic {i + 1} of {len(M)}")
         out.append(_keep(f, make) | {"a": m.a, "b": m.b, "words": words})
@@ -132,6 +132,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
     (work / "script.json").write_text(json.dumps({"seconds": total, "raw": sum(h.seconds for h in H), "unsure": cut.unsure,
         "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
     notes += [f"check: {u}" for u in cut.unsure]
+    shown: list[broll.Insert] = []
     made: dict[str, list[dict]] = {s: [] for s in o.shapes}
     key = _stamp([s.text for s in S], o.share)
     if brain is not None:
@@ -139,10 +140,15 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
         with brain() as b:
             plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
             M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
+            if o.extra:
+                tell(0.14, "looking at your extra clips")
+                seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(b, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
+                shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(b, S, seen), M, seen)])]
             for n, shape in enumerate(o.shapes):
                 made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s))
     tell(0.76, "preparing the picture")
     C = [assemble.look_at(p) for p in o.clips]
+    over = [(i.a, i.b, assemble.look_at(o.extra[i.clip]), i.start) for i in shown]
     lines = {}
     v = assemble.voice(o.clips, cut.pieces)
     out = {}
@@ -153,7 +159,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"
         assemble.master(v, assemble.sounds(len(v), [g[0] for g in G]), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
-        films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"))
+        films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"), over)
         ass = work / f"subtitles-{shape}.ass"
         lines[shape] = direct.captions(words, shape == "tall") if o.subtitles else []
         assemble.subtitles(lines[shape], [(a, b) for a, b, _ in G], shape, ass)
@@ -166,7 +172,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
     tell(0.98, "listening to the result")
     notes += check_words(Path(next(iter(out.values()))), words, o.names)
     r = {"files": out, "seconds": round(total, 2), "raw": round(sum(h.seconds for h in H), 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
-         "notes": notes, "took": round(time.time() - t0)}
+         "broll": [asdict(i) for i in shown], "notes": notes, "took": round(time.time() - t0)}
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
     tell(1.0, "done")
     return r

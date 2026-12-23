@@ -115,7 +115,7 @@ function MyClips({ clips, busy, onAdd, onChoose, act }: { clips: ShelfItem[]; bu
   return (
     <section className="min-w-0 rounded-[28px] bg-white p-6 lg:p-8" aria-labelledby="clips-h">
       <h2 id="clips-h" className="display text-[34px]">My clips</h2>
-      <p className="mt-2 max-w-[60ch] text-soft">Leave your mistakes and repeated takes in. If you say a line three times, the plan is that it picks the best one for you.</p>
+      <p className="mt-2 max-w-[60ch] text-soft">Leave your mistakes and repeated takes in. If you say a line three times, it keeps the best one.</p>
       <Drop testid="clips-drop" busy={busy} onAdd={onAdd} onChoose={onChoose} label="Drop your clips here" />
       {clips.length > 0 && (
         <div className="mt-8 grid gap-8 xl:grid-cols-2">
@@ -135,7 +135,7 @@ function MyClips({ clips, busy, onAdd, onChoose, act }: { clips: ShelfItem[]; bu
           </div>
           <div className="min-w-0">
             <h3 className="title">Extra clips{extra.length > 0 && <span className="font-normal text-soft"> {total(extra)}</span>}</h3>
-            <p className="mt-1 text-soft">Shown over your voice as B-roll. Any order.</p>
+            <p className="mt-1 text-soft">Shown over your voice where they fit what you say. Any order.</p>
             <ul className="mt-3" data-testid="extra">
               {extra.map((c) => (
                 <Row key={c.id} c={c} from="clips" act={act}>
@@ -182,7 +182,7 @@ function Creators({ d, busy, onAdd, onChoose, act }: { d: Director; busy: string
   return (
     <section className="min-w-0 rounded-[28px] bg-ink p-6 text-white lg:p-8" aria-labelledby="creators-h">
       <h2 id="creators-h" className="display text-[34px]">Creators I like</h2>
-      <p className="mt-2 text-white/75">Long videos whose editing you love. Only the style will be learned, their footage and music are never used.</p>
+      <p className="mt-2 text-white/75">Long videos whose editing you love. Only the style is learned. Their footage and music are never used.</p>
       <Drop testid="creators-drop" dark busy={busy} onAdd={onAdd} onChoose={onChoose} label="Drop videos here" />
       <form
         className="mt-3 flex gap-2"

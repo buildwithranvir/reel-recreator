@@ -209,6 +209,7 @@ export interface MadeVideo {
   notes: string[] | null;
   error: string | null;
   graphics: number;
+  broll: number | null;
   shapes: VideoShape[];
   files: VideoShape[];
 }

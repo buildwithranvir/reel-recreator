@@ -40,7 +40,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-lay.column { flex-direction: column; gap: 44px; } .st-lay.grid { display: grid; grid-template-columns: repeat(2, max-content); gap: 36px; align-items: stretch; }
 .st-lay.steps { align-items: flex-start; gap: 60px; } .st-lay.steps > :nth-child(2) { margin-top: 64px; } .st-lay.steps > :nth-child(3) { margin-top: 128px; } .st-lay.steps > :nth-child(4) { margin-top: 192px; }
 .st-lay.center:not(.tall) > .st-block:is(.card,.window,.solid):not(.side) { width: 640px; max-width: 640px; }
-.st-block.side { width: max-content; max-width: none; } .st-block.side .st-in { flex-direction: row; } .st-block.side .st-p.page { width: 215px; min-height: 230px; flex: none; }
+.st-lay .st-block.side { width: max-content; max-width: none; } .st-block.side .st-in { flex-direction: row; } .st-block.side .st-p.page { width: 215px; min-height: 230px; flex: none; }
 .st-lay.split { align-items: stretch; gap: 48px; } .st-lay.split > .st-block { justify-content: center; }
 .st-side { display: flex; flex-direction: column; gap: 40px; justify-content: center; } .st-side:first-of-type { align-items: flex-end; }
 .st-lay.tall:not(.grid) { flex-direction: column; gap: 64px; } .st-lay.tall.steps > * { margin-top: 0 !important; } .st-lay.tall .st-side { flex-direction: row; }

@@ -176,7 +176,7 @@ def subtitles(lines: list[tuple[float, float, str]], hide: list[tuple[float, flo
 
 
 # ---- picture --------------------------------------------------------------------------------------------------------
-def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, float, Path]], shape: str, folder: Path, tell=lambda k: None) -> list[Path]:
+def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, float, Path]], shape: str, folder: Path, tell=lambda k: None, broll: list[tuple[float, float, Clip, float]] = ()) -> list[Path]:
     """The picture as short films in a row: pieces of the speaker, and graphics in their places. A piece that is there already is not made again."""
     W, H = SIZES[shape]
     folder.mkdir(parents=True, exist_ok=True)
@@ -185,18 +185,20 @@ def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, flo
     t, close = 0.0, False
     last = None
     G = [(fr(a), fr(b), p) for a, b, p in graphics]
+    B = [(fr(a), fr(b), c, start) for a, b, c, start in broll]
     for p in pieces:
         close = not close if last == p.clip else False
         last = p.clip
         a, b = fr(t), fr(t + p.b - p.a)
         free = [(a, b)]
-        for x, y, _ in G:
+        for x, y, *_ in G + B:
             free = [q for u, v in free for q in ((u, min(v, x)), (max(u, y), v)) if q[1] > q[0]]
         for u, v in free:
             at = p.a + (u - a) / FPS
             parts.append((u, v - u, ["-ss", f"{at:.4f}", "-i", str(clips[p.clip].path)], framing(clips[p.clip], W, H, CLOSER if close else 1.0)))
         t += p.b - p.a
     parts += [(x, y - x, ["-i", str(p)], f"scale={W}:{H},setsar=1") for x, y, p in G if y > x]
+    parts += [(x, y - x, ["-ss", f"{start:.4f}", "-i", str(c.path)], framing(c, W, H, 1.0)) for x, y, c, start in B if y > x]
     parts.sort(key=lambda q: q[0])
     out = []
     import hashlib

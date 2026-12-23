@@ -101,6 +101,7 @@ class Maker:
                 raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
             p.mkdir()
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
+                      "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
                       "shapes": shapes, "subtitles": subtitles, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "music": b["music"],
                       "share": share_of([c["style"] for c in shelf.CREATORS.items() if c.get("style")])})
             self.start(vid)
@@ -140,13 +141,13 @@ class Maker:
             speed.keep()
             free_gpu_memory()
             open_, name = thinker()
-            o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"])
+            o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             r = make.make(o, p / "work", open_, tell)
             if not name:
                 r["notes"].insert(0, "The AI is not installed, so there are no graphics.")
             for k, f in r["files"].items():
                 Path(f).replace(p / f"{k}.mp4")
-            _change(p, state="done", done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"])
+            _change(p, state="done", done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])))
         except Stopped:
             _change(p, state="stopped", doing="", done=round(far[0], 3))
         except ReelForgeError as e:
@@ -167,7 +168,7 @@ class Maker:
             if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
-            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since")}
+            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll")}
                        | {"graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
         return out
 
