@@ -1,0 +1,84 @@
+"""The rough cut: mistakes go, the best take stays, and nothing that was meant is lost."""
+import numpy as np
+
+from reelforge.director.listen import Heard, Said, load, save, settle
+from reelforge.director.roughcut import rough
+
+
+def talk(*parts, sure=0.95) -> Heard:
+    """Words of 0.25 s with 0.05 s between them; a number is a silence in seconds."""
+    words, t = [], 0.5
+    for p in parts:
+        if isinstance(p, (int, float)):
+            t += p
+            continue
+        for w in p.split():
+            words.append(Said(w, round(t, 2), round(t + 0.25, 2), sure))
+            t += 0.3
+    loud = np.full(int((t + 1) * 100), -65.0)
+    for w in words:
+        loud[int(w.a * 100):int(w.b * 100)] = -15
+    return Heard(words, loud, "en", t + 1)
+
+
+said = lambda c: " ".join(p.text for p in c.pieces)
+
+
+def test_a_broken_start_goes_and_the_whole_line_stays():
+    c = rough([talk("They paste one giant prompt and", 2, "They paste one giant prompt and wonder why it fails.")])
+    assert said(c) == "They paste one giant prompt and wonder why it fails."
+
+
+def test_the_later_of_two_equal_takes_is_used_and_the_better_of_two_unequal_ones():
+    line = "An agent checks its own work until it is right."
+    c = rough([talk(line, 2, line)])
+    assert said(c) == line and c.pieces[0].a > 3
+    c = rough([talk(line, 2, "An agent um checks its its own", 0.9, "work until it is right.")])
+    assert c.pieces[0].a < 1
+
+
+def test_takes_are_found_across_clips_and_keep_their_place():
+    c = rough([talk("This is the first point here.", 1, "Then we um um look at the", 1.5, "second point."), talk("This is the first point here.")])
+    assert [p.clip for p in c.pieces][0] == 1 and said(c).startswith("This is the first point here.") and said(c).count("first point") == 1
+
+
+def test_lines_that_only_look_alike_both_stay():
+    for x, y in (("Mistake number one is giving it no example.", "Mistake number two is giving it no example."), ("For code I use Mistral.", "For code I use Gemini."),
+                 ("It is good at writing long code.", "It is not good at writing long code.")):
+        assert said(rough([talk(x, 1, y)])) == f"{x} {y}"
+
+
+def test_ums_and_stumbles_go_but_words_said_twice_on_purpose_stay():
+    assert said(rough([talk("A token is a token is", 0.2, "um", 0.2, "a small piece.")])).lower() == "a token is a small piece."
+    assert said(rough([talk("This is very very slow.")])) == "This is very very slow."
+
+
+def test_an_um_glued_to_its_neighbours_stays_and_is_told():
+    h = talk("This um works well today.")
+    h.loud[40:220] = -15
+    c = rough([h])
+    assert len(c.pieces) == 1 and "um" in c.unsure[0]
+
+
+def test_long_silence_is_shortened_and_no_word_is_cut_into():
+    h = talk("First we ask,", 0.8, "then we check.", 6, "Done with that now.")
+    c = rough([h])
+    assert sum(p.b - p.a for p in c.pieces) < 5
+    inside = lambda w: any(p.a <= w.a and w.b <= p.b for p in c.pieces)
+    assert all(inside(w) for w in h.words)
+
+
+def test_words_dated_into_a_silence_are_put_right_and_made_up_ones_dropped():
+    h = talk("One two three.", 2, "They paste it.")
+    true = h.words[3].a
+    h.words[3].a, h.words[3].b = true - 1.5, true - 1.0
+    h.words.append(Said("Thanks!", h.seconds - 0.6, h.seconds - 0.2, 0.3))
+    settle(h)
+    assert abs(h.words[3].a - true) < 0.05 and h.words[-1].text == "it."
+
+
+def test_nothing_said(tmp_path):
+    h = Heard([], np.full(300, -60.0), "en", 3)
+    assert rough([h]).pieces == [] and rough([]).pieces == []
+    save(h, tmp_path / "h.json")
+    assert load(tmp_path / "h.json").seconds == 3 and load(tmp_path / "none.json") is None
