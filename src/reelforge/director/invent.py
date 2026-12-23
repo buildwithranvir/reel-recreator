@@ -75,6 +75,15 @@ def plain(w: str) -> str:
     return re.sub(r"[^\w']", "", w).lower()
 
 
+FILLER = re.compile(r"\b(paste|type|enter|write)\b.*\bhere\b|^(ai is |ai |it is )?(thinking|processing|loading|searching|analyzing|generating)\b", re.I)
+
+
+def unsaid(text: str, said: set[float]) -> str:
+    """Takes out counts nobody spoke of: "Analyze 500 leads" becomes "Analyze leads". Names like Q3 stay."""
+    out = " ".join(w for w in text.split() if not (re.fullmatch(r"[$€£₹]?\d[\d.,]*[%kKmM+]?", w) and motion.numbers(w) - said - {1.0}))
+    return out if len(out.split()) > 1 or out == text else text
+
+
 def script_schema(line: str) -> dict:
     """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there."""
     heard = list(dict.fromkeys(w for w in map(plain, line.split()) if w))
@@ -113,6 +122,13 @@ def tidy(plan: dict, line: str) -> dict:
             if x["kind"] == "number" and not re.search(r"\d", x["text"]):
                 x["kind"] = "text"
             x["text"] = re.sub(r"\s*(\.\.\.|…)$", "", x["text"])
+            if x["kind"] not in ("number", "code", "ring"):
+                x["text"] = unsaid(x["text"], said)
+            if FILLER.search(x["text"]) and len(b["parts"]) > 1:  # what a waiting program shows says nothing
+                continue
+            if x["kind"] == "page" and len(x["text"].split()) > 5:  # a document has a heading, its words are lines
+                head = re.split(r"[:.\n|]", x["text"])[0].split()
+                x["text"] = " ".join(head[:5] if len(head) > 1 else x["text"].split()[:5])
             if x["kind"] == "number" and re.fullmatch(r"[01]", x["text"]):  # "one prompt" is not a figure
                 continue
             if x["kind"] == "text" and (any(q["kind"] == "text" for q in keep) or len(x["text"].split()) > 6):  # one big statement; the others are lines of a list
@@ -331,7 +347,9 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * len(q.faults))
             if q.score < 8 and v["fix"]:
                 q.faults.append(v["fix"])
-        todo = [i for i in todo if tries[i].faults]
+        # what is measurably wrong is corrected, until there are two sound ones to choose from; the opinion alone is not worth the time
+        sound = sum(good(max([*older[i], tries[i]], key=rank)) for i in range(len(tries)))
+        todo = [] if sound >= 2 else [i for i in todo if not good(tries[i]) and tries[i].faults]
         if not todo:
             break
     return sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)

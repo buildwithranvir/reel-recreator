@@ -79,7 +79,9 @@ def test_a_picture_where_nothing_happens_is_noticed(tmp_path):
 
 
 @draws
-def test_it_corrects_itself_and_the_best_comes_first(tmp_path):
+@pytest.mark.parametrize("weak,asked", [(("idea1-0",), 3), (("idea1-0", "idea3-0"), 5)])
+def test_it_corrects_itself_and_the_best_comes_first(tmp_path, weak, asked):
+    """With two sound ideas nothing is made again; with one, the others get a second chance."""
     class Pretend:
         asked: list[str] = []
 
@@ -87,16 +89,30 @@ def test_it_corrects_itself_and_the_best_comes_first(tmp_path):
             if schema is invent.IDEAS:
                 return {"meaning": "m", "ideas": ["jar", "tower", "wave"]}
             if schema is invent.VERDICT:
-                return {"see": "", "explains": 2 if "idea1-0" in images[0].name else 10 if "idea2" in images[0].name else 8, "clean": 8, "beautiful": 8, "fix": "make the jar bigger"}
+                return {"see": "", "explains": 2 if any(w in images[0].name for w in weak) else 10 if "idea2" in images[0].name else 8, "clean": 8, "beautiful": 8, "fix": "make the jar bigger"}
             self.asked.append(text)
             return plan()
 
-    got = invent.invent(Pretend(), LINE, 6, tmp_path, words=shot(plan()).props["words"])
-    assert got[0].idea == "tower" and all(q.score >= 8 and not q.faults for q in got)
-    assert len(Pretend.asked) == 4 and "make the jar bigger" in Pretend.asked[-1]  # three plans, one correction
+    b = Pretend()
+    b.asked = []
+    got = invent.invent(b, LINE, 6, tmp_path, words=shot(plan()).props["words"])
+    assert got[0].idea == "tower" and invent.good(got[0]) and sum(map(invent.good, got)) == (2 if asked == 3 else 3)
+    assert len(b.asked) == asked and ("make the jar bigger" in b.asked[-1]) == (asked > 3)
 
 
 def test_ollama_stays_on_this_computer():
     from reelforge.director.brain import Ollama
     with pytest.raises(RuntimeError, match="only models on this computer"):
         Ollama("gemma4:31b-cloud")
+
+
+def test_small_repairs_without_asking_again():
+    line = "People paste one giant prompt and wonder why the answer is a mess."
+    p = {"title": "One *mess*", "layout": "row", "links": [], "blocks": [
+        {"id": "a", "look": "card", "parts": [{"kind": "row", "text": "Analyze 500 leads"}, {"kind": "row", "text": "Q3 report"}, {"kind": "input", "text": "Paste the brief here"}, {"kind": "row", "text": "AI is thinking..."}]},
+        {"id": "b", "look": "card", "parts": [{"kind": "page", "text": "Terms of Service: Users can request a refund via mail"}, {"kind": "number", "text": "1"}]}],
+        "beats": [{"word": "paste", "act": "send", "on": "a1", "to": "b"}, {"word": "mess", "act": "bad", "on": "a3"}, {"word": "mess", "act": "bad", "on": "b1"}]}
+    q = invent.tidy(p, line)
+    assert [x["text"] for x in q["blocks"][0]["parts"]] == ["Analyze leads", "Q3 report"]
+    assert [x["text"] for x in q["blocks"][1]["parts"]] == ["Terms of Service"]
+    assert [e["on"] for e in q["beats"]] == ["a1", "b1"]  # what is gone cannot be acted on
