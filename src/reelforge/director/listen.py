@@ -19,7 +19,7 @@ RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seco
 # Whisper tidies speech by itself. Shown an untidy start, it writes down what was really said.
 UNTIDY = "Umm, so, uh, I was, I was thinking, like, hmm... let me, let me say that again. Uh, okay."
 
-VERSION = 6  # a clip heard by an older version is heard again
+VERSION = 7  # a clip heard by an older version is heard again
 # the same for speech that goes from Hindi to English and back: without it half of the Hindi is translated instead of written down
 MIXED = "Umm, so, तो मैं, मैं basically ये model run करता हूँ, uh, let me say that again. ठीक है, okay, so इसको download करो."
 # names every video about AI is full of, put right after listening. Told to the ears beforehand they do harm: whole sentences were made up
@@ -152,7 +152,7 @@ def settle(h: Heard) -> Heard:
     for i, w in enumerate(h.words):
         lo, hi = int(w.a / STEP), max(int(w.a / STEP) + 1, int(w.b / STEP))
         nxt = h.words[i + 1] if i + 1 < len(h.words) else None
-        rustle = nxt is not None and nxt.a - w.b > 0.8 and h.loud[lo:hi].size and float(h.loud[lo:hi].max()) < talk - 8  # a chair, a hand: louder than the room, much quieter than the voice
+        rustle = nxt is not None and (nxt.a - w.b > 0.8 or w.b - w.a > 1.2) and h.loud[lo:hi].size and float(h.loud[lo:hi].max()) < talk - 8  # a chair, a hand: louder than the room, much quieter than the voice
         if not on[lo:hi].size or on[lo:hi].mean() < 0.25 or rustle:  # nobody talks there
             k = hi
             while k < len(on) - 3 and not on[k:k + 3].all():

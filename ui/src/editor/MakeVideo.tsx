@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, type Director, type MadeVideo, type VideoShape } from "../api";
+import { api, type Director, type MadeVideo, type Step, type VideoShape } from "../api";
 
 const time = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 const SHAPES: { id: VideoShape; name: string; hint: string; box: string }[] = [
@@ -57,21 +57,89 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
   );
 }
 
+const STEPS: { id: Step; name: string }[] = [
+  { id: "hear", name: "Listen to your clips" },
+  { id: "plan", name: "Read the script" },
+  { id: "graphics", name: "Make the graphics" },
+  { id: "film", name: "Put the video together" },
+  { id: "check", name: "Check the result" },
+];
+
 function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void }) {
-  const p = Math.round(v.done * 100);
-  const spent = v.since ? Date.now() / 1000 - v.since : 0;
+  const p = Math.floor(v.done * 100);
+  const g = v.progress;
+  const now = Date.now() / 1000;
+  const at = STEPS.findIndex((s) => s.id === g?.step);
   return (
     <div data-testid="working">
       <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
-        <h2 id="make-h" className="display text-[34px]">Making “{v.name}”</h2>
+        <h2 id="make-h" className="display min-w-0 text-[34px] [overflow-wrap:anywhere]">Making “{v.name}”</h2>
         <button type="button" className="font-semibold hover:underline" disabled={v.doing === "stopping"} onClick={() => act(api.videoDo(v.id, "stop"))}>{v.doing === "stopping" ? "Stopping after this step" : "Stop"}</button>
       </div>
-      <div className="mt-5 h-3 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
-        <div className="h-full rounded-full bg-sun transition-[width] duration-500" style={{ width: `${Math.max(p, 1)}%` }} />
+      <div className="mt-5 flex items-center gap-5">
+        <div className="h-4 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
+          <div className="h-full rounded-full bg-sun transition-[width] duration-500" style={{ width: `${Math.max(p, 1)}%` }} />
+        </div>
+        <b className="display text-[34px] tabular-nums">{p}%</b>
       </div>
-      <p className="mt-3 text-white/75">
-        {p}%{v.doing && v.doing !== "stopping" ? `, ${v.doing}` : ""}. Working for {time(spent)}. The graphics take longest, several minutes each. You can close this page.
+      <p className="mt-2 text-white/75">
+        Working for {time(v.since ? now - v.since : 0)}. {left(v, now)}
       </p>
+      <div className="mt-7 grid gap-x-12 gap-y-7 lg:grid-cols-[300px_1fr]">
+        <ol className="space-y-2.5" data-testid="steps">
+          {STEPS.map((s, i) => {
+            const took = g?.took[s.id];
+            return (
+              <li key={s.id} aria-current={i === at ? "step" : undefined} className={`flex items-baseline justify-between gap-4 ${i === at ? "font-semibold" : i < at ? "text-white/75" : "text-white/60"}`}>
+                <span className="flex items-baseline gap-3">
+                  <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${i < at ? "bg-white" : i === at ? "bg-sun" : "border border-white/60"}`} />
+                  {s.name}
+                </span>
+                <span className="shrink-0 font-normal tabular-nums">{i < at ? (took && took >= 1 ? time(took) : "done") : i === at ? "now" : ""}</span>
+              </li>
+            );
+          })}
+        </ol>
+        <Now v={v} now={now} />
+      </div>
+    </div>
+  );
+}
+
+/** Only from times measured in this video: no number is shown before there is one. */
+function left(v: MadeVideo, now: number): string {
+  const g = v.progress;
+  if (g?.step !== "graphics" || !g.graphic) return g?.step === "film" || g?.step === "check" ? "The graphics are done, the rest is quicker." : "The graphics take longest, several minutes each.";
+  if (!g.each.length) return "How long it will take can be told after the first graphic.";
+  const each = g.each.reduce((a, b) => a + b, 0) / g.each.length;
+  const s = each * (g.graphic.total - g.graphic.at - 1) + Math.max(30, each - (now - g.since));
+  return `About ${Math.max(1, Math.round(s / 60))} min until the graphics are done, then the video is put together.`;
+}
+
+/** The step being done, in full: which clip, which graphic, for which words. */
+function Now({ v, now }: { v: MadeVideo; now: number }) {
+  const g = v.progress;
+  const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  if (!g?.step) return <p>Starting.</p>;
+  const q = g.step === "graphics" ? g.graphic : undefined;
+  return (
+    <div className="min-w-0 [overflow-wrap:anywhere]" data-testid="now">
+      {q ? (
+        <>
+          <h3 className="title">Graphic {q.n} of {q.of}{v.shapes.length > 1 ? `, for ${q.shape === "wide" ? "YouTube" : "Reels"}` : ""}</h3>
+          <p className="mt-2 max-w-[60ch]">For when you say: “{q.text}”</p>
+          <p className="mt-2 max-w-[60ch] text-white/75">{q.stage ? `${big(q.stage)}${q.idea ? `: ${q.idea}` : ""}` : "Getting ready"}</p>
+          <p className="mt-2 text-white/75">{time(Math.max(0, now - g.since))} on this graphic so far.</p>
+        </>
+      ) : (
+        <>
+          <h3 className="title">{v.doing && v.doing !== "stopping" ? big(v.doing) : "Finishing this step"}</h3>
+          {g.step === "hear" && g.clip && <p className="mt-2">Clip {g.clip.n} of {g.clip.of}: {g.clip.name}</p>}
+          {g.step === "film" && g.shape && v.shapes.length > 1 && <p className="mt-2">For {g.shape === "wide" ? "YouTube" : "Reels"}</p>}
+        </>
+      )}
+      {!!g.raw && !!g.cut && <p className="mt-2 text-white/75">Your {time(g.raw)} of clips became {time(g.cut)} after cutting pauses and mistakes.</p>}
+      <p className="mt-2 text-white/75">You can close this page, it keeps working.</p>
     </div>
   );
 }

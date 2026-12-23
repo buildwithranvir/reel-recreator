@@ -210,8 +210,23 @@ export interface MadeVideo {
   error: string | null;
   graphics: number;
   broll: number | null;
+  progress: Progress | null;
   shapes: VideoShape[];
   files: VideoShape[];
+}
+export type Step = "hear" | "plan" | "graphics" | "film" | "check";
+/** What is being done for a video right now. Times in seconds. */
+export interface Progress {
+  step: Step | "";
+  since: number;
+  took: Partial<Record<Step, number>>;
+  /** how long each finished graphic of this video took */
+  each: number[];
+  raw?: number;
+  cut?: number;
+  shape?: VideoShape;
+  clip?: { n: number; of: number; name: string };
+  graphic?: { n: number; of: number; at: number; total: number; text: string; stage: string; idea: string; shape: VideoShape };
 }
 export type VideoShape = "wide" | "tall";
 

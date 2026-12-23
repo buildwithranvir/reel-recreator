@@ -72,6 +72,28 @@ def share_of(styles: list[dict]) -> float:
     return round(min(0.55, max(0.25, s["graphic"] / rest if rest else 0.4)), 2)
 
 
+class Progress:
+    """What the page tells about a video being made: the step, the graphic, the times measured in this very video."""
+
+    def __init__(self, before: dict | None = None) -> None:
+        self.d = {"step": "", "took": {}, "each": [], "since": time.time()} | (before or {})
+        self.last = time.time()
+        self.d["since"] = self.last  # when the thing being done now began
+
+    def add(self, more: dict) -> None:
+        now, d = time.time(), self.d
+        if d["step"]:
+            d["took"][d["step"]] = round(d["took"].get(d["step"], 0) + now - self.last, 1)
+        self.last = now
+        old, new = d.get("graphic"), more.get("graphic")
+        moved = more.get("step", d["step"]) != d["step"] or (new and old and new["at"] != old["at"])
+        if moved:
+            if d["step"] == "graphics" and old and now - d["since"] > 20:  # quicker ones were there from last time
+                d["each"] = [*d["each"], round(now - d["since"])][-12:]
+            d["since"] = now
+        d.update(more)
+
+
 class Maker:
     def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
         self.other = other  # is the rest of the app working for the user right now?
@@ -127,15 +149,17 @@ class Maker:
 
     def _run(self, p: Path) -> None:
         d = _load(p)
-        said, far = [0.0], [d["done"]]
+        said, far, doing = [0.0], [d["done"]], [""]
+        P = Progress(d.get("progress"))
 
-        def tell(k: float, what: str) -> None:
+        def tell(k: float, what: str, **more) -> None:
             if self.stop_.is_set():
                 raise Stopped
             far[0] = max(far[0], k)  # going on after a stop runs through the finished steps again: the bar does not jump back
-            if time.time() - said[0] > 0.7 or k >= 1:
-                said[0] = time.time()
-                _change(p, done=round(far[0], 3), doing=what)
+            P.add(more)
+            if time.time() - said[0] > 0.7 or k >= 1 or what != doing[0]:  # a new thing is always written: the next word may be minutes away
+                said[0], doing[0] = time.time(), what
+                _change(p, done=round(far[0], 3), doing=what, progress=P.d)
 
         try:
             speed.keep()
@@ -168,7 +192,7 @@ class Maker:
             if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
-            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll")}
+            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
                        | {"graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
         return out
 

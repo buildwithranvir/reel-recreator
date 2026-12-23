@@ -17,6 +17,9 @@ from .roughcut import same, plain
 log = logging.getLogger(__name__)
 
 
+STEPS = ("hear", "plan", "graphics", "film", "check")
+
+
 @dataclass
 class Order:
     clips: list[Path]
@@ -82,13 +85,20 @@ def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: 
         dur = round(m.b - m.a, 3)
         f = work / "graphics" / f"{_stamp(m.text, dur, shape, look, invent.SCRIPT)}.json"
 
+        calls = 0
+
+        def at(s: str) -> None:
+            nonlocal calls
+            stage, _, idea = s.partition(": ")
+            tell((i + min(0.95, calls / 9)) / len(M), f"graphic {i + 1} of {len(M)}: {s}", {"n": i + 1, "of": len(M), "text": m.text, "stage": stage, "idea": idea})
+            calls += 1  # a graphic takes about nine turns of the AI: three ideas written and looked at, some corrected
+
         def make() -> dict:
-            T = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[q["see"] for q in out if q["plan"]], shape=shape, theme=look, seed=i,
-                              tell=lambda s: tell((i + 0.5) / len(M), f"graphic {i + 1} of {len(M)}: {s}"))
+            T = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[q["see"] for q in out if q["plan"]], shape=shape, theme=look, seed=i, tell=at)
             q = T[0]
             return {"text": m.text, "plan": q.plan if invent.good(q) else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
 
-        tell(i / len(M), f"graphic {i + 1} of {len(M)}")
+        tell(i / len(M), f"graphic {i + 1} of {len(M)}", {"n": i + 1, "of": len(M), "text": m.text, "stage": "", "idea": ""})
         out.append(_keep(f, make) | {"a": m.a, "b": m.b, "words": words})
     return out
 
@@ -114,15 +124,18 @@ def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
     return [] if k >= 0.9 else [f"only {k:.0%} of the words were heard again in the finished video"]
 
 
-def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = lambda k, s: None) -> dict:
-    """brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics."""
+def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k, s, **more: None) -> dict:
+    """tell(how far, what, step=one of STEPS, more facts for the page).
+    brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics."""
     t0, notes, work = time.time(), [], work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     for p in o.clips:
         if not p.is_file():
             raise ReelForgeError(f"{p.name} is not where it was.", "Add the clip again.")
-    tell(0.0, "listening")
-    H = hear(o.clips, o.names, work, lambda k: tell(0.12 * k, "listening"))
+    N = len(o.clips)
+    hearing = lambda k: tell(0.12 * k, "listening", step="hear", clip={"n": min(N, int(k * N) + 1), "of": N, "name": o.clips[min(N - 1, int(k * N))].name})
+    hearing(0.0)
+    H = hear(o.clips, o.names, work, hearing)
     cut = roughcut.rough(H)
     if not cut.pieces:
         raise ReelForgeError("Nobody talks in these clips.", "Choose clips in which you speak.")
@@ -147,25 +160,27 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
     if brain is None:
         write(None)
     else:
-        tell(0.13, "reading your script")
+        tell(0.13, "reading your script", step="plan", raw=round(sum(h.seconds for h in H), 1), cut=round(total, 1))
         with brain() as b:
             S = write(b)
+            tell(0.135, "choosing where graphics help", step="plan")
             plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
             M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
             if o.extra:
-                tell(0.14, "looking at your extra clips")
+                tell(0.14, "looking at your extra clips", step="plan")
                 seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(b, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
                 shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(b, S, seen), M, seen)])]
             for n, shape in enumerate(o.shapes):
-                made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s))
-    tell(0.76, "preparing the picture")
+                made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
+                    graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}))
+    tell(0.76, "preparing the picture", step="film", raw=round(sum(h.seconds for h in H), 1), cut=round(total, 1))
     C = [assemble.look_at(p) for p in o.clips]
     over = [(i.a, i.b, assemble.look_at(o.extra[i.clip]), i.start) for i in shown]
     lines = {}
     v = assemble.voice(o.clips, cut.pieces)
     out = {}
     for n, shape in enumerate(o.shapes):
-        step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s)
+        step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s, step="film", shape=o.shapes[n])
         step(0.0, "drawing the graphics")
         G = draw(made[shape], o, shape, work)
         step(0.3, "mixing the sound")
@@ -181,10 +196,10 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
         step(0.9, "checking the video")
         notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
         out[shape] = str(f)
-    tell(0.98, "listening to the result")
+    tell(0.98, "listening to the result", step="check")
     notes += check_words(Path(next(iter(out.values()))), heard, o.names)
     r = {"files": out, "seconds": round(total, 2), "raw": round(sum(h.seconds for h in H), 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "took": round(time.time() - t0)}
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
-    tell(1.0, "done")
+    tell(1.0, "done", step="check")
     return r

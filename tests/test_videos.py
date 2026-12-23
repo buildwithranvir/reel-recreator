@@ -91,3 +91,41 @@ def test_share_of_graphics_follows_the_creators():
     assert videos.share_of([s(face=0.9, graphic=0.1)]) == 0.25
     assert videos.share_of([s(face=0.55, graphic=0.45)]) == 0.45
     assert videos.share_of([s(face=0.1, graphic=0.9)]) == 0.55
+
+
+def test_the_page_is_told_what_is_being_done(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(videos.time, "time", lambda: clock[0])
+    g = lambda at: {"step": "graphics", "graphic": {"at": at}}
+    P = videos.Progress()
+    for wait_, more in ((0, {"step": "hear"}), (30, {"step": "hear"}), (10, g(0)), (100, g(0)), (140, g(1)), (2, g(2)), (60, {"step": "film"})):
+        clock[0] += wait_
+        P.add(more)
+    assert P.d["took"] == {"hear": 40, "graphics": 302}
+    assert P.d["each"] == [240, 60]  # the second one was there already: it says nothing about the time
+    assert P.d["since"] == clock[0]
+    again = videos.Progress(P.d)  # goes on after a stop: the pause is not counted
+    clock[0] += 5
+    again.add({"step": "film"})
+    assert again.d["took"]["film"] == 5 and again.d["each"] == [240, 60]
+
+
+def test_every_new_thing_is_written_at_once(talk, monkeypatch):
+    gate = threading.Event()
+
+    def run(o, work, open_, tell):
+        tell(0.1, "listening", step="hear")
+        tell(0.2, "graphic 1 of 2", step="graphics", graphic={"at": 0, "n": 1, "of": 2, "total": 2, "text": "hello"})
+        gate.wait(10)
+        raise ValueError("enough")
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (None, "Gemma"))
+    talk.post("/api/director/videos", json={"shapes": ["wide"]})
+    for _ in range(50):
+        v = talk.get("/api/director").json()["videos"][0]
+        if (v["progress"] or {}).get("graphic"):
+            break
+        time.sleep(0.1)
+    gate.set()
+    assert v["doing"] == "graphic 1 of 2" and v["progress"]["step"] == "graphics" and v["progress"]["graphic"]["text"] == "hello"
+    wait(talk, "failed")
