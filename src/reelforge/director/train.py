@@ -49,7 +49,7 @@ def home() -> Path:
 
 
 def state() -> dict:
-    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "base": None, "turn": 0}
+    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "worth": {}, "base": None, "turn": 0}
     return s | (edits.read(home() / "state.json") or {})
 
 
@@ -243,7 +243,8 @@ def everything() -> list[dict]:
 def near(folder: Path, name: str, sec: float) -> float | None:
     """How much a design that was just drawn (with 24 further pictures) measures like the videos the user likes. None while there are none."""
     import cv2
-    u = usual(everything())
+    s = state()["worth"]
+    u = usual([m for m in everything() if s.get(m["id"], 10) >= 7])
     pics = [cv2.imread(str(folder / f"{name}.{k}.png")) for k in range(6, 30)] if u else []
     pics = [cv2.resize(q, (W, H), interpolation=cv2.INTER_AREA) for q in pics if q is not None]
     return like(measure(pics, sec), u) if len(pics) >= 6 else None
@@ -309,6 +310,18 @@ def spelled(b, name: str) -> list[dict]:
             m["words"], m["line"] = [[w.text, round(w.a, 2)] for w in W_], " ".join(w.text for w in W_)
         edits.write(f, L)
     return L
+
+
+def worth(b, s: dict, m: dict) -> bool:
+    """Is this moment worth learning from? A meme or a plain photo on screen is no yardstick. Graded once."""
+    if m["id"] not in s["worth"]:
+        doing.say("Checking whether a moment is worth learning from", m["line"][:120])
+        q = b.ask("You are a strict motion design teacher. You see six moments of one video, in reading order. Judge the ADDED graphics and lettering only, not a filmed person.",
+                  "designed: is it a designed animated graphic (cards, screens, diagrams, numbers, lettering) rather than a meme, a photo, a plain screen recording or film footage? quality: how professional does it look, 0 to 10?",
+                  schema={"type": "object", "additionalProperties": False, "required": ["designed", "quality"], "properties": {"designed": {"type": "boolean"}, "quality": {"type": "integer", "minimum": 0, "maximum": 10}}}, images=[sheet_of(m)], heat=0.1, most=60)
+        s["worth"][m["id"]] = q["quality"] if q["designed"] else 0
+        save(s)
+    return s["worth"][m["id"]] >= 7
 
 
 def split(L: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -450,10 +463,12 @@ def tune(s: dict, L: list[dict], u: dict, plans: list[tuple[dict, dict]]) -> boo
 def step(b, creators: list[dict]) -> str:
     """One piece of training; everything is written down after each, so it can stop at any moment."""
     A = [m for c in creators for m in spelled(b, c["id"])]
+    s = state()
+    A = [m for m in A if worth(b, s, m)]
     L, exam = split(A)
     if len(exam) < 3:
         return ""
-    u, s = usual(A), state()
+    u = usual(A)
     what = "exam" if s["turn"] % (TRIALS + 2) == TRIALS else "tune" if s["turn"] % (TRIALS + 2) == TRIALS + 1 else "practice"
     s["turn"] += 1
     if what == "practice":
