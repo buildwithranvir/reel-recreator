@@ -172,6 +172,7 @@ export interface ShelfItem {
   ready: boolean;
   missing: boolean;
   copied: boolean;
+  style?: Style | null;
 }
 
 export interface Brand {
@@ -192,6 +193,33 @@ export interface Director {
   creators: ShelfItem[];
   links: LinkItem[];
   brand: Brand;
+  videos: MadeVideo[];
+}
+
+export interface MadeVideo {
+  id: string;
+  made: number;
+  state: "waiting" | "working" | "done" | "stopped" | "failed";
+  done: number;
+  doing: string;
+  name: string;
+  seconds: number | null;
+  raw: number | null;
+  since: number | null;
+  notes: string[] | null;
+  error: string | null;
+  graphics: number;
+  shapes: VideoShape[];
+  files: VideoShape[];
+}
+export type VideoShape = "wide" | "tall";
+
+/** How a creator edits, in numbers. */
+export interface Style {
+  cut_every: number;
+  graphic_every: number | null;
+  share: { face: number; graphic: number; screen: number; footage: number };
+  mode: "light" | "dark" | null;
 }
 
 export class ApiError extends Error {
@@ -294,6 +322,10 @@ export const api = {
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  makeVideo: (shapes: VideoShape[], subtitles: boolean) => rf("/api/director/videos", json("POST", { shapes, subtitles })).then((r) => handle<{ id: string }>(r)),
+  videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
+  videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  videoUrl: (id: string, shape: VideoShape, save = false) => u(`/api/director/videos/${id}/${shape}.mp4${save ? "?save=true" : ""}`),
   directorThumb: (from: Shelf, id: string) => u(`/api/director/${from}/${id}/thumb`),
   saveBrand: (b: Partial<Omit<Brand, "words" | "stock_key">> & { words?: string; stock_key?: string }) => rf("/api/director/brand", json("PUT", b)).then((r) => handle<Brand>(r)),
   saveLogo: (which: "light" | "dark", form: FormData) => rf(`/api/director/brand/logo/${which}`, { method: "POST", body: form }).then((r) => handle<Brand>(r)),

@@ -1,0 +1,139 @@
+"""Decides what is on screen at every moment of the cut video: the face, or a graphic that explains what is being said."""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+
+from .listen import Heard, Said
+from .roughcut import Cut
+
+log = logging.getLogger(__name__)
+FACE_FIRST = 2.2   # seconds the video opens on the face
+FACE_BETWEEN = 2.6  # and at least this much face between two graphics
+SHORT, LONG = 3.6, 12.0  # how long one graphic may be
+
+
+@dataclass
+class Sentence:
+    words: list[Said]  # times in the finished video
+
+    @property
+    def text(self) -> str:
+        return " ".join(w.text for w in self.words)
+
+    @property
+    def a(self) -> float:
+        return self.words[0].a
+
+    @property
+    def b(self) -> float:
+        return self.words[-1].b
+
+
+@dataclass
+class Moment:
+    a: float
+    b: float
+    text: str
+    words: list[Said] = field(default_factory=list)
+
+
+def spoken(cut: Cut, clips: list[Heard]) -> list[Said]:
+    """Every word that stayed, at its time in the finished video."""
+    kept = {id(w) for x in cut.lines if x.keep for w in x.words}
+    out, t = [], 0.0
+    for p in cut.pieces:
+        out += [Said(w.text, round(max(0.0, w.a - p.a) + t, 3), round(min(w.b, p.b) - p.a + t, 3), w.sure) for w in clips[p.clip].words
+                if id(w) in kept and (w.a + w.b) / 2 >= p.a and (w.a + w.b) / 2 < p.b]
+        t += p.b - p.a
+    return out
+
+
+def sentences(words: list[Said]) -> list[Sentence]:
+    out: list[list[Said]] = [[]]
+    for i, w in enumerate(words):
+        out[-1].append(w)
+        end = re.search(r"[.!?।][\"')]*$", w.text)
+        if end or len(out[-1]) >= 26 or (len(out[-1]) >= 14 and w.text.endswith(",")):
+            out.append([])
+    return [Sentence(x) for x in out if x]
+
+
+CHOOSE = """You edit videos about AI for YouTube. You get the script, one numbered sentence per line. Choose the moments where an animated graphic helps the viewer to understand or remember more than the speaker's face does.
+Good moments: how something works, a comparison, a list, a cause and its effect, a number, a process, an image the speaker uses ("like a desk"), a mistake and its fix.
+Keep the face for: the first sentence, opinions, jokes, feelings, greetings, asking to subscribe, moving on to the next topic.
+A moment is one sentence, or two or three in a row that explain one idea. Give the first and the last number of each, and how much a graphic helps there (1 to 10)."""
+
+
+def rules(S: list[Sentence]) -> list[tuple[int, int, float]]:
+    """Without the AI: sentences that explain, compare or count."""
+    hint = re.compile(r"\b(because|means|like a|instead|than|every|first|second|third|when|if|then|before|after|between|percent|times|\d+)\b", re.I)
+    return [(i, i, float(min(10, 2 + 2 * len(hint.findall(s.text))))) for i, s in enumerate(S) if hint.search(s.text)]
+
+
+def choose(b, S: list[Sentence], story: str = "") -> list[tuple[int, int, float]]:
+    """(first, last, how much it helps), asked in parts so that a long script fits."""
+    if b is None:
+        return rules(S)
+    out: list[tuple[int, int, float]] = []
+    for at in range(0, len(S), 40):
+        part = S[at:at + 40]
+        n = {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}
+        form = {"type": "object", "additionalProperties": False, "required": ["moments"], "properties": {"moments": {"type": "array", "maxItems": 20, "items": {
+            "type": "object", "additionalProperties": False, "required": ["first", "last", "helps"], "properties": {"first": n, "last": n, "helps": {"type": "integer", "minimum": 1, "maximum": 10}}}}}}
+        try:
+            got = b.ask(CHOOSE, (f"THE VIDEO: {story}\n" if story else "") + "\n".join(f"{at + i + 1}. {s.text}" for i, s in enumerate(part)), schema=form, heat=0.3, most=900)
+            out += [(q["first"] - 1, max(q["first"], q["last"]) - 1, float(q["helps"])) for q in got["moments"]]
+        except (ValueError, KeyError, OSError) as e:
+            log.warning("the AI could not choose the moments (%s); using rules", e)
+            out += [(i + at, j + at, h) for i, j, h in rules(part)]
+    return out
+
+
+def moments(S: list[Sentence], wanted: list[tuple[int, int, float]], share: float, total: float) -> list[Moment]:
+    """The best of what was asked for, with enough face around them, until graphics fill their share of the video."""
+    out: list[Moment] = []
+    room = share * total
+    for i, j, _ in sorted(wanted, key=lambda q: -q[2]):
+        j = min(j, len(S) - 1)
+        while j > i and S[j].b - S[i].a > LONG:
+            j -= 1
+        while S[j].b - S[i].a < SHORT and j + 1 < len(S) and S[j + 1].b - S[i].a <= LONG:
+            j += 1
+        a, b = max(0.0, S[i].a - 0.12), S[j].b + 0.25
+        if j + 1 < len(S):
+            b = min(b, S[j + 1].a - 0.02) if S[j + 1].a > S[j].b + 0.04 else S[j].b
+        b = min(b, total)
+        if not SHORT - 0.6 <= b - a <= LONG + 3 or a < FACE_FIRST or b - a > room + 1:
+            continue
+        if any(a < m.b + FACE_BETWEEN and b > m.a - FACE_BETWEEN for m in out):
+            continue
+        out.append(Moment(round(a, 3), round(b, 3), " ".join(s.text for s in S[i:j + 1]), [w for s in S[i:j + 1] for w in s.words]))
+        room -= b - a
+    return sorted(out, key=lambda m: m.a)
+
+
+def captions(words: list[Said], tall: bool) -> list[tuple[float, float, str]]:
+    """Short lines, broken where a person would breathe; never one word alone when it can be helped."""
+    most, long = (4, 20) if tall else (7, 38)
+    L: list[list[Said]] = [[]]
+    for i, w in enumerate(words):
+        L[-1].append(w)
+        nxt = words[i + 1] if i + 1 < len(words) else None
+        if not nxt:
+            break
+        t = " ".join(x.text for x in L[-1])
+        if re.search(r"[.!?,:;।][\"')]*$", w.text) and (len(L[-1]) > 1 or re.search(r"[.!?]", w.text)) or nxt.a - w.b > 0.45 or len(L[-1]) >= most or len(t) + 1 + len(nxt.text) > long:
+            L.append([])
+    L = [x for x in L if x]
+    for i in range(len(L) - 1, 0, -1):  # a last word all alone goes with the ones before it
+        if len(L[i]) == 1 and L[i][0].a - L[i - 1][-1].b < 0.3 and not re.search(r"[.!?]", L[i - 1][-1].text) and len(" ".join(w.text for w in L[i - 1] + L[i])) <= long + 8:
+            L[i - 1] += L.pop(i)
+    out = []
+    for i, x in enumerate(L):
+        end = x[-1].b + 0.18
+        if i + 1 < len(L):
+            end = min(end, L[i + 1][0].a) if L[i + 1][0].a - x[-1].b < 0.5 else end
+        out.append((x[0].a, round(max(end, x[0].a + 0.25), 3), re.sub(r"[,;:.]+$", "", " ".join(w.text for w in x))))
+    return out

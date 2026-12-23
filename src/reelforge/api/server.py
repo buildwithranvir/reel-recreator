@@ -78,7 +78,11 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     out_root = out_root.resolve()
     store = JobStore(db_path or app_db_path())
     worker = Worker(store, out_root)
-    coach = trainer.Trainer(worker.busy)
+    from ..director import videos
+
+    maker = videos.Maker(worker.busy)
+    worker.hold = maker.busy
+    coach = trainer.Trainer(lambda: worker.busy() or maker.busy())
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if start_worker:
@@ -808,7 +812,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     from ..director import routes as director
 
-    director.add(app, keep)
+    director.add(app, keep, maker)
 
     # ------------------------------------------------------------------ static UI
     if (WEBUI / "index.html").is_file():

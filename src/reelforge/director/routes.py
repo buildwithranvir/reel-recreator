@@ -12,13 +12,14 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import shelf
+from . import shelf, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
 SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS}
 
 
-def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]]) -> None:
+def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker: videos.Maker) -> None:
+    shelf.CREATORS.rest = lambda: maker.busy() or maker.other()
     links = fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(p), longest=LONGEST, most=1280)
     window = threading.Lock()
 
@@ -35,9 +36,31 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]]) -> No
     @app.get("/api/director")
     def everything() -> dict[str, Any]:
         for s in SHELVES.values():
-            if any(x["state"] == "new" for x in s.items()):
+            if any(x["state"] == "new" or s.learn and "style" not in x for x in s.items()):
                 s.look()
-        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand()}
+        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public()}
+
+    @app.post("/api/director/videos")
+    async def new_video(request: Request) -> dict[str, str]:
+        b = await request.json()
+        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)))}
+
+    @app.post("/api/director/videos/{vid}/{what}")
+    def go(vid: str, what: str) -> dict[str, bool]:
+        if what not in ("start", "stop"):
+            raise HTTPException(404, "no such action")
+        getattr(maker, what)(vid)
+        return {"ok": True}
+
+    @app.get("/api/director/videos/{vid}/{shape}.mp4")
+    def watch(vid: str, shape: str, save: bool = False) -> FileResponse:
+        p = maker.file(vid, shape)
+        return FileResponse(p, media_type="video/mp4", filename=f"{vid} {shape}.mp4" if save else None)
+
+    @app.delete("/api/director/videos/{vid}")
+    def remove_video(vid: str) -> dict[str, bool]:
+        maker.remove(vid)
+        return {"ok": True}
 
     @app.post("/api/director/links")
     async def add_links(request: Request) -> dict[str, int]:

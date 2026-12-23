@@ -49,10 +49,12 @@ def _write(name: str, data) -> None:
 class Shelf:
     """An ordered list of videos, looked at in the background: length, shape, picture, and whether somebody talks in it."""
 
-    def __init__(self, name: str, listen: bool) -> None:
+    def __init__(self, name: str, listen: bool, learn: bool = False) -> None:
         self.name, self.listen, self.file = name, listen, f"{name}.json"
         self.wake = threading.Event()
         self.started = False
+        self.learn = learn  # measure how it is edited, while nothing else runs
+        self.rest = lambda: False  # is something more important running?
 
     @property
     def folder(self) -> Path:
@@ -129,7 +131,7 @@ class Shelf:
         out = []
         for x in self.items():
             p = Path(x["path"])
-            out.append({k: x.get(k) for k in ("id", "name", "kind", "seconds", "shape", "sound", "problem")}
+            out.append({k: x.get(k) for k in ("id", "name", "kind", "seconds", "shape", "sound", "problem", "style")}
                        | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents})
         return out
 
@@ -145,6 +147,16 @@ class Shelf:
     def _loop(self) -> None:
         while True:
             q = next((x for x in self.items() if x["state"] == "new"), None)
+            if q is None and self.learn and not self.rest():
+                q = next((x for x in self.items() if x["state"] == "seen" and "style" not in x and not x.get("problem") and Path(x["path"]).is_file()), None)
+                if q:
+                    try:
+                        from . import style
+                        self._change(q["id"], style=style.measure(Path(q["path"]), seconds=q.get("seconds") or 0))
+                    except Exception as exc:
+                        log.warning("could not measure %s: %s", q["name"], exc)
+                        self._change(q["id"], style=None)
+                    continue
             if q is None:
                 self.wake.wait(30)
                 self.wake.clear()
@@ -190,7 +202,7 @@ def speech_part(p: Path, seconds: float) -> float:
 
 
 CLIPS = Shelf("clips", listen=True)
-CREATORS = Shelf("creators", listen=False)
+CREATORS = Shelf("creators", listen=False, learn=True)
 
 
 def pick(title: str) -> list[Path]:

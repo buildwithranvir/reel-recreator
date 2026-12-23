@@ -1,0 +1,183 @@
+"""The videos the REEL EDITOR makes: one at a time, in the background. Stopped or interrupted, a video goes on where it was."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+
+from .. import speed
+from ..device import free_gpu_memory
+from ..errors import ReelForgeError
+from . import brain, make, shelf, style
+
+log = logging.getLogger(__name__)
+GEMMA = "gemma4:12b-it-qat"
+_lock = threading.RLock()
+
+
+class Stopped(Exception):
+    pass
+
+
+def thinker() -> tuple[Callable | None, str]:
+    """(what opens the AI, its name). Gemma when it is there, else the smaller one, else none."""
+    try:
+        brain.Ollama(GEMMA)
+        return (lambda: brain.Ollama(GEMMA, layers=30)), "Gemma"
+    except RuntimeError as e:
+        log.info("Gemma is not used: %s", e)
+    return (brain.Brain, "Qwen") if not brain.ready() else (None, "")
+
+
+def root() -> Path:
+    p = shelf.home() / "videos"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def folder(vid: str) -> Path:
+    p = root() / re.sub(r"[^0-9a-z-]", "", vid)
+    if p == root() or not (p / "video.json").is_file():
+        raise ReelForgeError("This video is not here any more.", "Reload the page.")
+    return p
+
+
+def _load(p: Path) -> dict:
+    return json.loads((p / "video.json").read_text(encoding="utf-8"))
+
+
+def _save(p: Path, d: dict) -> None:
+    with _lock:
+        t = p / "video.json.tmp"
+        t.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        t.replace(p / "video.json")
+
+
+def _change(p: Path, **kw) -> None:
+    with _lock:
+        _save(p, _load(p) | kw)
+
+
+def share_of(styles: list[dict]) -> float:
+    """How much of a video graphics may fill, as the creators do it; never so much that the speaker is gone."""
+    if not styles:
+        return 0.4
+    s = style.blend(styles)["share"]
+    rest = s["graphic"] + s["face"] + s["footage"]
+    return round(min(0.55, max(0.25, s["graphic"] / rest if rest else 0.4)), 2)
+
+
+class Maker:
+    def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
+        self.other = other  # is the rest of the app working for the user right now?
+        self.now: str | None = None
+        self.stop_ = threading.Event()
+        self.thread: threading.Thread | None = None
+
+    def busy(self) -> bool:
+        return self.now is not None
+
+    def new(self, shapes: list[str], subtitles: bool = True) -> str:
+        clips = [c for c in shelf.CLIPS.items() if c.get("kind") == "talking"]
+        if any(c["state"] == "new" for c in shelf.CLIPS.items()):
+            raise ReelForgeError("Your clips are still being looked at.", "Try again in a moment.")
+        if not clips:
+            raise ReelForgeError("There is no clip in which you talk.", "Add your recording under My clips.")
+        if gone := [c["name"] for c in clips if not Path(c["path"]).is_file()]:
+            raise ReelForgeError(f"{gone[0]} was moved or deleted.", "Remove it from the list, or put it back.")
+        shapes = [s for s in ("wide", "tall") if s in shapes]
+        if not shapes:
+            raise ReelForgeError("Choose a shape first.", "YouTube, Reels, or both.")
+        b = shelf.brand()
+        vid = time.strftime("%Y%m%d-%H%M%S")
+        p = root() / vid
+        with _lock:
+            if self.now:
+                raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
+            p.mkdir()
+            _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
+                      "shapes": shapes, "subtitles": subtitles, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "music": b["music"],
+                      "share": share_of([c["style"] for c in shelf.CREATORS.items() if c.get("style")])})
+            self.start(vid)
+        return vid
+
+    def start(self, vid: str) -> None:
+        p = folder(vid)
+        with _lock:
+            if self.now:
+                raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
+            if self.other():
+                raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
+            self.now = vid
+            self.stop_.clear()
+            _change(p, state="working", error=None, doing="starting", since=time.time())
+            self.thread = threading.Thread(target=self._run, args=(p,), name="reel-editor", daemon=True)
+            self.thread.start()
+
+    def stop(self, vid: str) -> None:
+        if self.now == vid:
+            self.stop_.set()
+            _change(folder(vid), doing="stopping")
+
+    def _run(self, p: Path) -> None:
+        d = _load(p)
+        said, far = [0.0], [d["done"]]
+
+        def tell(k: float, what: str) -> None:
+            if self.stop_.is_set():
+                raise Stopped
+            far[0] = max(far[0], k)  # going on after a stop runs through the finished steps again: the bar does not jump back
+            if time.time() - said[0] > 0.7 or k >= 1:
+                said[0] = time.time()
+                _change(p, done=round(far[0], 3), doing=what)
+
+        try:
+            speed.keep()
+            free_gpu_memory()
+            open_, name = thinker()
+            o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"])
+            r = make.make(o, p / "work", open_, tell)
+            if not name:
+                r["notes"].insert(0, "The AI is not installed, so there are no graphics.")
+            for k, f in r["files"].items():
+                Path(f).replace(p / f"{k}.mp4")
+            _change(p, state="done", done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"])
+        except Stopped:
+            _change(p, state="stopped", doing="", done=round(far[0], 3))
+        except ReelForgeError as e:
+            _change(p, state="failed", doing="", error=f"{e.message} {e.fix}".strip())
+        except Exception as e:
+            log.exception("the video could not be made")
+            _change(p, state="failed", doing="", error=f"Something went wrong while it was {_load(p).get('doing') or 'working'}. What is finished was kept, so you can continue. ({type(e).__name__})")
+        finally:
+            self.now = None
+            free_gpu_memory()
+
+    def public(self) -> list[dict]:
+        out = []
+        for p in sorted(root().iterdir(), reverse=True):
+            if not (p / "video.json").is_file():
+                continue
+            d = _load(p)
+            if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
+                d["state"] = "stopped"
+            G = next(iter((d.get("graphics") or {}).values()), [])
+            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since")}
+                       | {"graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
+        return out
+
+    def file(self, vid: str, shape: str) -> Path:
+        p = folder(vid) / f"{shape}.mp4"
+        if shape not in ("wide", "tall") or not p.is_file():
+            raise ReelForgeError("This video is not finished.", "Wait until it is done.")
+        return p
+
+    def remove(self, vid: str) -> None:
+        if self.now == vid:
+            raise ReelForgeError("This video is being made right now.", "Stop it first.")
+        shutil.rmtree(folder(vid))

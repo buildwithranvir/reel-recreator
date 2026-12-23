@@ -22,12 +22,13 @@ log = logging.getLogger(__name__)
 THINK = """You are the motion designer of a popular YouTube channel about AI. For one spoken moment you decide what the viewer SEES, so that the idea is understood even with the sound off.
 Think like the best explainers: put the real things on screen (the chat, the phone, the bill, the server, the document, the people) and let something HAPPEN to them that proves the point: it fills up, falls out, gets sent, gets crossed out, gets copied, turns into something else, stops working, wins.
 Good: "A chat window fills up; when a new message comes in, the oldest one drops out at the bottom."  Bad: "Text about memory appears with a brain icon."
-Give three ideas that differ in what is on screen AND in what happens. One or two short sentences each. Never invent numbers."""
+What can be drawn: chat windows, programs, websites, phones, documents, forms, lists, code, bills, calendars, folders, search boxes, buttons, labels, icons, app logos, lines between things, bars that fill up, counters, charts, sound waves. What cannot be drawn: rooms, furniture, machines, liquids, bodies, scenery. If the speaker compares with something (a desk, a kitchen, a library), show the real thing that is meant, with the comparison's names for its parts.
+Give three ideas that differ in what is on screen AND in what happens. Name the real contents (what the message, the file, the bill says). One or two short sentences each. Never invent numbers."""
 
 SCRIPT = """You are a motion designer. You turn one spoken moment into a plan that an engine animates. The engine does sizes, spacing, colours and smooth movement. You decide what is on screen and what happens to it on which word.
 
 "see": first say in one sentence what the viewer sees happen and why that proves the point.
-"title": the message in 2 to 6 words, as a person would say it, with *stars* around the one or two words that matter. It says what it MEANS for the viewer ("It *forgets* your first message"), never just a topic ("The context limit").
+"title": the message in 2 to 6 words, as a person would say it, with *stars* around the one or two words that matter. It says what it MEANS for the viewer ("You pay for it *twice*"), never just a topic ("Subscription costs").
 "layout": row (side by side), column (one below the other), split (two sides against each other), hub (the first block in the middle, the others around it), steps (a staircase, for things in order), grid (four alike), center (one block only).
 "blocks", 1 to 5: the things on screen, ids a, b, c, d, e.
   look: card, window (a program or website), phone, pill (one short line), solid (filled with the accent colour, for the one that matters most), bare (no box around it).
@@ -43,10 +44,14 @@ CRAFT
 - What proves the point happens exactly on the word that says it. Something happens every one to two seconds, until the end.
 - At least two beats change something for good (fill, drop, send, move_into, change, bad, good, strike, copies). Focus alone explains nothing.
 - "show" what is only spoken of later, so the picture builds up. Something is there from the start.
+- Every block takes part: something happens to it, or a line leads to it. If it only stands there, leave it out. A thing that has left is gone: nothing more can happen to it.
+- A box never ends up empty: when its contents leave, something else must stay in it or come in.
+- The last picture is the answer: the viewer can read the point from it alone.
 - Few words. Never the same words twice. Only numbers that were said. Before and after look clearly different."""
 
 ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink"]
 LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies"}
+LEAVES = {"drop", "hide", "move_into"}
 KINDS = ["row", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend"]
 WORDLESS = {"wave", "icon", "page", "tiles", "meter", "trend", "ring"}
 BLOCKS = "abcde"
@@ -129,6 +134,9 @@ def tidy(plan: dict, line: str) -> dict:
             continue
         i = next((i for i in L if i >= at), L[-1])
         at = max(at, i)
+        gone = {q["on"] for _, q in beats if q["act"] in LEAVES}
+        if {e["on"], e["on"][0], e.get("to", "-"), e.get("to", "-")[0]} & gone:  # it has left already
+            continue
         if not any(q["on"] == e["on"] and q["act"] == e["act"] and e["act"] not in ("fill", "empty", "change", "send", "focus") for _, q in beats):
             beats.append((i, e))
     p["beats"] = [e for _, e in sorted(beats, key=lambda q: q[0])]
@@ -159,12 +167,25 @@ def faults(p: dict, line: str) -> list[str]:
     twice = {s for s in texts if texts.count(s) > 1}
     if twice and len(p["blocks"]) < 4:
         out.append(f"the same words twice: {', '.join(sorted(twice))[:80]}")
-    lazy = [s for s in shown[1:] if re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example)s? ?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current) (data|page|item|info|message|text)s?$", s.strip(), re.I)]
+    typed = {x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "code"}
+    lazy = [s for s in shown[1:] if "_" in s and s not in typed or re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current) (data|page|item|info|message|text)s?$", s.strip(), re.I)]
     if lazy:
         out.append(f'placeholders instead of real contents: {", ".join(lazy[:4])}. Write what would really stand there')
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]
     if long:
         out.append(f'too many words in one part: "{long[0]}"')
+    left = {e["on"] for e in p["beats"] if e["act"] in LEAVES}
+    for b in p["blocks"]:
+        if b["look"] == "bare" and not b.get("name"):  # no box to be seen around it
+            continue
+        what = b.get("name") or b["look"]
+        if b["id"] not in left and b["parts"] and all(x["id"] in left for x in b["parts"]):
+            out.append(f'"{what}" ({b["id"]}) is an empty box at the end: something must stay in it')
+        busy = {e["on"][0] for e in p["beats"] if e["act"] != "show"} | {e.get("to", "-")[0] for e in p["beats"]} | {q[k] for q in p["links"] for k in ("from", "to")}
+        if len(p["blocks"]) > 1 and b["id"] not in busy:
+            out.append(f'"{what}" ({b["id"]}) only stands there: let something happen to it on its word, or leave it out')
+    if p["blocks"] and all(b["id"] in left for b in p["blocks"]):
+        out.append("the last picture is empty")
     if not any(b["parts"] for b in p["blocks"]) and len(p["blocks"]) < 3:
         out.append("almost empty: put real contents into the blocks")
     return out

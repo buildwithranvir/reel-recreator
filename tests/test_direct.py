@@ -1,0 +1,89 @@
+"""Choosing what is on screen, subtitles, framing, and a whole small video from beginning to end without the AI."""
+import json
+import subprocess
+
+import numpy as np
+import pytest
+
+from reelforge.director import assemble, direct, make
+from reelforge.director.listen import Heard, Said
+from reelforge.director.roughcut import Piece, rough
+
+
+def words(text: str, t=0.3):
+    out = []
+    for w in text.split():
+        out.append(Said(w, round(t, 2), round(t + 0.28, 2)))
+        t += 0.34 + (0.4 if w[-1] in ".!?" else 0)
+    return out
+
+
+SCRIPT = ("Hi there and welcome back. A context window is like a desk that can only hold so many pages. When it is full, the oldest pages fall off. I love this one. "
+          "Tokens are why long chats get expensive because every message sends everything again. See you soon, take care of yourself.")
+
+
+def test_graphics_keep_away_from_the_start_and_from_each_other():
+    S = direct.sentences(words(SCRIPT))
+    assert len(S) == 6
+    end = S[-1].b + 0.3
+    M = direct.moments(S, [(0, 0, 10), (1, 1, 9), (2, 2, 8), (4, 4, 7)], 0.6, end)
+    assert M and M[0].a >= direct.FACE_FIRST and all(q.a - p.b >= direct.FACE_BETWEEN for p, q in zip(M, M[1:]))
+    assert all(direct.SHORT - 0.7 <= m.b - m.a <= direct.LONG + 3 for m in M)
+    assert direct.moments(S, [(1, 1, 9)], 0.02, end) == []  # no room for graphics
+    assert direct.choose(None, S)  # works without the AI
+
+
+def test_subtitles_are_short_and_never_overlap():
+    for tall in (False, True):
+        L = direct.captions(words(SCRIPT), tall)
+        assert all(len(t) <= (46 if not tall else 30) for _, _, t in L)
+        assert all(a < b for a, b, _ in L) and all(p[1] <= q[0] + 1e-6 for p, q in zip(L, L[1:]))
+        assert " ".join(t for *_, t in L).split()[:3] == ["Hi", "there", "and"]
+
+
+def test_words_get_their_new_times():
+    h = Heard(words("One two three. Four five six."), np.full(800, -60.0), "en", 8)
+    for w in h.words:
+        h.loud[int(w.a * 100):int(w.b * 100)] = -15
+    cut = rough([h])
+    W = direct.spoken(cut, [h])
+    assert [w.text for w in W] == [w.text for w in h.words] and W[0].a < 0.2
+    assert all(p.b <= q.a + 0.01 for p, q in zip(W, W[1:])) and W[-1].b <= sum(p.b - p.a for p in cut.pieces)
+
+
+@pytest.mark.parametrize("w,h,face", [(1920, 1080, (0.5, 0.4)), (1080, 1920, (0.5, 0.3)), (3840, 2160, (0.95, 0.1)), (720, 576, (0.1, 0.9)), (1920, 1080, (0.02, 0.5))])
+def test_framing_never_leaves_the_picture(w, h, face):
+    import re
+    c = assemble.Clip(None, w, h, face, False)
+    for shape in assemble.SIZES.values():
+        for close in (1.0, 1.07):
+            sw, sh, cw, ch, x, y = map(int, re.search(r"scale=(\d+):(\d+).*crop=(\d+):(\d+):(\d+):(\d+)", assemble.framing(c, *shape, close)).groups())
+            assert (cw, ch) == shape and x + cw <= sw and y + ch <= sh and abs(sw / sh - w / h) < 0.02
+
+
+def test_a_whole_video_without_ai(tmp_path, monkeypatch):
+    clip = tmp_path / "take one's.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=9", "-f", "lavfi", "-i", "sine=f=220:d=9", "-shortest", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    h = Heard(words("This is the first line here. ", 1.0) + words("And this is the second one.", 5.0), np.full(900, -65.0), "en", 9)
+    for w in h.words:
+        h.loud[int(w.a * 100):int(w.b * 100)] = -15
+    monkeypatch.setattr(make, "hear", lambda *a: [h])
+    monkeypatch.setattr(make, "check_words", lambda *a: [])
+    seen = []
+    r = make.make(make.Order([clip], ["wide", "tall"]), tmp_path / "work", None, lambda k, s: seen.append(k))
+    assert set(r["files"]) == {"wide", "tall"} and r["seconds"] < 6 and not [n for n in r["notes"] if "length" in n or "black" in n]
+    assert seen == sorted(seen) and seen[-1] == 1.0
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", r["files"]["tall"]], capture_output=True, text=True).stdout)["streams"]
+    assert (info[0]["width"], info[0]["height"]) == (1080, 1920)
+
+
+def test_pieces_and_graphics_fill_every_frame(tmp_path, monkeypatch):
+    made = []
+    monkeypatch.setattr(assemble, "_run", lambda args, what, wait=0: (made.append(int(args[args.index("-frames:v") + 1])), open(args[-1], "w").close()))
+    clip = tmp_path / "a.mp4"
+    clip.write_text("x")
+    C = [assemble.Clip(clip, 1920, 1080, (0.5, 0.4), False)]
+    P = [Piece(0, 1.013, 3.4, ""), Piece(0, 5.0, 7.777, ""), Piece(0, 9.1, 12.0, "")]
+    total = sum(p.b - p.a for p in P)
+    assemble.film(C, P, [(1.5, 4.0, clip), (6.0, total, clip)], "wide", tmp_path / "f")
+    assert sum(made) == round(total * assemble.FPS)

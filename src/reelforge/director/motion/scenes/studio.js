@@ -173,6 +173,9 @@ export default ({ plan, words = [] }, c) => {
       if (!(b.parts || []).length) h.classList.add("only");
     }
     q.badge = el("span", "st-badge", e);
+    // several papers lie next to each other when there is width for them
+    q.side = !tall && (b.parts || []).length > 2 && b.parts.every((p) => p.kind === "page") && blocks.length < 3 && b.look !== "phone";
+    if (q.side) e.classList.add("side");
     q.hold = (b.parts || []).length ? el("div", "st-in", e) : null;
     (b.parts || []).slice(0, 7).forEach((p, k) => {
       const kind = KIND[p.kind] ? p.kind : "row", pe = el("div", `st-p ${kind}`, q.hold), m = mover(pe, { o: 0, y: 22 });
@@ -206,7 +209,8 @@ export default ({ plan, words = [] }, c) => {
     inner.classList.replace(was, other);
     if (big() < now * 1.3 || (was === "row" && now > 1)) inner.classList.replace(other, was);
   }
-  const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, tall ? 1.7 : 1.75) : 1;
+  const most = tall ? 2.2 : 1.75; // nothing is blown up further than this
+  const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, most) : 1;
   const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
   css(stage, { left: room.x + (room.w - iw * Z) / 2 + "px", top: room.y + (title ? free / 2 - 0 : lift) + "px", width: iw + "px", height: ih + "px", transform: `scale(${Z})` });
   if (title) T.style.top = box.y + free / 2 + (blocks.length ? 0 : (box.h - T.offsetHeight) / 2 - free / 2) + "px";
@@ -299,11 +303,14 @@ export default ({ plan, words = [] }, c) => {
   const gone = (q, t) => {
     // what stood after it in the same block moves up into its place
     const L = q.of ? q.of.parts : [];
-    if (!q.of) return;
-    const k = L.indexOf(q), next = L[k + 1], step = next ? next.at0.y - q.at0.y : 0;
+    if (!q.of || q.left) return; // it can only leave once
+    const k = L.indexOf(q), next = L[k + 1], way = q.of.side ? "x" : "y", step = next ? next.at0[way] - q.at0[way] : 0;
     q.left = true;
     q.shift = q.shift || 0;
-    for (const m of L.slice(k + 1)) if (!m.left) (m.up = (m.up || 0) - step), m.to({ y: m.up }, t + 0.32, 0.7, "io");
+    for (const m of L.slice(k + 1)) if (!m.left) (m.up = (m.up || 0) - step), m.to({ [way]: m.up }, t + 0.32, 0.7, "io");
+    // and the box closes around what is still in it, from both sides, so that its middle stays where it was
+    const still = L.filter((m) => !m.left).length, less = still ? (step || (q.of.side ? q.at0.w : q.at0.h) + 15) : 0;
+    if (less) (q.of.less ||= []).push({ t: t + 0.32, d: less });
   };
   let lit = null;
   beats.forEach((b, i) => {
@@ -386,6 +393,16 @@ export default ({ plan, words = [] }, c) => {
       case "shrink": return q.to({ s: 0.72 }, t, 0.7, "io").to({ dim: 0.5 }, t, 0.6, "soft");
     }
   });
+  for (const b of blocks) {
+    const q = nodes[b.id];
+    if (!q.less || b.look === "bare" || b.look === "phone") continue;
+    const h = q.side ? q.at0.w : q.at0.h, [size, m1, m2] = q.side ? ["width", "marginLeft", "marginRight"] : ["height", "marginTop", "marginBottom"];
+    css(q.e, { boxSizing: "border-box", ...(q.side ? { minWidth: 0, maxWidth: "none" } : { alignSelf: "center" }) });
+    q.paint.push((t) => {
+      const d = Math.min(h * 0.75, q.less.reduce((s, m) => s + m.d * at(t, m.t, 0.7, ease.io), 0));
+      css(q.e, { [size]: `${(h - d).toFixed(1)}px`, [m1]: `${(d / 2).toFixed(1)}px`, [m2]: `${(d / 2).toFixed(1)}px` });
+    });
+  }
   const from = 0.1; // the second look of a changed text
   const swap = (q, t) => {
     for (const e of new Set(q.swaps.map((s) => s.e))) {
@@ -408,6 +425,7 @@ export default ({ plan, words = [] }, c) => {
     for (const f of L) v = lerp(v, f.v, at(t, f.t, 1.15, ease.io));
     return v;
   };
+  const only = Object.values(nodes).filter((q) => q.type).length === 1; // one cursor blinks, never four
   for (const id in nodes) {
     const q = nodes[id];
     if (q.kind === "block") continue;
@@ -434,7 +452,7 @@ export default ({ plan, words = [] }, c) => {
     if (q.type) q.paint.push((t) => {
       const cps = Math.max(24, [...q.p.text].length / 1.5), n = typed(q.p.text, t, q.t0 + 0.25, cps);
       if (!q.swaps) q.text.textContent = [...q.p.text].slice(0, n).join("");
-      q.caret.style.opacity = n < [...q.p.text].length || t % 1 < 0.55 ? 1 : 0;
+      q.caret.style.opacity = n < [...q.p.text].length ? (n || only ? 1 : 0) : only && t % 1 < 0.55 ? 1 : 0;
     });
     if (q.kind === "bubble_ai") {
       const L = q.p.text.split(/(\s+)/);
@@ -451,25 +469,30 @@ export default ({ plan, words = [] }, c) => {
     });
     if (q.kind === "chips" || q.kind === "icons" || q.kind === "code" || q.kind === "page") q.bits.forEach((b, i) => mover(b, { o: 0, y: 14 }).to({ o: 1 }, q.t0 + 0.1 + i * 0.1, 0.3).to({ y: 0 }, q.t0 + 0.1 + i * 0.1, 0.7, "spring"));
   }
-  // ---- the picture stays in balance: when something comes or goes, what is there moves to the middle
+  // ---- the picture stays in balance: when something comes or goes, what is there moves to the middle and uses the room
   const pan = mover(el("div"), {}), whenOut = (q) => Math.min(...beats.filter((b) => b.on === q.id && ["hide", "drop", "move_into"].includes(b.act)).map((b) => b.t + 0.3), Infinity);
   const life = blocks.map((b) => {
     const q = nodes[b.id], ends = q.parts.map(whenOut), bare = b.look === "bare" && !b.name && ends.length;
     return { q, a: q.t0, z: Math.min(whenOut(q), bare ? Math.max(...ends) : Infinity) };
   });
   const middle = (t) => {
-    const L = life.filter((x) => x.a <= t + 0.05 && x.z > t).map((x) => x.q.at0);
+    const L = life.filter((x) => x.a <= t + 0.05 && x.z > t).map((x) => {
+      const r = x.q.at0, d = x.q.b.look === "bare" || x.q.b.look === "phone" ? 0 : (x.q.less || []).reduce((s, m) => s + (m.t <= t + 0.01 ? m.d : 0), 0);
+      return x.q.side ? { x: r.x + d / 2, y: r.y, w: r.w - d, h: r.h } : { x: r.x, y: r.y + d / 2, w: r.w, h: r.h - d };
+    });
     if (!L.length) return null;
-    return [(Math.min(...L.map((r) => r.x)) + Math.max(...L.map((r) => r.x + r.w))) / 2, (Math.min(...L.map((r) => r.y)) + Math.max(...L.map((r) => r.y + r.h))) / 2];
+    const x0 = Math.min(...L.map((r) => r.x)), x1 = Math.max(...L.map((r) => r.x + r.w)), y0 = Math.min(...L.map((r) => r.y)), y1 = Math.max(...L.map((r) => r.y + r.h));
+    const k = clamp(Math.min(room.w / (x1 - x0) / Z, room.h / (y1 - y0) / Z, most / Z), 1, 1.32);
+    return { x: (iw / 2 - ((x0 + x1) / 2) * k) * Z, y: (ih / 2 - ((y0 + y1) / 2) * k) * Z, s: k };
   };
-  const turns = [...new Set(life.flatMap((x) => [x.a, x.z]).filter((x) => x < out - 0.4))].sort((a, b) => a - b);
+  const turns = [...new Set(life.flatMap((x) => [x.a, x.z, ...(x.q.less || []).map((m) => m.t)]).filter((x) => x < out - 0.4))].sort((a, b) => a - b);
   const start = middle((turns[0] ?? 0) + 0.7);
-  if (start) Object.assign(pan.base, { x: (iw / 2 - start[0]) * Z, y: (ih / 2 - start[1]) * Z });
+  if (start) Object.assign(pan.base, start);
   turns.forEach((t, i) => {
     const m = middle(t);
     if (!m || t < (turns[0] ?? 0) + 0.7 || (turns[i + 1] && turns[i + 1] - t < 0.3)) return;
-    const goal = { x: (iw / 2 - m[0]) * Z, y: (ih / 2 - m[1]) * Z };
-    pan.to(goal, t - 0.1, 0.9, "io");
+    const comes = life.some((x) => x.a === t); // room is made before something comes, and after something has gone
+    pan.to(m, comes ? t - 0.5 : t - 0.1, comes ? 0.7 : 0.9, "io");
   });
   const swappers = Object.values(nodes).filter((q) => q.swaps);
 
@@ -482,13 +505,15 @@ export default ({ plan, words = [] }, c) => {
       for (const b of [...busy, out]) (b - p > 2.6 && bad.push(`nothing happens between ${p.toFixed(1)}s and ${b.toFixed(1)}s`)), (p = Math.max(p, b));
       if (blocks.length && Z < 0.8) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
     }
-    const R = stage.parentElement.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+    const W = innerWidth, H = innerHeight, head = title ? T.getBoundingClientRect() : null;
     for (const id in nodes) {
       const q = nodes[id];
       if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose")) continue;
+      if (life.some((x) => x.q === q && x.z <= t)) continue; // an unboxed group whose contents have all left
       for (const e of [q.text, q.num, q.name]) if (e && e.scrollWidth > e.clientWidth + 3 && getComputedStyle(e).display !== "inline") bad.push(`the text "${e.textContent.slice(0, 30)}" in ${id} is too long for its place`);
       const r = q.e.getBoundingClientRect();
       if (q.v.x === 0 && q.v.s <= 1.001 && (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H)) bad.push(`${id} leaves the picture`);
+      if (head && q.kind === "block" && q.v.y < 1 && r.top < head.bottom - 6 && r.bottom > head.top && r.left < head.right && r.right > head.left) bad.push(`${id} covers the title`);
     }
     return bad;
   };
@@ -498,6 +523,7 @@ export default ({ plan, words = [] }, c) => {
     world.style.opacity = (1 - leave).toFixed(3);
     for (const q of A) q.draw(t);
     stage.style.translate = `${pan.v.x.toFixed(2)}px ${pan.v.y.toFixed(2)}px`;
+    stage.style.scale = pan.v.s.toFixed(4);
     for (const q of swappers) {
       if (q.S && t >= q.swaps[0].t + 0.16) q.S.forEach((s) => (s.style.opacity = 1));
       swap(q, t);

@@ -185,6 +185,10 @@ class Worker:
         self.store.update(jid, status="queued", options=o, stages=blank_stages(o), error=None, started=None, finished=None)
         self.q.put(jid)
 
+    def hold(self) -> bool:
+        """Must it wait for something else? The app replaces this."""
+        return False
+
     def busy(self) -> bool:
         """Is the user's work running or waiting?"""
         return self.current is not None or not self.q.empty()
@@ -205,6 +209,9 @@ class Worker:
     def _loop(self) -> None:
         while True:
             jid = self.q.get()
+            job = self.store.get(jid)
+            while self.hold():  # the graphics card has room for one of them
+                time.sleep(2)
             job = self.store.get(jid)
             if job is None or job["status"] != "queued":
                 continue

@@ -1,0 +1,172 @@
+"""Raw clips in, finished video out. Every step leaves its result in the work folder, so a stopped run goes on where it was."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from ..errors import ReelForgeError
+from . import assemble, direct, invent, listen, motion, roughcut
+from .listen import Heard, Said
+from .roughcut import same, plain
+
+log = logging.getLogger(__name__)
+GOOD = 5.5  # a graphic scored lower than this is not shown: the face is better than a bad picture
+
+
+@dataclass
+class Order:
+    clips: list[Path]
+    shapes: list[str] = field(default_factory=lambda: ["wide"])
+    accent: str = "#2a3cff"
+    mode: str = "dark"
+    names: list[str] = field(default_factory=list)  # words that must be spelled right
+    music: str = ""
+    share: float = 0.4  # how much of the video graphics may fill
+    subtitles: bool = True
+
+
+def _keep(f: Path, make: Callable[[], object]):
+    """The result of a step from last time, or made now."""
+    if f.is_file():
+        try:
+            return json.loads(f.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    d = make()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    t = f.with_name(f.name + ".tmp")
+    t.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    t.replace(f)
+    return d
+
+
+def _stamp(*x) -> str:
+    return hashlib.sha1(json.dumps(x, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def _file(p: Path) -> str:
+    s = p.stat()
+    return _stamp(p.name, s.st_size, int(s.st_mtime))
+
+
+def hear(clips: list[Path], names: list[str], work: Path, tell) -> list[Heard]:
+    files = [work / "heard" / f"{_file(p)}-{_stamp(names)}.json" for p in clips]
+    if any(listen.load(f) is None for f in files):
+        with listen.Ears() as e:
+            for i, (p, f) in enumerate(zip(clips, files)):
+                if listen.load(f) is None:
+                    listen.save(e.hear(p, names, lambda k, i=i: tell((i + k) / len(clips))), f)
+    return [listen.load(f) for f in files]  # type: ignore[misc]
+
+
+def story_of(b, S: list[direct.Sentence]) -> str:
+    """What the video is about, in two sentences: every graphic is made with this in mind."""
+    text = " ".join(s.text for s in S)
+    if b is None:
+        return ""
+    form = {"type": "object", "additionalProperties": False, "required": ["about"], "properties": {"about": {"type": "string", "maxLength": 300}}}
+    return b.ask("You summarise scripts.", f"In one or two short sentences: what is this video about, and what should the viewer take away?\n\n{text[:9000]}", schema=form, heat=0.2, most=200)["about"]
+
+
+def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: Path, tell) -> list[dict]:
+    """One invented graphic per moment. Each remembers what was shown before it, so that they do not look alike."""
+    out: list[dict] = []
+    look = motion.theme(o.accent, o.mode)
+    for i, m in enumerate(M):
+        words = [[w.text, round(max(0.05, w.a - m.a), 3)] for w in m.words]
+        dur = round(m.b - m.a, 3)
+        f = work / "graphics" / f"{_stamp(m.text, dur, shape, look, invent.SCRIPT)}.json"
+
+        def make() -> dict:
+            T = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[q["see"] for q in out if q["plan"]], shape=shape, theme=look, seed=i,
+                              tell=lambda s: tell((i + 0.5) / len(M), f"graphic {i + 1} of {len(M)}: {s}"))
+            q = T[0]
+            return {"text": m.text, "plan": q.plan if q.score >= GOOD else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
+
+        tell(i / len(M), f"graphic {i + 1} of {len(M)}")
+        out.append(_keep(f, make) | {"a": m.a, "b": m.b, "words": words})
+    return out
+
+
+def draw(G: list[dict], o: Order, shape: str, work: Path) -> list[tuple[float, float, Path]]:
+    L = [q for q in G if q["plan"]]
+    shots = [motion.Shot("studio", {"plan": q["plan"], "words": q["words"]}, round(q["b"] - q["a"], 3), shape, theme=motion.theme(o.accent, o.mode), fps=assemble.FPS) for q in L]
+    out = []
+    for q, d in zip(L, motion.render(shots, work / "drawn", pages=3) if shots else []):
+        if d.path:
+            out.append((q["a"], q["b"], d.path))
+        else:
+            log.warning("a graphic was left out (%s): %s", q["text"][:60], "; ".join(d.faults))
+    return out
+
+
+def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
+    """Listens to the finished video once more: are all words still there, in order?"""
+    with listen.Ears() as e:
+        again = e.hear(out, names)
+    want, got = [plain(w.text) for w in words], [plain(w.text) for w in again.words]
+    k, _ = same([w for w in want if w], [w for w in got if w])
+    return [] if k >= 0.9 else [f"only {k:.0%} of the words were heard again in the finished video"]
+
+
+def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = lambda k, s: None) -> dict:
+    """brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics."""
+    t0, notes = time.time(), []
+    work.mkdir(parents=True, exist_ok=True)
+    for p in o.clips:
+        if not p.is_file():
+            raise ReelForgeError(f"{p.name} is not where it was.", "Add the clip again.")
+    tell(0.0, "listening")
+    H = hear(o.clips, o.names, work, lambda k: tell(0.12 * k, "listening"))
+    cut = roughcut.rough(H)
+    if not cut.pieces:
+        raise ReelForgeError("Nobody talks in these clips.", "Choose clips in which you speak.")
+    words = direct.spoken(cut, H)
+    S = direct.sentences(words)
+    total = sum(p.b - p.a for p in cut.pieces)
+    (work / "script.json").write_text(json.dumps({"seconds": total, "raw": sum(h.seconds for h in H), "unsure": cut.unsure,
+        "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    notes += [f"check: {u}" for u in cut.unsure]
+    made: dict[str, list[dict]] = {s: [] for s in o.shapes}
+    key = _stamp([s.text for s in S], o.share)
+    if brain is not None:
+        tell(0.13, "reading your script")
+        with brain() as b:
+            plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
+            M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
+            for n, shape in enumerate(o.shapes):
+                made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s))
+    tell(0.76, "preparing the picture")
+    C = [assemble.look_at(p) for p in o.clips]
+    lines = {}
+    v = assemble.voice(o.clips, cut.pieces)
+    out = {}
+    for n, shape in enumerate(o.shapes):
+        step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s)
+        step(0.0, "drawing the graphics")
+        G = draw(made[shape], o, shape, work)
+        step(0.3, "mixing the sound")
+        snd = work / f"sound-{shape}.wav"
+        assemble.master(v, assemble.sounds(len(v), [g[0] for g in G]), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
+        films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"))
+        ass = work / f"subtitles-{shape}.ass"
+        lines[shape] = direct.captions(words, shape == "tall") if o.subtitles else []
+        assemble.subtitles(lines[shape], [(a, b) for a, b, _ in G], shape, ass)
+        step(0.72, "writing the video")
+        f = work / f"final-{shape}.mp4"
+        assemble.finish(films, ass, snd, f)
+        step(0.9, "checking the video")
+        notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
+        out[shape] = str(f)
+    tell(0.98, "listening to the result")
+    notes += check_words(Path(next(iter(out.values()))), words, o.names)
+    r = {"files": out, "seconds": round(total, 2), "raw": round(sum(h.seconds for h in H), 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
+         "notes": notes, "took": round(time.time() - t0)}
+    (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
+    tell(1.0, "done")
+    return r

@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, netError, type ApiErrorBody, type Brand, type Director, type Shelf, type ShelfItem } from "./api";
+import { api, netError, type ApiErrorBody, type Brand, type Director, type Shelf, type ShelfItem, type Style } from "./api";
 import Problem from "./components/Problem";
 import Top from "./components/Top";
+import MakeVideo from "./editor/MakeVideo";
 
 const time = (s: number | null) => (s == null ? "" : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 const total = (L: ShelfItem[]) => time(L.reduce((n, x) => n + (x.seconds ?? 0), 0));
+/** What was measured in a creator's video, as a person would say it. */
+function style(s: Style): string {
+  const most = (["graphic", "face", "screen", "footage"] as const).reduce((a, b) => (s.share[b] > s.share[a] ? b : a));
+  const what = { graphic: "graphics", face: "their face", screen: "screen recordings", footage: "filmed clips" }[most];
+  return `Changes the picture every ${Math.round(s.cut_every)} s. ${Math.round(s.share[most] * 100)}% is ${what}.`;
+}
 const SHAPE = { wide: "wide", tall: "tall", square: "square" };
 
 /** Raw clips in, an edited video out. This page holds what it works with: clips, creators, brand. */
@@ -14,7 +21,7 @@ export default function ReelEditor() {
   const [adding, setAdding] = useState<{ to: Shelf; text: string } | null>(null);
 
   const load = useCallback(() => api.director().then(setD).catch((e) => setErr(netError(e))), []);
-  const waiting = !!d && ([...d.clips, ...d.creators].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
+  const waiting = !!d && (d.videos.some((v) => v.state === "working") || [...d.clips, ...d.creators].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
   useEffect(() => {
     load();
     const t = window.setInterval(load, waiting ? 1200 : 6000);
@@ -56,12 +63,10 @@ export default function ReelEditor() {
             You record. It cuts your clips together and adds subtitles, B-roll and motion graphics, for YouTube and for Reels.
           </p>
         </div>
-        <p className="mt-6 rounded-[20px] bg-ink px-6 py-4 text-[17px] text-white" data-testid="editor-status">
-          <b className="font-semibold">It can’t make the video yet.</b> That part is being built. Add your clips, creators and brand now, and it can start the moment it’s ready.
-        </p>
 
         {d && (
           <>
+            <MakeVideo d={d} act={act} />
             <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
               <MyClips clips={d.clips} busy={busy("clips")} onAdd={(f) => add("clips", f)} onChoose={() => choose("clips")} act={act} />
               <Creators d={d} busy={busy("creators")} onAdd={(f) => add("creators", f)} onChoose={() => choose("creators")} act={act} />
@@ -158,6 +163,7 @@ function Row({ c, from, act, dark = false, children }: { c: ShelfItem; from: She
         <p className={`text-[15px] ${c.missing || c.problem ? "text-now" : quiet}`}>
           {c.missing ? "The file was moved or deleted" : (c.problem ?? (c.ready ? `${time(c.seconds)}, ${c.shape ? SHAPE[c.shape] : ""}` : "Looking at it…"))}
         </p>
+        {from === "creators" && c.ready && !c.problem && c.style !== null && <p className={`text-[15px] ${quiet}`}>{c.style ? style(c.style) : "Its style is measured next, while nothing else runs."}</p>}
         <div className={`flex flex-wrap items-center gap-x-3 text-[15px] ${quiet}`}>
           {children}
           <button type="button" className="hover:underline" aria-label={`Remove ${c.name}`}
