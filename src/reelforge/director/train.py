@@ -49,7 +49,7 @@ def home() -> Path:
 
 
 def state() -> dict:
-    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "worth": {}, "base": None, "turn": 0}
+    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "worth": {}, "sense": {}, "base": None, "turn": 0}
     return s | (edits.read(home() / "state.json") or {})
 
 
@@ -321,7 +321,14 @@ def worth(b, s: dict, m: dict) -> bool:
                   schema={"type": "object", "additionalProperties": False, "required": ["designed", "quality"], "properties": {"designed": {"type": "boolean"}, "quality": {"type": "integer", "minimum": 0, "maximum": 10}}}, images=[sheet_of(m)], heat=0.1, most=60)
         s["worth"][m["id"]] = q["quality"] if q["designed"] else 0
         save(s)
-    return s["worth"][m["id"]] >= 7
+    if s["worth"][m["id"]] < 7:
+        return False
+    if m["id"] not in s["sense"]:  # what was misheard cannot be designed for
+        q = b.ask("You read one sentence that a machine wrote down from a video in English, Hindi or both (Hindi in English letters).", f'"{m["line"]}"\nmeaning: what does the speaker say, in simple English? clear: can the meaning be understood well enough to draw a picture for it? A sentence full of wrong or senseless words is not clear.',
+                  schema={"type": "object", "additionalProperties": False, "required": ["meaning", "clear"], "properties": {"meaning": {"type": "string", "maxLength": 200}, "clear": {"type": "boolean"}}}, heat=0.1, most=120)
+        s["sense"][m["id"]] = q["clear"]
+        save(s)
+    return s["sense"][m["id"]]
 
 
 def split(L: list[dict]) -> tuple[list[dict], list[dict]]:
