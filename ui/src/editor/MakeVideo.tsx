@@ -49,7 +49,7 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
         </div>
       )}
       {older.length > 0 && (
-        <ul className="mt-8 grid gap-6 xl:grid-cols-2" data-testid="made">
+        <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
           {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} />)}
         </ul>
       )}
