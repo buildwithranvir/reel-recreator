@@ -130,3 +130,13 @@ def test_a_small_graphic_may_say_less(tmp_path):
     assert not invent.good(q)
     q.small = True
     assert invent.good(q)
+
+
+def test_a_bar_is_filled_and_not_the_line_above_it():
+    p = {"see": "x", "title": "One file", "layout": "row", "links": [], "blocks": [{"id": "a", "look": "window", "name": "Browser", "parts": [{"kind": "row", "text": "Ollama.exe"}, {"kind": "meter", "text": "Downloading", "value": 0}]}],
+         "beats": [{"word": "download", "act": "fill", "on": "a1", "value": 100}]}
+    line = "you just download one file"
+    q = invent.tidy(copy.deepcopy(p), line)
+    assert q["beats"][0]["on"] == "a2" and "stays empty" not in " ".join(invent.faults(q, line))
+    q["beats"] = []
+    assert "stays empty" in " ".join(invent.faults(q, line))

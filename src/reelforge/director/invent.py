@@ -60,6 +60,7 @@ ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "
 LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies"}
 LEAVES = {"drop", "hide", "move_into"}
 KINDS = ["row", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend", "bars", "huge", "draw"]
+FILLS = {"meter", "tiles", "ring"}
 WORDLESS = {"wave", "icon", "page", "tiles", "meter", "trend", "ring"}
 BLOCKS = "abcdef"
 GROUNDS = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "colour": "dark"}
@@ -174,6 +175,8 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
             e["to"] = to
         if e["on"] not in there or e["act"] in ("send", "move_into") and (not to or to[0] == e["on"][0]) or e["act"] == "change" and not e.get("text"):
             continue
+        if e["act"] in ("fill", "empty") and there[e["on"]].get("kind", "meter") not in FILLS:  # it means the bar next to it
+            e["on"] = next((x["id"] for x in there[e["on"][0]]["parts"] if x["kind"] in FILLS), e["on"])
         L = [i for i, w in enumerate(words) if w == plain(e["word"])]
         if not L:
             continue
@@ -233,6 +236,10 @@ def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]
     if long:
         out.append(f'too many words in one part: "{long[0]}"')
+    moved = {e["on"] for e in p["beats"] if e["act"] == "fill"}
+    idle = [x for b in p["blocks"] for x in b["parts"] if x["kind"] == "meter" and not x.get("value", 100) and not {x["id"], b["id"]} & moved]
+    if idle:
+        out.append(f'the bar "{idle[0]["text"]}" ({idle[0]["id"]}) stays empty to the end: fill it on its word, or leave it out')
     left = {e["on"] for e in p["beats"] if e["act"] in LEAVES}
     for b in p["blocks"]:
         if b["look"] == "bare" and not b.get("name"):  # no box to be seen around it

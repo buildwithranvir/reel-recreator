@@ -48,7 +48,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-block { --glow: 0; position: relative; display: flex; flex-direction: column; min-width: 190px; max-width: 620px; will-change: transform; }
 .st-block.small { font-size: 24px; width: max-content; } .st-block.medium { font-size: 27px; width: 440px; } .st-block.large { font-size: 29px; width: 560px; }
 .st-block.card, .st-block.window, .st-block.phone { background: linear-gradient(160deg, color-mix(in srgb, var(--card) 100%, white 3%), var(--card)); border-radius: 26px; border: 1.5px solid color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--line));
-  box-shadow: 0 1px 0 var(--rim) inset, 0 22px 50px -18px var(--fall), 0 0 calc(var(--glow) * 70px) color-mix(in srgb, var(--accent) calc(var(--glow) * 45%), transparent); }
+  box-shadow: 0 1px 0 var(--rim) inset, 0 22px 50px -18px var(--fall), 0 0 calc(var(--glow) * var(--halo, 70px)) color-mix(in srgb, var(--accent) calc(var(--glow) * 45%), transparent); }
 .st-block.phone { border-width: 8px; border-color: color-mix(in srgb, var(--accent) calc(var(--glow) * 70%), var(--frame)); border-radius: 50px; width: 340px; min-height: 480px; padding: 34px 6px 14px; }
 .st-block.phone:before { content: ""; position: absolute; top: 12px; left: 50%; width: 96px; height: 22px; margin-left: -48px; border-radius: 20px; background: var(--frame); }
 .st-block.pill { border-radius: 99px; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--line)); width: max-content; min-width: 0; box-shadow: 0 14px 34px -12px var(--fall), 0 0 calc(var(--glow) * 60px) color-mix(in srgb, var(--accent) calc(var(--glow) * 45%), transparent); }
