@@ -213,8 +213,9 @@ def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]
     if len(p["title"].replace("*", "").split()) > 8:
         out.append("the title is too long: 2 to 6 words")
     lasting = [e for e in p["beats"] if e["act"] in LASTING]
-    if len(p["beats"]) < 4 or len(lasting) < 2:
-        out.append("too little happens: at least two beats must change something for good (fill, drop, send, move_into, change, bad, good, strike, copies) on the word that says it")
+    need = 2 if place == "full" else 1  # a small one only underlines what the speaker says
+    if len(p["beats"]) < need + 2 or len(lasting) < need:
+        out.append(f"too little happens: at least {'two beats' if need == 2 else 'one beat'} must change something for good (fill, drop, send, move_into, change, bad, good, strike, copies) on the word that says it")
     texts = [s.strip().lower() for s in shown[1:] if len(s.split()) > 1]
     twice = {s for s in texts if texts.count(s) > 1}
     if twice and len(p["blocks"]) < 4:
@@ -271,6 +272,7 @@ class Try:
     score: float = 0
     verdict: dict = field(default_factory=dict)
     sheet: Path | None = None
+    small: bool = False  # floats beside the speaker, who explains the rest
 
 
 def rank(q: Try) -> tuple:
@@ -280,7 +282,7 @@ def rank(q: Try) -> tuple:
 
 def good(q: Try) -> bool:
     """May it be shown in a video? Nothing measurably wrong, and the idea comes across at least a little."""
-    return bool(q.plan) and q.sheet is not None and not q.wrong and q.verdict.get("explains", 0) >= 3
+    return bool(q.plan) and q.sheet is not None and not q.wrong and q.verdict.get("explains", 0) >= (2 if q.small else 3)
 
 
 def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -> dict:
@@ -354,7 +356,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     form = script_schema(line)
-    tries = [Try(i) for i in got["ideas"]]
+    tries = [Try(i, small=small) for i in got["ideas"]]
     craft = [SCRIPT + (BESIDE if small else "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
@@ -373,7 +375,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 raw = {k: v for k, v in q.plan.items()}
                 fix = f"\n\nYOUR PLAN:\n{json.dumps(raw, ensure_ascii=False, separators=(',', ':'))}\n\nWHAT IS WRONG WITH IT:\n- " + "\n- ".join(q.faults) + "\nWrite the whole plan again with this corrected. Keep what was good."
                 older[i].append(q)
-                q = tries[i] = Try(q.idea)
+                q = tries[i] = Try(q.idea, small=small)
             try:
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
                 q.plan["ground"] = "night" if small else free[i % len(free)]

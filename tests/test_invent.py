@@ -123,3 +123,10 @@ def test_a_real_file_name_is_no_placeholder():
     lazy = lambda name: any("placeholder" in f for f in invent.faults(plan(name), "it reads it"))
     assert not lazy("Biology_Notes.pdf") and not lazy("exam-chapter-3.pdf")
     assert lazy("file_1.pdf") and lazy("my_text") and lazy("Data 1")
+
+
+def test_a_small_graphic_may_say_less(tmp_path):
+    q = invent.Try("x", {"title": "x"}, sheet=tmp_path, verdict={"explains": 2})
+    assert not invent.good(q)
+    q.small = True
+    assert invent.good(q)
