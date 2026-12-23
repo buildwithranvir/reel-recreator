@@ -273,7 +273,7 @@ def condense(b) -> None:
         doing.say("Putting together what was learned", what)
         form = {"type": "object", "additionalProperties": False, "required": ["rules"], "properties": {"rules": {"type": "array", "minItems": 1, "maxItems": 9, "items": {"type": "string", "maxLength": 260}}}}
         got = b.ask("You are a motion design teacher. You turn many notes into a few clear rules a designer can follow at once.",
-                    f"NOTES about {what}, from several videos:\n- " + "\n- ".join(L[-70:]) + "\n\nWrite 6 to 9 rules, each one plain sentence of at most 25 words ending with a full stop. The designer draws only the graphic: leave out what concerns the speaker's picture, portrait or camera, and general truths ("high contrast", "minimalist"). Rules must be concrete (sizes, how many, where, how something is emphasised), different from each other, and true for any topic. What several notes say comes first. No slanted text, no outlines around people, no split colours.", schema=form, heat=0.3, most=900)["rules"]
+                    f"NOTES about {what}, from several videos:\n- " + "\n- ".join(L[-70:]) + "\n\nWrite 6 to 9 rules, each one plain sentence of at most 25 words ending with a full stop. The designer draws only the graphic: leave out what concerns the speaker's picture, portrait or camera, and general truths ('high contrast', 'minimalist'). Rules must be concrete (sizes, how many, where, how something is emphasised), different from each other, and true for any topic. What several notes say comes first. No slanted text, no outlines around people, no split colours.", schema=form, heat=0.3, most=900)["rules"]
         got = sentences(got)
         if len(got) < 3:
             doing.result("no clear rules came out of it")
