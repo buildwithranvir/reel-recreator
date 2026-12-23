@@ -84,6 +84,7 @@ async function run(job) {
       for (const [n, t] of job.shots.entries()) {
         await writeFile(`${job.out}.${n}.png`, await v.shot(t));
         say.faults.push(...(await v.p.evaluate(() => window.faults())).map((x) => [t, ...x]));
+        say.faults.push(...(await v.p.evaluate((x) => (window.look ? window.look(x) : []), t)).map((x) => [t, "look", x]));
       }
     } else {
       const N = Math.round(job.dur * job.fps), K = Math.min(pages, N), done = new Map();
