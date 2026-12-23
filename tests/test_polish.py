@@ -133,3 +133,8 @@ def test_practice_stops_at_once_when_the_user_needs_the_computer():
     with pytest.raises(learn.Busy):
         L._heard({"detail": "y"})
     assert L.public()["waiting"] and not L.public()["working"]
+
+
+def test_scraps_of_an_answer_are_not_rules():
+    got = learn.sentences(["**Insets:** place the speaker in a small portrait (", "inset", "Place the list on the side of the picture, three lines at most.", "Set the headline at the top without distracting from-", "- Place the list on the side of the picture, three lines at most."])
+    assert got == ["Place the list on the side of the picture, three lines at most."]

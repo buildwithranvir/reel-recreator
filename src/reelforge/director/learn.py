@@ -185,7 +185,7 @@ def advice(place: str = "full") -> str:
     """What it knows by now, for the one who designs."""
     d = know()
     out = ""
-    notes = d["notes"].get("full" if place == "full" else "beside") or []
+    notes = sentences(d["notes"].get("full" if place == "full" else "beside") or [])
     if notes:
         out += "\n\nWHAT THE BEST VIDEOS DO (studied; make your own of it, never a copy)\n- " + "\n- ".join(notes[:9])
     bad = sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]
@@ -253,17 +253,31 @@ def study(b, video: Path, name: str, parts: int = 5) -> int:
     return len(done["full"]) + len(done["beside"])
 
 
+def sentences(L: list[str]) -> list[str]:
+    """Only whole sentences: an answer that ran out of room leaves scraps such as "inset" or half a thought."""
+    out = []
+    for x in L:
+        x = " ".join(re.sub(r"\*+|^[\s\-\d.)]+", "", x).split())
+        if len(x.split()) >= 6 and re.search(r"[a-z)][.!]$", x) and x.count("(") == x.count(")") and x not in out:
+            out.append(x)
+    return out
+
+
 def condense(b) -> None:
     """From everything written down while studying: a few rules that hold for all of it."""
     d = know()
     for place, what in (("full", "graphics that fill the whole picture"), ("beside", "graphics and words shown next to a speaker who keeps talking")):
-        L = [x for s in d["seen"].values() for x in s[place]]
+        L = sentences([x for s in d["seen"].values() for x in s[place]])
         if len(L) < 3:
             continue
         doing.say("Putting together what was learned", what)
-        form = {"type": "object", "additionalProperties": False, "required": ["rules"], "properties": {"rules": {"type": "array", "minItems": 4, "maxItems": 9, "items": {"type": "string", "maxLength": 150}}}}
+        form = {"type": "object", "additionalProperties": False, "required": ["rules"], "properties": {"rules": {"type": "array", "minItems": 1, "maxItems": 9, "items": {"type": "string", "maxLength": 260}}}}
         got = b.ask("You are a motion design teacher. You turn many notes into a few clear rules a designer can follow at once.",
-                    f"NOTES about {what}, from several videos:\n- " + "\n- ".join(L[-70:]) + "\n\nWrite 6 to 9 rules: concrete (sizes, how many, where, how something is emphasised), different from each other, and true for any topic. What several notes say comes first. No slanted text, no outlines around people, no split colours.", schema=form, heat=0.3, most=800)["rules"]
+                    f"NOTES about {what}, from several videos:\n- " + "\n- ".join(L[-70:]) + "\n\nWrite 6 to 9 rules, each one plain sentence of at most 25 words ending with a full stop. The designer draws only the graphic: leave out what concerns the speaker's picture, portrait or camera, and general truths ("high contrast", "minimalist"). Rules must be concrete (sizes, how many, where, how something is emphasised), different from each other, and true for any topic. What several notes say comes first. No slanted text, no outlines around people, no split colours.", schema=form, heat=0.3, most=900)["rules"]
+        got = sentences(got)
+        if len(got) < 3:
+            doing.result("no clear rules came out of it")
+            continue
         change(lambda d, place=place, got=got: d["notes"].__setitem__(place, got))
         doing.result("; ".join(got)[:400])
 
@@ -378,7 +392,7 @@ class Learner:
                         new = [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file() and know()["seen"].get(f"{c['id']}-{Path(c['path']).stat().st_size}", {}).get("parts", 0) < 5]
                         for c in new:
                             study(mind, Path(c["path"]), c["id"])
-                        if new or not know()["notes"]["full"]:
+                        if new or not all(sentences(know()["notes"].get(q) or []) for q in ("full", "beside")):
                             condense(mind)
                         while self.on():
                             seed = len(know()["rounds"]) + int(time.time()) % 100000 * 1000
