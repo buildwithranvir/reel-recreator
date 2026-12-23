@@ -202,6 +202,15 @@ export default ({ plan, words = [] }, c) => {
     });
   });
 
+  // a long name such as Biology_Notes.pdf becomes a little smaller instead of being broken in the middle
+  for (const q of Object.values(nodes)) {
+    if (q.kind === "block" || !q.text) continue;
+    const e = q.e, was = parseFloat(getComputedStyle(e).fontSize);
+    q.text.style.overflowWrap = "normal";
+    for (let f = was; e.scrollWidth > e.clientWidth + 1 && f > was * 0.55; ) e.style.fontSize = (f *= 0.94) + "px";
+    q.text.style.overflowWrap = "";
+  }
+
   // ---- arranging: the hub stands in the middle, its friends on both sides
   if (P.layout === "hub" && blocks.length > 2) {
     const L = el("div", "st-side", inner), R = el("div", "st-side", inner), [hub, ...rest] = blocks.map((b) => nodes[b.id].e);
