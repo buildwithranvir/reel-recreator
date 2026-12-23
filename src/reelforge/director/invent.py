@@ -374,9 +374,21 @@ def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[
     return out
 
 
+def corner(place: str, shape: str) -> bool:
+    """The speaker sits in the lower right corner of a full wide graphic: nothing else may stand there."""
+    return place == "full" and shape == "wide"
+
+
+def dress(mode: str, seed: int, n: int) -> list[tuple[str, str]]:
+    """One look for a whole video, as the good ones do it: the same ground and letters throughout, and now and then the accent colour itself as the ground."""
+    pick = random.Random(seed)
+    main, letters = pick.choice(["paper", "grid"] if mode == "light" else ["night", "glow"]), pick.choice(["bold", "bold", "bold", "serif"])
+    return [("colour" if k % 4 == 2 else main, letters) for k in range(n)]
+
+
 def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: list = (), used: list[str] = (), shape: str = "wide", place: str = "full",
-           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = ()) -> list[Try]:
-    """grounds: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
+           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = (), room: tuple[str, str] | None = None) -> list[Try]:
+    """room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
     theme = theme or motion.theme()
     pick = random.Random(f"{seed}{line}")
     tell("thinking of ideas")
@@ -391,8 +403,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
-    brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small else f'\nGROUND: {free[tries.index(q) % len(free)] if q in tries else free[0]}')
-    shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme)
+    brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small else f'\nGROUND: {room[0] if room else free[tries.index(q) % len(free)] if q in tries else free[0]}')
+    shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words], "corner": corner(place, shape)}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
     older: dict[int, list[Try]] = {i: [] for i in todo}  # a correction can also make it worse: the best version is kept
     for r in range(rounds + 1):
@@ -408,8 +420,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q = tries[i] = Try(q.idea, small=small)
             try:
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
-                q.plan["ground"] = "night" if small else free[i % len(free)]
-                q.plan["letters"] = hands[i % len(hands)]
+                q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
+                q.plan["letters"] = room[1] if room else hands[i % len(hands)]
             except ValueError:  # an answer cut off in the middle
                 q.faults = ["the plan was too long: fewer blocks and parts"]
                 doing.result("the design became too long and is not used")
@@ -481,7 +493,7 @@ def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, wor
             fix = "\n\nYour last answer was too long. Use fewer blocks and parts."
             continue
         doing.say("Drawing six test pictures of it", by="The drawing engine")
-        seen, sheet = look([(f"change{r}", motion.Shot("studio", {"plan": new, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme=theme))], folder)[f"change{r}"]
+        seen, sheet = look([(f"change{r}", motion.Shot("studio", {"plan": new, "words": [list(w) for w in words], "corner": corner(place, shape)}, dur, shape, place, place != "full", theme=theme))], folder)[f"change{r}"]
         wrong = faults(new, line, wish, place) + seen
         doing.result("; ".join(map(str, wrong[:3])) or "nothing wrong found")
         hard = len(seen) + (100 if sheet is None else 0)  # what is wrong in the picture itself counts; matters of taste are the user's

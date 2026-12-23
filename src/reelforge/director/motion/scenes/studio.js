@@ -6,8 +6,9 @@ import { icon, known } from "./parts.js";
 
 const flat = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
-export default ({ plan, words = [] }, c) => {
-  const { world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, box, place } = c;
+export default ({ plan, words = [], corner = false }, c) => {
+  const { world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, place } = c;
+  let box = c.box;
   const P = structuredClone(plan), nodes = {}, A = []; // everything that moves
   const css = (e, o) => (Object.assign(e.style, o), e);
 
@@ -188,6 +189,13 @@ export default ({ plan, words = [] }, c) => {
       if (!(b.parts || []).length) h.classList.add("only");
     }
     q.badge = el("span", "st-badge", e);
+    // a thing that is only a picture carries its name on a small label below it; the label lights up with it
+    if (q.name && b.look === "card" && ["row", "steps"].includes(P.layout) && !tall && !c.clear && (b.parts || []).length === 1 && ["icon", "icons", "wave", "page", "trend", "ring", "draw", "number"].includes(b.parts[0].kind) && !(b.parts[0].kind === "page" && b.parts[0].text)) {
+      const h = q.name.parentNode;
+      e.classList.add("tagged");
+      el("div", "st-tag", e).append(q.name);
+      h.remove();
+    }
     // several papers lie next to each other when there is width for them
     q.side = !tall && (b.parts || []).length > 2 && b.parts.every((p) => p.kind === "page") && blocks.length < 3 && b.look !== "phone";
     if (q.side) e.classList.add("side");
@@ -218,6 +226,32 @@ export default ({ plan, words = [] }, c) => {
     rest.forEach((e, k) => (k % 2 ? R : L).append(e));
     if (rest.length === 1) R.remove();
   }
+  // room and arrangement are chosen together: every way of placing the blocks is tried in every room, the one that lets them be largest wins.
+  // When the speaker sits in the lower right corner the rooms are: above that window, beside it, or in the middle clear of it
+  const ways = [[P.layout, ""]], few = blocks.length;
+  if (!tall && few > 1 && ["row", "column", "steps"].includes(P.layout)) {
+    if (few > 3) ways.push(["grid", few > 4 ? "repeat(3, max-content)" : "repeat(2, max-content)"]);
+    else if (P.layout !== "steps") ways.push([P.layout === "row" ? "column" : "row", ""]);
+    if (few === 3 && corner) ways.push(["grid", "repeat(2, max-content)"]);
+  }
+  const set = ([way, cols]) => {
+    inner.classList.remove(...ways.map((q) => q[0]));
+    inner.classList.add(way);
+    inner.style.gridTemplateColumns = cols;
+  };
+  const edge = 316, head = title ? 150 : 0;
+  const rooms = corner && !tall && place === "full"
+    ? [{ ...box, h: c.h - edge - box.y, k: 1 }, { ...box, w: c.w - edge - 20 - box.x, k: 0.97 }, { ...box, x: edge + 20, w: c.w - 2 * edge - 40, k: 1.06 }]
+    : [{ ...box, k: 1 }];
+  if (few) {
+    const top = tall ? 2.4 : 2.3, tries = ways.flatMap((way, i) => {
+      set(way);
+      return rooms.map((r) => ({ way, r, big: Math.min(r.w / inner.offsetWidth, (r.h - head) / inner.offsetHeight, top) * r.k * (i ? 0.87 : 1) }));
+    });
+    const best = tries.reduce((m, n) => (n.big > m.big ? n : m));
+    set(best.way);
+    box = best.r;
+  } else if (rooms[2]) box = rooms[2];
   // how large it may be: it fills the room it has, whatever is in it
   const th = title ? T.offsetHeight : 0;
   css(T, { left: box.x + "px", top: box.y + "px", width: box.w + "px" });
@@ -227,18 +261,6 @@ export default ({ plan, words = [] }, c) => {
     while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
   }
   const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
-  if (!tall && blocks.length > 3 && ["row", "steps", "column"].includes(P.layout)) {
-    // many things in one line become small: in two rows they are large. The order stays the same
-    const big = () => Math.min(room.w / inner.offsetWidth, room.h / inner.offsetHeight), was = P.layout, now = big();
-    inner.classList.replace(was, "grid");
-    if (blocks.length > 4) inner.style.gridTemplateColumns = "repeat(3, max-content)";
-    if (big() < now * 1.15) inner.classList.replace("grid", was), (inner.style.gridTemplateColumns = "");
-  } else if (!tall && blocks.length > 1 && ["column", "row"].includes(P.layout)) {
-    // side by side or one below the other: whichever lets it be larger
-    const big = () => Math.min(room.w / inner.offsetWidth, room.h / inner.offsetHeight), was = P.layout, now = big(), other = was === "row" ? "column" : "row";
-    inner.classList.replace(was, other);
-    if (big() < now * 1.3 || (was === "row" && now > 1)) inner.classList.replace(other, was);
-  }
   const most = tall ? 2.4 : 2.3; // nothing is blown up further than this
   const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, most) : 1;
   const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
@@ -465,9 +487,14 @@ export default ({ plan, words = [] }, c) => {
   const level = (q, t) => {
     let v = 0;
     const L = [{ t: q.t0 + 0.1, v: q.fill }, ...(q.fills || [])];
-    for (const f of L) v = lerp(v, f.v, at(t, f.t, 1.15, ease.io));
+    for (const f of L) v = lerp(v, f.v, at(t, f.t, f.d || 1.15, ease.io));
+    q.runs = L.some((f) => f.d && t > f.t && t < f.t + f.d);
     return v;
   };
+  for (const q of Object.values(nodes)) for (const f of q.fills || []) { // it runs while it is talked about, until the next thing happens
+    const next = beats.find((b) => b.t > f.t + 0.3)?.t ?? out - 0.3;
+    f.d = clamp(next - f.t + 0.15, 1.15, 2.8);
+  }
   const only = Object.values(nodes).filter((q) => q.type).length === 1; // one cursor blinks, never four
   for (const id in nodes) {
     const q = nodes[id];
@@ -476,6 +503,7 @@ export default ({ plan, words = [] }, c) => {
       const v = level(q, t);
       q.bar.style.width = v.toFixed(2) + "%";
       q.e.dataset.full = v > 97 ? 1 : 0;
+      q.e.dataset.runs = q.runs ? 1 : 0;
       if (q.pct) q.pct.textContent = q.p.value || q.fills ? "" : "";
     });
     if (q.ring) q.paint.push((t) => {
@@ -550,7 +578,7 @@ export default ({ plan, words = [] }, c) => {
   const swappers = Object.values(nodes).filter((q) => q.swaps);
 
   // ---- for the checks: what a person would object to
-  const busy = [...heads, ...Object.values(nodes)].flatMap((q) => Object.values(q.tw).flat().map((m) => m.t)).concat(Object.values(nodes).flatMap((q) => [...(q.fills || []), ...(q.swaps || [])].map((f) => f.t))).filter((t) => t > 0 && t < out).sort((a, b) => a - b);
+  const busy = [...heads, ...Object.values(nodes)].flatMap((q) => Object.values(q.tw).flat().map((m) => m.t)).concat(Object.values(nodes).flatMap((q) => [...(q.fills || []), ...(q.fills || []).map((f) => ({ t: f.t + (f.d || 0) })), ...(q.swaps || [])].map((f) => f.t))).filter((t) => t > 0 && t < out).sort((a, b) => a - b);
   window.look = (t) => {
     const bad = [];
     if (t < 1) {

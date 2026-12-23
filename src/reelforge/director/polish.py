@@ -32,7 +32,7 @@ from .assemble import COLOUR, FPS, SIZES, Clip
 from .listen import Said
 
 log = logging.getLogger(__name__)
-VERSION = 1
+VERSION = 2
 SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
 SMALL = (1152, 648)    # what the person is cut out at
 SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
@@ -164,6 +164,8 @@ def write(pic: np.ndarray, words: list[dict], f: int, style: str = "white") -> N
             continue
         x = part.astype(np.float32) * (1 - 0.52 * go * sh[..., None])
         fall = np.linspace(255, 236, m.shape[0], dtype=np.float32)[:, None, None]  # a little darker towards the foot: not flat paper white
+        if w.get("colour"):
+            fall = fall / 255 * np.array(w["colour"], np.float32)
         k = (m * go)[..., None]
         pic[a:b, c:d] = np.clip(x * (1 - k) + fall * k, 0, 255).astype(np.uint8)
 
@@ -173,7 +175,13 @@ def _canvas(W: int, H: int) -> fx.Canvas:
     return fx.Canvas(W, H)
 
 
-def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float], head: tuple[float, float] | None = None) -> list[dict]:
+def light(accent: str, k: float = 0.22) -> list[int]:
+    """The accent colour (blue, green, red) with some white in it, so that it can be read over a film."""
+    q = [int(accent.lstrip("#")[i:i + 2], 16) for i in (4, 2, 0)]
+    return [round(x + (255 - x) * k) for x in q]
+
+
+def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float], head: tuple[float, float] | None = None, accent: str = "#2a3cff") -> list[dict]:
     """Two big words, one on each side of the head and behind the person."""
     W, H = SIZES["wide"]
     lx, rx = 0.035 * W, 0.965 * W
@@ -186,7 +194,7 @@ def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float],
         size -= 6
     y = face[1] * H + size * 0.38
     x = (lx + (rl - width(T[0], HEAVY, size, -0.05)) / 2, ir + (rr - width(T[1], HEAVY, size, -0.05)) / 2)
-    return [{"t": t, "font": HEAVY, "size": size, "track": -0.05, "key": 3, "x": round(q, 1), "y": round(y, 1), "a": round(w.a * FPS), "b": round(b * FPS), "style": "invert"} for t, q, w in zip(T, x, (L, R))]
+    return [{"t": t, "font": HEAVY, "size": size, "track": -0.05, "key": 3, "x": round(q, 1), "y": round(y, 1), "a": round(w.a * FPS), "b": round(b * FPS), "colour": c, "dim": 0.45} for t, q, w, c in zip(T, x, (L, R), ([255, 255, 255], light(accent)))]
 
 
 # ---- the person -----------------------------------------------------------------------------------------------------
@@ -281,7 +289,7 @@ def framed(c: Clip, W: int, H: int) -> tuple[float, float]:
 
 
 # measured in the reels: most cuts that are dressed up carry a flash, then come zooms, then whips
-BAG = {"flash": 0.40, "zoomin": 0.22, "zoomout": 0.14, "whipl": 0.10, "whipr": 0.06, "burn": 0.08}
+BAG = {"flash": 0.34, "zoomin": 0.20, "zoomout": 0.13, "whipl": 0.09, "whipr": 0.06, "burn": 0.08, "wipe": 0.10}
 
 
 def transitions(kinds: list[str], seed: int, bag: dict[str, float] = BAG) -> list[str | None]:
@@ -299,7 +307,7 @@ def transitions(kinds: list[str], seed: int, bag: dict[str, float] = BAG) -> lis
 
 
 def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]], aside: list[tuple[float, float, Path, str]], broll: list[tuple[float, float, Clip, float]], words: list[dict],
-         behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0) -> list[dict]:
+         behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0, accent: str = "#2a3cff", small: bool = True) -> list[dict]:
     """Every segment with all that happens in it, in pictures counted from its own first one."""
     W, H = SIZES[shape]
     fr = lambda t: round(t * FPS)
@@ -323,6 +331,24 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
     seg.sort(key=lambda s: s["a"])
     before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
     T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed)
+    if small and shape == "wide":  # the speaker stays, small, while a graphic fills the picture
+        shown = [i for i, s in enumerate(seg) if s["kind"] == "graphic"]
+        for k, i in enumerate(shown):
+            s, t = seg[i], 0.0
+            s["you"] = []
+            for p in pieces:
+                a, b = fr(t), fr(t + p.b - p.a)
+                u, v = max(a, s["a"]), min(b, s["a"] + s["n"])
+                if v > u:
+                    c = clips[p.clip]
+                    s["you"].append({"from": u - s["a"], "n": v - u, "src": ["-ss", f"{p.a + (u - a) / FPS:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, *LITTLE, 1.0), "face": framed(c, W, H)})
+                t += p.b - p.a
+            s["open"] = s["close"] = 0.0
+            if s["you"] and s["n"] > 4 * GROW:  # now and then you shrink into the corner and grow back out of it; otherwise a transition
+                if k % 2 == 0 and i and seg[i - 1]["kind"] == "you":
+                    s["open"], T[i - 1] = seg[i - 1]["base"], None
+                if k % 3 != 1 and i + 1 < len(seg) and seg[i + 1]["kind"] == "you":
+                    s["close"], T[i] = seg[i + 1]["base"], None
     A = [(fr(a), fr(b), p, s) for a, b, p, s in aside]
     hidden = set()
     if A and shape == "wide" and can_cut_out():
@@ -335,6 +361,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
     for i, s in enumerate(seg):
         a, n = s["a"], s["n"]
         s["tin"], s["tout"] = T[i - 1] if i else None, T[i] if i < len(T) else None
+        s["accent"] = accent
         rel = lambda L: [w | {"a": w["a"] - a, "b": w["b"] - a} for w in L if w["a"] < a + n and w["b"] > a]
         if s["kind"] != "you":
             if s["kind"] == "graphic":
@@ -517,6 +544,86 @@ def in_the_way(c: Clip, ss: float, seconds: float, side: str) -> float:
     return max(seen, default=0.0)
 
 
+WIPE = 8  # pictures on each side of the cut
+
+
+@lru_cache(maxsize=4)
+def _liquid(W: int, H: int, seed: int) -> np.ndarray:
+    """How early the colour reaches each spot, 0..1: from one side to the other, with soft tongues that run ahead."""
+    rng = np.random.default_rng(seed)
+    w, h = W // 4, H // 4
+    lumps = cv2.resize(rng.random((5, 7), np.float32), (w, h), interpolation=cv2.INTER_CUBIC) - 0.5 + 0.45 * (cv2.resize(rng.random((9, 13), np.float32), (w, h), interpolation=cv2.INTER_CUBIC) - 0.5)
+    x = np.linspace(0, 1, w, dtype=np.float32)[None, :]
+    f = (x if seed % 2 else 1 - x) * 0.62 + 0.42 * lumps
+    f = (f - f.min()) / (f.max() - f.min())
+    return cv2.resize(f, (W, H), interpolation=cv2.INTER_CUBIC)
+
+
+def wipe(pic: np.ndarray, k: int, accent: str, seed: int) -> np.ndarray:
+    """k: 0 to 2 * WIPE - 1. Two shades of the accent colour flow over the old picture and off the new one."""
+    H, W = pic.shape[:2]
+    f = _liquid(W, H, seed)
+    out = pic
+    for shade, late in ((0.5, 0.0), (0.0, 0.2)):
+        go = np.clip((k + 0.5) / WIPE, 0, 2)
+        edge = go * 1.25 - late if go < 1 else (go - 1) * 1.25 - (0.25 - late)
+        a = np.clip((edge - f) * 60, 0, 1).astype(np.float32)
+        if go >= 1:
+            a = 1 - a
+        out = mixed(np.full_like(pic, light(accent, shade)), np.ascontiguousarray(out), a)
+    return out
+
+
+# ---- the speaker in a small window while a graphic fills the picture ------------------------------------------------
+LITTLE, TILE, ROUND, MARGIN, GROW = (960, 540), 240, 46, 48, 12
+
+
+def _soft(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * x * (x * (6 * x - 15) + 10)
+
+
+def _corners(w: int, h: int, r: float) -> np.ndarray:
+    """A sheet with round corners, smooth at the edge."""
+    x = np.abs(np.arange(w, dtype=np.float32) + 0.5 - w / 2)[None, :] - (w / 2 - r)
+    y = np.abs(np.arange(h, dtype=np.float32) + 0.5 - h / 2)[:, None] - (h / 2 - r)
+    d = np.hypot(np.maximum(x, 0), np.maximum(y, 0)) + np.minimum(np.maximum(x, y), 0) - r
+    return np.clip(0.5 - d, 0, 1)
+
+
+def window(pic: np.ndarray, you: np.ndarray, face: tuple[float, float], small: float, there: float, near: float, accent: str) -> np.ndarray:
+    """The speaker over a graphic. small: 0 fills the picture as before, 1 sits in the corner. there: how far it has appeared. near: how close the camera was."""
+    H, W = pic.shape[:2]
+    lw, lh = LITTLE
+    fw, fh = lw / near, lh / near
+    fx_, fy_ = (face[0] * lw) * (1 - 1 / near), (face[1] * lh) * (1 - 1 / near)
+    side = 0.60 * lh
+    tx, ty = min(max(face[0] * lw - side / 2, 0), lw - side), min(max(face[1] * lh - side * 0.46, 0), lh - side)
+    mix = lambda a, b: a + (b - a) * small
+    sx, sy, sw, sh = mix(fx_, tx), mix(fy_, ty), mix(fw, side), mix(fh, side)
+    t = TILE * (0.86 + 0.14 * there)
+    dx, dy, dw, dh = mix(0, W - MARGIN - TILE / 2 - t / 2), mix(0, H - MARGIN - TILE / 2 - t / 2), mix(W, t), mix(H, t)
+    x0, y0, w, h = round(dx), round(dy), max(2, round(dw)), max(2, round(dh))
+    M = np.float32([[w / sw, 0, -sx * w / sw], [0, h / sh, -sy * h / sh]])
+    tile = cv2.warpAffine(you, M, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    r = ROUND * min(1.0, small * 1.6)
+    m = _corners(w, h, max(0.5, r)) if small > 0.01 else np.ones((h, w), np.float32)
+    out = pic.copy()
+    if small > 0.05:  # a soft shadow below it, and a fine line of light around it
+        pad = 40
+        q = cv2.GaussianBlur(cv2.copyMakeBorder(cv2.resize(m, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA), pad // 4, pad // 4, pad // 4, pad // 4, cv2.BORDER_CONSTANT), (0, 0), 4)
+        q = cv2.resize(q, (w + 2 * pad, h + 2 * pad)) * 0.34 * small * there
+        a, b, c, d = max(0, y0 - pad + 12), min(H, y0 + h + pad + 12), max(0, x0 - pad), min(W, x0 + w + pad)
+        q = q[a - (y0 - pad + 12):b - (y0 - pad + 12), c - (x0 - pad):d - (x0 - pad)]
+        out[a:b, c:d] = (out[a:b, c:d] * (1 - q[..., None])).astype(np.uint8)
+        ring = m - _corners(w, h, max(0.5, r)) * (cv2.copyMakeBorder(_corners(w - 8, h - 8, max(0.5, r - 4)), 4, 4, 4, 4, cv2.BORDER_CONSTANT) if min(w, h) > 40 else 1)
+        tile = mixed(np.full_like(tile, light(accent, 0.55)), tile, np.ascontiguousarray(ring * 0.85 * small).astype(np.float32))
+    a, b, c, d = max(0, y0), min(H, y0 + h), max(0, x0), min(W, x0 + w)
+    m = np.ascontiguousarray(m[a - y0:b - y0, c - x0:d - x0] * there).astype(np.float32)
+    out[a:b, c:d] = mixed(np.ascontiguousarray(tile[a - y0:b - y0, c - x0:d - x0]), np.ascontiguousarray(out[a:b, c:d]), m)
+    return out
+
+
 def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
     W, H = SIZES[shape]
     n, big = s["n"], s["ss_"]
@@ -539,6 +646,10 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
             r = Reel([*(["-ss", f"{-o['from'] / FPS:.4f}"] if o["from"] < 0 else []), "-i", o["file"]], W, H, 4)
             films.append(r)
             over.append((o, r))
+        yous = []
+        for q in s.get("you", []):
+            films.append(Reel(_reading(q, q["n"]), *LITTLE))
+            yous.append((q, films[-1]))
         enc = subprocess.Popen([ffmpeg.require("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", *assemble.codec(), "-g", "30",
                                 *COLOUR, "-video_track_timescale", "30000", "-f", "mp4", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=ffmpeg._CREATE_NO_WINDOW)
         for i in range(n):
@@ -570,6 +681,10 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                         back = _lay(back, top)
             if any(q["a"] <= i < q["b"] for q in s["behind"]):
                 back = back.copy() if back is me else back
+                q = [q for q in s["behind"] if q.get("dim")]
+                if q:  # the room goes darker, the speaker does not
+                    a, b = min(x["a"] for x in q), max(x["b"] for x in q)
+                    back = cv2.convertScaleAbs(back, alpha=1 - max(x["dim"] for x in q) * _soft(min((i - a + 1) / 7, (b - i) / 5)))
                 write(back, s["behind"], i)
             if back is not me:
                 if A is not None:
@@ -581,6 +696,17 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
             if any(q["a"] <= i < q["b"] for q in s["words"]):
                 pic = pic if pic.flags.writeable and pic is not me else pic.copy()
                 write(pic, s["words"], i)
+            me = next((x for x in yous if x[0]["from"] <= i < x[0]["from"] + x[0]["n"]), None)
+            you = me[1].next() if me else None
+            if you is not None:
+                went = _soft((i + 1) / GROW) if s["open"] else 1.0
+                back_ = _soft((n - i) / GROW) if s["close"] else 1.0
+                there = 1.0 if s["open"] else _soft((i - 5) / 9)
+                pic = window(pic, you, me[0]["face"], min(went, back_), there, s["open"] if went < back_ else s["close"] or 1.0, s["accent"])
+            if s["tin"] == "wipe" and i < WIPE:
+                pic = wipe(pic, WIPE + i, s["accent"], s["a"] % 97)
+            if s["tout"] == "wipe" and i >= n - WIPE:
+                pic = wipe(pic, i - (n - WIPE), s["accent"], (s["a"] + n) % 97)
             if s["tin"] in ("flash", "burn") and i < 8:
                 pic = engine.boundary(pic, s["tin"], i, True, cv, rng)
             if s["tout"] in ("flash", "burn") and i >= n - 8:
@@ -607,7 +733,7 @@ def draw(segments: list[dict], shape: str, folder: Path, tell=lambda k: None) ->
     total, done, out = sum(s["n"] for s in segments), 0, []
     doing.say("Drawing the film: camera, words, transitions and floating graphics", f"{len(segments)} pieces", by="This app")
     for i, s in enumerate(segments):
-        name = hashlib.sha1(json.dumps([VERSION, s, shape, cut_out, assemble.codec(), [Path(f).stat().st_mtime for f in [s["src"][-1], *(o["file"] for o in s["over"])]]], sort_keys=True, default=str).encode()).hexdigest()[:16]
+        name = hashlib.sha1(json.dumps([VERSION, s, shape, cut_out, assemble.codec(), [Path(f).stat().st_mtime for f in [s["src"][-1], *(o["file"] for o in s["over"]), *(q["src"][-1] for q in s.get("you", []))]]], sort_keys=True, default=str).encode()).hexdigest()[:16]
         f = folder / f"{name}.mp4"
 
         def on(k: int, i=i, done=done) -> None:
@@ -667,7 +793,8 @@ def moments(K: list[dict], L: list[tuple[float, float, list[Said]]], busy: list[
 
 def heard_in(segments: list[dict], pairs: list, aside: list) -> list[tuple[float, str]]:
     """(second, sound) for everything that moves."""
-    out = [(s["a"] / FPS, "whoosh" if s["tin"] in MOVES else "hit") for s in segments if s["tin"]]
+    out = [(s["a"] / FPS, "whoosh" if s["tin"] in MOVES or s["tin"] == "wipe" else "hit") for s in segments if s["tin"]]
+    out += [(s["a"] / FPS, "air") for s in segments if s.get("open")] + [((s["a"] + s["n"] - GROW) / FPS, "air") for s in segments if s.get("close")]
     out += [(p[2], "hit") for p in pairs] + [(a, "air") for a, *_ in aside]
     keep: list[tuple[float, str]] = []
     for t, k in sorted(out):

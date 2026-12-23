@@ -100,7 +100,7 @@ html, body { background: transparent; overflow: hidden; }
 [data-mode="dark"] #ground .beam { display: none; }
 :root[data-mode="dark"] { --card: #171a22; --card2: #242833; }
 /* over the footage: one sheet of dark glass that carries headline and parts */
-.st-glass { position: absolute; border-radius: 40px; background: linear-gradient(155deg, rgba(30,34,46,.80), rgba(12,14,20,.86)); border: 1.5px solid rgba(255,255,255,.16); box-shadow: 0 1px 0 rgba(255,255,255,.22) inset, 0 30px 60px -24px rgba(0,0,0,.45); }
+.st-glass { position: absolute; border-radius: 40px; background: linear-gradient(155deg, rgba(34,39,52,.66), rgba(12,14,20,.76)); border: 1.5px solid rgba(255,255,255,.16); box-shadow: 0 1px 0 rgba(255,255,255,.22) inset, 0 30px 60px -24px rgba(0,0,0,.45); }
 /* other rooms: each graphic of a video can stand in a different one */
 [data-ground="grid"] #ground { background: linear-gradient(rgba(20,22,28,.055) 2px, transparent 2px) 0 0 / 72px 72px, linear-gradient(90deg, rgba(20,22,28,.055) 2px, transparent 2px) 0 0 / 72px 72px, radial-gradient(90% 90% at 50% 40%, #fff, #e9ecf2); } [data-ground="grid"] #ground .beam { display: none; }
 [data-ground="glow"] #ground { background: radial-gradient(48% 52% at 50% 46%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 78%), #07080c; }
@@ -114,3 +114,13 @@ html, body { background: transparent; overflow: hidden; }
 .st-lay.split > .st-block.window { justify-content: flex-start; } .st-lay.split > .st-block.window > .st-in { margin: auto 0; }
 /* on dark glass the accent is mixed with light, otherwise a deep blue cannot be read */
 [data-clear] .st-title .hot, [data-clear] .st-num, [data-clear] .st-block:not(.solid) .st-ic { color: color-mix(in oklab, var(--accent) 58%, #fff); }
+/* the headline mixes two letters: strong plain ones, and the word that matters in an upright book letter */
+[data-letters="bold"] .st-title .hot { font-family: "Serif", serif; font-weight: 400; font-size: 1.1em; line-height: .9; letter-spacing: -.012em; }
+/* a bar that is running carries a point of light at its tip */
+.st-bar { position: relative; } .st-p.meter[data-runs="1"] .st-bar { overflow: visible; } .st-p.meter[data-runs="1"] .st-bar i { position: relative; }
+.st-p.meter[data-runs="1"] .st-bar i:after { content: ""; position: absolute; right: -11px; top: 50%; width: 24px; height: 24px; margin-top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 0 22px 8px color-mix(in srgb, var(--accent) 62%, transparent); }
+/* the name of a picture on a small label below it */
+.st-block.tagged { margin-bottom: 74px; } .st-tag { position: absolute; left: 50%; top: calc(100% + 18px); translate: -50% 0; padding: 9px 22px; border-radius: 40px; font-weight: 600; font-size: .92em; line-height: 1.2; white-space: nowrap;
+  background: color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--card)); color: color-mix(in srgb, var(--on-accent) calc(var(--glow) * 100%), var(--ink)); border: 1.5px solid var(--line); box-shadow: 0 12px 26px -12px var(--fall); }
+/* a fine pattern in the dark room, only near its light */
+[data-mode="dark"]:not([data-ground="colour"]) #ground:before { content: ""; position: absolute; inset: 0; background: radial-gradient(rgba(255,255,255,.16) 1.3px, transparent 1.6px) 0 0 / 38px 38px; -webkit-mask-image: radial-gradient(60% 70% at 50% 100%, #000, transparent 78%); opacity: .55; }

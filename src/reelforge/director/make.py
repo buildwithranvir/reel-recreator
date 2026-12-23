@@ -34,6 +34,7 @@ class Order:
     beside: float = 0.35  # and how much of it has one floating next to the speaker
     subtitles: bool = True
     extra: list[Path] = field(default_factory=list)  # clips to show over the voice
+    version: int = 0  # another number: other ideas and another look for the same video
 
 
 def _keep(f: Path, make: Callable[[], object]):
@@ -191,6 +192,10 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
     if "mode" in e["look"]:  # light or dark was chosen for this video: then every graphic is
         now["fixed"] = True
     on = lambda gid, **kw: board and board.graphic(gid, **kw)
+    seed = int(_stamp(story, o.version), 16) % 100000
+    fulls = invent.dress(o.mode, seed, len(M))
+    nth = [sum(x.get("place", "full") == "full" for x in M[:i]) for i in range(len(M))]
+    rooms = [fulls[nth[i]] if x.get("place", "full") == "full" else ("night", fulls[0][1]) for i, x in enumerate(M)]
     for i, q in enumerate(M):
         place = q.get("place", "full")
         fresh()
@@ -200,7 +205,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             continue
         words = [[w.text, round(max(0.05, w.a - m.a), 3)] for w in m.words]
         dur = round(m.b - m.a, 3)
-        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT, *([place] if place != 'full' else []))}.json"
+        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT, rooms[i], o.version, *([place] if place != 'full' else []))}.json"
         calls = 0
 
         def at(s: str) -> None:
@@ -210,7 +215,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             calls += 1  # a graphic takes about nine turns of the AI: three ideas written and looked at, some corrected
 
         def think(f: Path, seed: int, used: list[str]) -> dict:
-            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, grounds=[x["plan"].get("ground", "") for x in out if x["plan"] and x["place"] == "full"])[0]
+            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i])[0]
             learn.mistakes(t.first)
             return {"text": m.text, "plan": t.plan if invent.good(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
 
@@ -233,7 +238,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
         else:
             if f.is_file():
                 doing.say(f"Graphic {i + 1} was finished before and is used again")
-            got = _keep(f, lambda: think(f, i, used))
+            got = _keep(f, lambda: think(f, i + 1000 * o.version, used))
         for x in mine["steps"]:
             f = f.with_name(f"{_stamp(f.stem, x, shape)}.json")
             got = _keep(f, lambda x=x, f=f, got=got: step(x, f, got))
@@ -263,7 +268,7 @@ def preview(f: Path) -> Path:
 
 def draw(G: list[dict], o: Order, shape: str, work: Path, look: dict | None = None) -> list[tuple[float, float, Path]]:
     L = [q for q in G if q["plan"]]
-    shots = [motion.Shot("studio", {"plan": q["plan"], "words": q["words"]}, round(q["b"] - q["a"], 3), shape, q.get("place", "full"), q.get("place", "full") != "full", look or motion.theme(o.accent, o.mode), assemble.FPS) for q in L]
+    shots = [motion.Shot("studio", {"plan": q["plan"], "words": q["words"], "corner": invent.corner(q.get("place", "full"), shape)}, round(q["b"] - q["a"], 3), shape, q.get("place", "full"), q.get("place", "full") != "full", look or motion.theme(o.accent, o.mode), assemble.FPS) for q in L]
     out = []
     for q, d in zip(L, motion.render(shots, work / "drawn", pages=3) if shots else []):
         if d.path:
@@ -488,13 +493,14 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         for w, *_ in ((p[0],) for p in pairs):
             sizes.pop(w.id, None)
         text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big())
+        accent = e["look"].get("accent", o.accent)
         heads = []
         for l, r, a, b in pairs:
             p = next(p for p in reversed(film) if p["a"] <= a)
             c = C[p["clip"]]
             room = polish.head_room(c, p["from"] + a - p["a"], min(b, p["b"]) - a) if polish.can_cut_out() else None
-            heads += polish.beside_head(a, b, l, r, polish.framed(c, *assemble.SIZES["wide"]), room)
-        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words))
+            heads += polish.beside_head(a, b, l, r, polish.framed(c, *assemble.SIZES["wide"]), room, accent)
+        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words), accent=accent)
         doing.result(f"{len(text)} words, {len(sizes)} of them large, {len(G)} full graphics, {len(A)} beside you")
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"
