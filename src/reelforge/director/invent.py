@@ -265,6 +265,7 @@ class Try:
     plan: dict = field(default_factory=dict)
     faults: list[str] = field(default_factory=list)
     first: list[str] = field(default_factory=list)  # what was wrong at the first try: this is what it learns from
+    slow: bool = False  # a pause in it: worth another try, but no reason to throw it away
     odd: list[str] = field(default_factory=list)  # words that are misspelled or belong to another topic
     wrong: int = 0  # how many of them were measured; the rest is the opinion of the AI, which likes nothing
     score: float = 0
@@ -274,7 +275,7 @@ class Try:
 
 def rank(q: Try) -> tuple:
     """What was measured counts before what the AI thinks of its own work."""
-    return q.sheet is not None, -q.wrong - len(q.odd), q.score
+    return q.sheet is not None, -q.wrong - len(q.odd) - 0.5 * q.slow, q.score
 
 
 def good(q: Try) -> bool:
@@ -390,7 +391,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             q = tries[i]
             f, q.sheet = seen[f"idea{i + 1}-{r}"]
             q.faults += f
-            q.wrong = len(q.faults)
+            q.slow = any("nothing happens" in f for f in q.faults)
+            q.wrong = sum("nothing happens" not in f for f in q.faults)
             if not r:
                 q.first = list(q.faults)
             else:
@@ -413,8 +415,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             if q.score < 8 and v["fix"]:
                 q.faults.append(v["fix"])
         # what is measurably wrong is corrected, until there are two sound ones to choose from; the opinion alone is not worth the time
-        sound = sum(good(x) and not x.odd for x in (max([*older[i], tries[i]], key=rank) for i in range(len(tries))))
-        todo = [] if sound >= (1 if small else 2) else [i for i in todo if (not good(tries[i]) or tries[i].odd) and tries[i].faults]
+        sound = sum(good(x) and not x.odd and not x.slow for x in (max([*older[i], tries[i]], key=rank) for i in range(len(tries))))
+        todo = [] if sound >= (1 if small else 2) else [i for i in todo if (not good(tries[i]) or tries[i].odd or tries[i].slow) and tries[i].faults]
         if not todo:
             break
     best = sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)

@@ -546,8 +546,8 @@ export default ({ plan, words = [] }, c) => {
     const bad = [];
     if (t < 1) {
       let p = 0.1;
-      for (const b of [...busy, out]) (b - p > 2.6 && bad.push(`nothing happens between ${p.toFixed(1)}s and ${b.toFixed(1)}s`)), (p = Math.max(p, b));
-      if (blocks.length && Z < (c.clear ? 0.8 : 0.95)) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
+      for (const b of [...busy, out]) (b - p > (c.clear ? 3.3 : 2.6) && bad.push(`nothing happens between ${p.toFixed(1)}s and ${b.toFixed(1)}s`)), (p = Math.max(p, b));
+      if (blocks.length && Z < (c.clear ? 0.68 : 0.95)) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
     }
     const W = innerWidth, H = innerHeight, head = title ? T.getBoundingClientRect() : null;
     if (t > dur * 0.5 && t < out && blocks.length && !(eye.v?.k > 0.03)) {
