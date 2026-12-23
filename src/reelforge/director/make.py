@@ -116,7 +116,7 @@ def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
 
 def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = lambda k, s: None) -> dict:
     """brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics."""
-    t0, notes = time.time(), []
+    t0, notes, work = time.time(), [], work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     for p in o.clips:
         if not p.is_file():

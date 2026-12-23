@@ -47,7 +47,9 @@ CRAFT
 - Every block takes part: something happens to it, or a line leads to it. If it only stands there, leave it out. A thing that has left is gone: nothing more can happen to it.
 - A box never ends up empty: when its contents leave, something else must stay in it or come in.
 - The last picture is the answer: the viewer can read the point from it alone.
-- Few words. Never the same words twice. Only numbers that were said. Before and after look clearly different."""
+- At most 25 words on screen besides the title, 2 to 5 in each part. The viewer is listening and cannot read sentences.
+- Show the mistake or the point itself as a picture of real things, never as words like "Error", "Processing" or "Garbled output".
+- Never the same words twice. Only numbers that were said. Before and after look clearly different."""
 
 ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink"]
 LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies"}
@@ -110,6 +112,11 @@ def tidy(plan: dict, line: str) -> dict:
                 x["kind"] = "meter"
             if x["kind"] == "number" and not re.search(r"\d", x["text"]):
                 x["kind"] = "text"
+            x["text"] = re.sub(r"\s*(\.\.\.|…)$", "", x["text"])
+            if x["kind"] == "number" and re.fullmatch(r"[01]", x["text"]):  # "one prompt" is not a figure
+                continue
+            if x["kind"] == "text" and (any(q["kind"] == "text" for q in keep) or len(x["text"].split()) > 6):  # one big statement; the others are lines of a list
+                x["kind"] = "row"
             if not x["text"] and x["kind"] not in WORDLESS and not (x["kind"] == "row" and x.get("icon")):
                 continue
             x["old"] = f"{b['was']}{k + 1}"
@@ -168,7 +175,7 @@ def faults(p: dict, line: str) -> list[str]:
     if twice and len(p["blocks"]) < 4:
         out.append(f"the same words twice: {', '.join(sorted(twice))[:80]}")
     typed = {x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "code"}
-    lazy = [s for s in shown[1:] if "_" in s and s not in typed or re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current) (data|page|item|info|message|text)s?$", s.strip(), re.I)]
+    lazy = [s for s in shown[1:] if "_" in s and s not in typed or re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
     if lazy:
         out.append(f'placeholders instead of real contents: {", ".join(lazy[:4])}. Write what would really stand there')
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]
@@ -186,6 +193,9 @@ def faults(p: dict, line: str) -> list[str]:
             out.append(f'"{what}" ({b["id"]}) only stands there: let something happen to it on its word, or leave it out')
     if p["blocks"] and all(b["id"] in left for b in p["blocks"]):
         out.append("the last picture is empty")
+    read = sum(len(s.split()) for s in shown[1:])
+    if read > 34:
+        out.append(f"{read} words to read besides the title: nobody can read that while listening. At most 25")
     if not any(b["parts"] for b in p["blocks"]) and len(p["blocks"]) < 3:
         out.append("almost empty: put real contents into the blocks")
     return out

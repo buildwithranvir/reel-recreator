@@ -217,7 +217,8 @@ def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, flo
 
 def finish(films: list[Path], ass: Path, sound: Path, out: Path) -> None:
     lst = out.with_name("films.txt")
-    lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in films), encoding="utf-8")
+    quoted = lambda p: p.resolve().as_posix().replace("'", "'\\''")
+    lst.write_text("".join(f"file '{quoted(p)}'\n" for p in films), encoding="utf-8")
     esc = lambda p: str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     half = out.with_name(out.stem + ".part.mp4")
     _run(["-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound), "-vf", f"ass='{esc(ass)}':fontsdir='{esc(models_dir() / 'fonts' / 'google')}'", *codec(), *COLOUR,

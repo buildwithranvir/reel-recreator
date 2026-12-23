@@ -114,20 +114,35 @@ def moments(S: list[Sentence], wanted: list[tuple[int, int, float]], share: floa
     return sorted(out, key=lambda m: m.a)
 
 
+def even(q: list[Said], most: int, long: int) -> list[list[Said]]:
+    """One phrase in as few lines as possible, all about equally long; no line ends on a small word that belongs to the next."""
+    n = len(q)
+    size = lambda i, j: len(" ".join(w.text for w in q[i:j]))
+    best: list[tuple[float, float, int]] = [(0, 0, 0)] + [(9e9, 9e9, 0)] * n  # (lines, unevenness, where the last line begins)
+    for j in range(1, n + 1):
+        for i in range(max(0, j - most), j):
+            if j - i > 1 and size(i, j) > long:
+                continue
+            loose = 60 if j < n and re.fullmatch(r"(a|an|the|of|to|in|on|is|and|or|my|your|its|for|with|no|i|we|you|it)", q[j - 1].text, re.I) else 0
+            best[j] = min(best[j], (best[i][0] + 1, best[i][1] + (long - size(i, j)) ** 2 + loose, i))
+    out, j = [], n
+    while j:
+        i = best[j][2]
+        out.append(q[i:j])
+        j = i
+    return out[::-1]
+
+
 def captions(words: list[Said], tall: bool) -> list[tuple[float, float, str]]:
     """Short lines, broken where a person would breathe; never one word alone when it can be helped."""
-    most, long = (4, 20) if tall else (7, 38)
-    L: list[list[Said]] = [[]]
+    most, long = (4, 20) if tall else (8, 40)
+    P: list[list[Said]] = [[]]  # phrases: up to a mark or a breath
     for i, w in enumerate(words):
-        L[-1].append(w)
-        nxt = words[i + 1] if i + 1 < len(words) else None
-        if not nxt:
-            break
-        t = " ".join(x.text for x in L[-1])
-        if re.search(r"[.!?,:;।][\"')]*$", w.text) and (len(L[-1]) > 1 or re.search(r"[.!?]", w.text)) or nxt.a - w.b > 0.45 or len(L[-1]) >= most or len(t) + 1 + len(nxt.text) > long:
-            L.append([])
-    L = [x for x in L if x]
-    for i in range(len(L) - 1, 0, -1):  # a last word all alone goes with the ones before it
+        P[-1].append(w)
+        if i + 1 < len(words) and (re.search(r"[.!?,:;।][\"')]*$", w.text) and (len(P[-1]) > 1 or re.search(r"[.!?]", w.text)) or words[i + 1].a - w.b > 0.45):
+            P.append([])
+    L = [x for q in P if q for x in even(q, most, long)]
+    for i in range(len(L) - 1, 0, -1):  # a word all alone goes with the ones before it
         if len(L[i]) == 1 and L[i][0].a - L[i - 1][-1].b < 0.3 and not re.search(r"[.!?]", L[i - 1][-1].text) and len(" ".join(w.text for w in L[i - 1] + L[i])) <= long + 8:
             L[i - 1] += L.pop(i)
     out = []
