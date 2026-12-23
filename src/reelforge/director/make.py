@@ -330,7 +330,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
             out.append({"id": x.id, "ids": ids, "text": text or x.text, "clip": x.clip, "from": x.a, "keep": x.keep, "why": x.why, "score": x.score, "at": next((when[i] for i in ids if i in when), None)})
         return out
 
-    board.put(seconds=round(total, 3), raw=round(raw, 1), clips=[p.name for p in o.clips], film=film, wave=wave, lines=script(heard) if "lines" not in board.d else board.d["lines"], shapes=o.shapes)
+    board.put(seconds=round(total, 3), raw=round(raw, 1), clips=[p.name for p in o.clips], film=film, wave=wave, lines=script(heard) if "lines" not in board.d else board.d["lines"], shapes=o.shapes, graphics=board.d.get("graphics", []))
     if any(r["state"] == "waiting" for r in E.read()["requests"]):
         tell(0.125, "reading your request", step="plan", raw=round(raw, 1), cut=round(total, 1))
         edits.settle(mind, E, board.d)

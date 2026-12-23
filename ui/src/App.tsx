@@ -39,7 +39,7 @@ export default function App() {
     return () => window.clearInterval(t);
   }, [refresh, up, place]);
 
-  if (up === null) return null;
+  if (up === null) return <p className="p-10" role="status">Opening Reel Recreator…</p>;
   if (!up && (HOSTED || place.page !== "project")) return <Start up={false} jobs={[]} onJobs={refresh} />;
   if (place.page === "train") return <Train />;
   if (place.page === "editor") return <ReelEditor />;

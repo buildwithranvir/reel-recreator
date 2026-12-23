@@ -823,7 +823,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             f = (WEBUI / path).resolve()
             if path and WEBUI in f.parents and f.is_file():
                 return FileResponse(f)
-            return FileResponse(WEBUI / "index.html")
+            return FileResponse(WEBUI / "index.html", headers={"Cache-Control": "no-cache"})  # after an update, never the old page
     else:
         @app.get("/", include_in_schema=False)
         def no_ui() -> JSONResponse:

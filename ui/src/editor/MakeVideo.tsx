@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Director, type MadeVideo, type Step, type VideoShape } from "../api";
+import Guard from "../components/Guard";
 import Board from "./Board";
 
 const time = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
@@ -55,7 +56,7 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
           </div>
         </div>
       )}
-      {shown && <Board key={shown.id} v={shown} act={act} />}
+      {shown && <Guard key={shown.id} what="The timeline"><Board v={shown} act={act} /></Guard>}
       {older.length > 0 && (
         <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
           {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} kimi={d.brand.kimi_key} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
@@ -96,7 +97,7 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
       <div className="mt-7 grid gap-x-12 gap-y-7 lg:grid-cols-[300px_1fr]">
         <ol className="space-y-2.5" data-testid="steps">
           {STEPS.map((s, i) => {
-            const took = g?.took[s.id];
+            const took = g?.took?.[s.id];
             return (
               <li key={s.id} aria-current={i === at ? "step" : undefined} className={`flex items-baseline justify-between gap-4 ${i === at ? "font-semibold" : i < at ? "text-white/75" : "text-white/60"}`}>
                 <span className="flex items-baseline gap-3">

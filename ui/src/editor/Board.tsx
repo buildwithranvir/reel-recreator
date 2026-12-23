@@ -7,6 +7,10 @@ const field = "w-full min-w-0 rounded-xl border-2 border-white/25 bg-white/10 px
 const who = (v: MadeVideo) => (v.who === "kimi" ? "Kimi" : "Gemma");
 const small = "btn disabled:opacity-45 hover:bg-white/15";
 
+/** While the script is still being read, the timeline has no graphics or subtitles yet. */
+const whole = (x: Partial<VideoBoard>): VideoBoard | null =>
+  x.lines && x.film?.length && x.seconds ? ({ graphics: [], wave: [], requests: [], clips: [], ...x } as VideoBoard) : null;
+
 /** The video as an editor sees it. It fills up while the tool works, and everything in it can be changed. */
 export default function Board({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void }) {
   const [b, setB] = useState<VideoBoard | null>(null);
@@ -18,7 +22,7 @@ export default function Board({ v, act }: { v: MadeVideo; act: (p: Promise<unkno
   const film = useRef<HTMLVideoElement>(null);
   const working = v.state === "working" || v.state === "waiting";
 
-  const load = useCallback(() => api.videoBoard(v.id).then((x) => setB(x.lines ? x : null)).catch(() => undefined), [v.id]);
+  const load = useCallback(() => api.videoBoard(v.id).then((x) => setB(whole(x))).catch(() => undefined), [v.id]);
   useEffect(() => {
     load();
     if (!working) return;
@@ -30,7 +34,7 @@ export default function Board({ v, act }: { v: MadeVideo; act: (p: Promise<unkno
     setBusy(true);
     setErr("");
     try {
-      setB(await p);
+      setB(whole(await p));
       return true;
     } catch (e) {
       const x = netError(e);
