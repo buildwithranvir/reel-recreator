@@ -1,6 +1,7 @@
 """Kimi at NVIDIA, against a stand-in on this computer: nothing here goes online."""
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -128,3 +129,74 @@ def test_the_same_video_by_kimi(talk, monkeypatch):  # noqa: F811
     assert (videos.root() / v["id"] / "work" / "heard" / "1.json").is_file()
     assert talk.post(f"/api/director/videos/{v['id']}/compare").status_code == 400
     assert KEY not in "".join(f.read_text(encoding="utf-8") for f in videos.root().rglob("*.json"))
+
+
+def test_both_at_the_same_time(talk, monkeypatch):  # noqa: F811
+    go, busy, most = {True: threading.Event(), False: threading.Event()}, [], []
+
+    def run(o, work, open_, tell):
+        far = getattr(open_, "far", False)
+        work.mkdir(parents=True, exist_ok=True)
+        while not go[far].is_set():
+            tell(0.4, "thinking", step="plan")
+            time.sleep(0.03)
+        with doing.turn():  # drawing: never both at once
+            busy.append(far)
+            most.append(len(busy))
+            time.sleep(0.2)
+            busy.remove(far)
+        (work / "final-wide.mp4").write_bytes(b"video")
+        return {"files": {"wide": str(work / "final-wide.mp4")}, "seconds": 1, "raw": 1, "notes": [], "graphics": {"wide": []}}
+
+    def until(f):
+        for _ in range(150):
+            if f(L := {v["who"]: v for v in talk.get("/api/director").json()["videos"]}):
+                return L
+            time.sleep(0.05)
+        raise AssertionError(L)
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (lambda: None, "Gemma"))
+    monkeypatch.setattr(shelf, "kimi_key", lambda: KEY)
+    act = lambda vid, what: talk.post(f"/api/director/videos/{vid}/{what}").status_code
+    first = talk.post("/api/director/videos", json={"shapes": ["wide"]}).json()["id"]
+    assert act(first, "compare") == 400  # the clips were not listened to yet
+    monkeypatch.setattr(make, "listened", lambda *a: True)
+    assert act(first, "compare") == 200 and act(first, "compare") == 400  # one by each
+    L = until(lambda L: len(L) == 2 and all(v["state"] == "working" for v in L.values()))
+    assert L["gemma"]["outside"] is None  # Kimi's connection is not held against Gemma
+    assert talk.post("/api/director/videos", json={"shapes": ["wide"]}).status_code == 400
+    assert talk.delete(f"/api/director/videos/{L['kimi']['id']}").status_code == 400
+    act(L["kimi"]["id"], "stop")
+    L = until(lambda L: L["kimi"]["state"] == "stopped")
+    assert L["gemma"]["state"] == "working"  # stopping one leaves the other
+    assert act(L["kimi"]["id"], "start") == 200
+    go[True].set()
+    go[False].set()
+    until(lambda L: all(v["state"] == "done" for v in L.values()))
+    assert most == [1, 1]
+
+
+def test_a_slow_answer(nvidia, monkeypatch):
+    got, answers = nvidia
+    real, slow = kimi._open, threading.Event()
+
+    def late(q, timeout):
+        slow.wait(10)
+        return real(q, timeout=timeout)
+    monkeypatch.setattr(kimi, "_open", late)
+
+    def stop(x):
+        raise videos.Stopped
+    t = time.time()
+    with pytest.raises(videos.Stopped), doing.told(stop):  # Stop does not wait for NVIDIA
+        kimi.Kimi(KEY)._post({})
+    monkeypatch.setattr(doing, "now", lambda *a, **k: (_ for _ in ()).throw(videos.Stopped()) if time.time() - t > 5 else None)
+    with pytest.raises(videos.Stopped):
+        kimi.Kimi(KEY)._post({})
+    assert time.time() - t < 9
+    slow.set()
+
+    def never(q, timeout):
+        raise TimeoutError
+    monkeypatch.setattr(kimi, "_open", never)
+    kimi.check(KEY)  # it waits in line: the key was accepted

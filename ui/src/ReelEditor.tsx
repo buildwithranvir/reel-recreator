@@ -211,6 +211,7 @@ function MyBrand({ brand, onSaved, onError }: { brand: Brand; onSaved: (b: Brand
   const [f, setF] = useState(() => ({ ...brand, words: brand.words.join(", ") }));
   const [key, setKey] = useState("");
   const [nvidia, setNvidia] = useState("");
+  const [tried, setTried] = useState<{ busy?: boolean; text: string }>({ text: "" });
   const [saved, setSaved] = useState(false);
   const timer = useRef(0);
   const save = (p: Promise<Brand>) =>
@@ -300,19 +301,24 @@ function MyBrand({ brand, onSaved, onError }: { brand: Brand; onSaved: (b: Brand
             className="mt-6"
             onSubmit={(e) => {
               e.preventDefault();
-              save(api.saveBrand({ kimi_key: nvidia }).then((x) => (setNvidia(""), x)));
+              setTried({ busy: true, text: "Trying the key at NVIDIA. This can take half a minute." });
+              api.saveBrand({ kimi_key: nvidia }).then(
+                (x) => (onSaved(x), setNvidia(""), setTried({ text: "The key works and is saved." })),
+                (x) => ((x = netError(x)), setTried({ text: `Not saved. ${x.message} ${x.fix ?? ""}` })),
+              );
             }}
           >
             <label className="block">
               <span className="font-semibold">NVIDIA key, to compare Gemma with Kimi</span>
               <span className="mt-1.5 flex gap-2">
                 <input type="password" autoComplete="off" data-testid="kimi-key" className="field" value={nvidia} placeholder={brand.kimi_key ? "Saved. Paste a new one to replace it" : "Paste your key"} onChange={(e) => setNvidia(e.target.value)} />
-                <button type="submit" className="btn h-auto shrink-0" disabled={!nvidia.trim()}>Save</button>
+                <button type="submit" className="btn h-auto shrink-0" disabled={!nvidia.trim() || tried.busy}>{tried.busy ? "Trying" : "Save"}</button>
               </span>
             </label>
+            <p role="status" data-testid="kimi-said" className="mt-2 font-semibold empty:hidden">{tried.text}</p>
             <p className="mt-1 text-[15px] text-soft">
               Free from <a className="link" href="https://build.nvidia.com/moonshotai/kimi-k3_1-pro" target="_blank" rel="noreferrer">build.nvidia.com</a>, for testing only. The key is kept on this laptop and is tried out when you save it.
-              {brand.kimi_key && <> <button type="button" className="link" onClick={() => save(api.saveBrand({ kimi_key: "" }))}>Remove the key</button></>}
+              {brand.kimi_key && <> <button type="button" className="link" onClick={() => (setTried({ text: "" }), save(api.saveBrand({ kimi_key: "" })))}>Remove the key</button></>}
             </p>
           </form>
         </div>

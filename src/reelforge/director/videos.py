@@ -1,4 +1,4 @@
-"""The videos the REEL EDITOR makes: one at a time, in the background. Stopped or interrupted, a video goes on where it was."""
+"""The videos the REEL EDITOR makes, in the background: one thought out on this laptop, and one by Kimi at the same time. Stopped or interrupted, a video goes on where it was."""
 from __future__ import annotations
 
 import json
@@ -135,13 +135,15 @@ class Progress:
 class Maker:
     def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
         self.other = other  # is the rest of the app working for the user right now?
-        self.now: str | None = None
-        self.stop_ = threading.Event()
-        self.thread: threading.Thread | None = None
+        self.now: dict[str, tuple[bool, threading.Event]] = {}  # what is being made: (does Kimi think for it?, stop it)
         self.outside: int | None = None  # connections to other computers, looked up while it works
 
     def busy(self) -> bool:
-        return self.now is not None
+        return bool(self.now)
+
+    def taken(self, far: bool) -> str | None:
+        """The video being made by this AI right now."""
+        return next((v for v, (f, _) in list(self.now.items()) if f == far), None)
 
     def new(self, shapes: list[str], subtitles: bool = True) -> str:
         clips = [c for c in shelf.CLIPS.items() if c.get("kind") == "talking"]
@@ -158,7 +160,7 @@ class Maker:
         vid = time.strftime("%Y%m%d-%H%M%S")
         p = root() / vid
         with _lock:
-            if self.now:
+            if self.taken(False):
                 raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
             p.mkdir()
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
@@ -179,8 +181,10 @@ class Maker:
         if gone := [c for c in d["clips"] if not Path(c).is_file()]:
             raise ReelForgeError(f"{Path(gone[0]).name} was moved or deleted.", "Put it back first.")
         with _lock:
-            if self.now or self.other():
+            if self.taken(True) or self.other():
                 raise ReelForgeError("The app is busy right now.", "Start this when it is done.")
+            if self.now and not make.listened([Path(c) for c in d["clips"]], d["words"], p / "work"):  # listening and Gemma do not fit on the graphics card together
+                raise ReelForgeError("Your clips are still being listened to.", "Try again in a minute.")
             new = f"{time.strftime('%Y%m%d-%H%M%S')}-kimi"
             q = root() / new
             q.mkdir()
@@ -193,42 +197,45 @@ class Maker:
     def start(self, vid: str) -> None:
         p = folder(vid)
         with _lock:
-            if self.now:
+            far = _load(p).get("who") == "kimi"
+            if self.taken(far):
                 raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
             if self.other():
                 raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
-            self.now = vid
-            self.stop_.clear()
+            stop = threading.Event()
+            self.now[vid] = far, stop
             again = {"done": 0, "progress": None} if _load(p)["state"] == "done" else {}  # made before: the bar begins anew
             _change(p, state="working", error=None, doing="starting", since=time.time(), **again)
-            self.thread = threading.Thread(target=self._run, args=(p,), name="reel-editor", daemon=True)
-            self.thread.start()
-            threading.Thread(target=self._watch, args=(self.thread,), name="reel-editor-watch", daemon=True).start()
+            t = threading.Thread(target=self._run, args=(p, far, stop), name="reel-editor", daemon=True)
+            t.start()
+            if not far:
+                threading.Thread(target=self._watch, args=(t,), name="reel-editor-watch", daemon=True).start()
 
     def _watch(self, t: threading.Thread) -> None:
         while t.is_alive():
-            self.outside = doing.outside()
+            n = doing.outside()
+            self.outside = None if self.taken(True) else n  # Kimi's own connection says nothing about Gemma
             t.join(15)
 
     def stop(self, vid: str) -> None:
-        if self.now == vid:
-            self.stop_.set()
+        if job := self.now.get(vid):
+            job[1].set()
             _change(folder(vid), doing="stopping")
 
-    def _run(self, p: Path) -> None:
+    def _run(self, p: Path, away: bool, stop: threading.Event) -> None:
         d = _load(p)
         said, far, last = [0.0], [d["done"]], [""]
         P = Progress(d.get("progress"))
 
         def said_(x: dict) -> None:
-            if self.stop_.is_set():
+            if stop.is_set():
                 raise Stopped
             if P.say(x) or time.time() - said[0] > 0.7:
                 said[0] = time.time()
                 _change(p, progress=P.d)
 
         def tell(k: float, what: str, **more) -> None:
-            if self.stop_.is_set():
+            if stop.is_set():
                 raise Stopped
             far[0] = max(far[0], k)  # going on after a stop runs through the finished steps again: the bar does not jump back
             P.add(more)
@@ -238,8 +245,9 @@ class Maker:
 
         try:
             speed.keep()
-            free_gpu_memory()
-            open_, name = far_thinker() if d.get("who") == "kimi" else thinker()
+            if not self.taken(not away):
+                free_gpu_memory()
+            open_, name = far_thinker() if away else thinker()
             o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             with doing.told(said_):
                 r = make.make(o, p / "work", open_, tell)
@@ -264,8 +272,10 @@ class Maker:
             log.exception("the video could not be made")
             _change(p, state="failed", doing="", error=f"Something went wrong while it was {_load(p).get('doing') or 'working'}. What is finished was kept, so you can continue. ({type(e).__name__})")
         finally:
-            self.now = None
-            free_gpu_memory()
+            with _lock:
+                self.now.pop(p.name, None)
+            if not self.now:
+                free_gpu_memory()
 
     def public(self) -> list[dict]:
         out = []
@@ -273,11 +283,11 @@ class Maker:
             if not (p / "video.json").is_file():
                 continue
             d = _load(p)
-            if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
+            if d["state"] in ("working", "waiting") and d["id"] not in self.now:  # the app was closed meanwhile
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress", "ai")}
-                       | {"who": d.get("who") or "gemma", "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+                       | {"who": d.get("who") or "gemma", "outside": self.outside if d["state"] == "working" and d.get("who") != "kimi" and not self.taken(True) else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod
@@ -312,14 +322,14 @@ class Maker:
     def ask(self, vid: str, text: str) -> None:
         """A change in the user's own words. The AI reads it as soon as it is free."""
         w = folder(vid) / "work"
-        if self.now not in (None, vid):
+        if self.taken(_load(folder(vid)).get("who") == "kimi") not in (None, vid):
             raise ReelForgeError("Another video is being made right now.", "Ask again when it is done.")
-        if self.now is None and self.other():
+        if vid not in self.now and self.other():
             raise ReelForgeError("The app is working on a reel right now.", "Ask again when it is done.")
         if not (w / "board.json").is_file():
             raise ReelForgeError("There is no timeline yet.", "Wait until your clips were listened to.")
         edits.Edits(w).ask(text)
-        if self.now is None:
+        if vid not in self.now:
             self.start(vid)
 
     def graphic(self, vid: str, gid: str, shape: str) -> Path:
@@ -359,6 +369,6 @@ class Maker:
         return p
 
     def remove(self, vid: str) -> None:
-        if self.now == vid:
+        if vid in self.now:
             raise ReelForgeError("This video is being made right now.", "Stop it first.")
         shutil.rmtree(folder(vid))

@@ -14,20 +14,23 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
   const [shapes, setShapes] = useState<VideoShape[]>(["wide"]);
   const [subtitles, setSubtitles] = useState(true);
   const talking = d.clips.filter((c) => c.kind === "talking" && !c.missing);
-  const now = d.videos.find((v) => v.state === "working" || v.state === "waiting");
-  const older = d.videos.filter((v) => v !== now);
+  const running = d.videos.filter((v) => v.state === "working" || v.state === "waiting").sort((a, b) => a.made - b.made);
+  const older = d.videos.filter((v) => !running.includes(v));
+  const kimi = d.brand.kimi_key && !running.some((v) => v.who === "kimi");  // free, and with a key
   const [open, setOpen] = useState<string | null>(null);
-  const making = now?.id;
+  const making = running.at(-1)?.id;
   useEffect(() => {
     if (making) setOpen(making);  // and it stays open when the video is done
   }, [making]);
-  const shown = now ?? older.find((v) => v.id === open);
+  const shown = d.videos.find((v) => v.id === open) ?? running[0];
   const raw = talking.reduce((n, c) => n + (c.seconds ?? 0), 0);
   const flip = (s: VideoShape) => setShapes((L) => (L.includes(s) ? L.filter((x) => x !== s) : [...L, s]));
   return (
     <section className="mt-6 rounded-[28px] bg-ink p-6 text-white lg:p-8" aria-labelledby="make-h" data-testid="make">
-      {now ? (
-        <Working v={now} act={act} />
+      {running.length ? (
+        <div className={running.length > 1 ? "grid gap-x-12 gap-y-14 xl:grid-cols-2" : ""}>
+          {running.map((v) => <Working key={v.id} v={v} act={act} two={running.length > 1} kimi={kimi} open={shown?.id === v.id} onOpen={() => setOpen(v.id)} />)}
+        </div>
       ) : (
         <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
           <div className="max-w-[52ch]">
@@ -59,7 +62,7 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
       {shown && <Guard key={shown.id} what="The timeline"><Board v={shown} act={act} /></Guard>}
       {older.length > 0 && (
         <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
-          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} kimi={d.brand.kimi_key} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
+          {older.map((v) => <Made key={v.id} v={v} act={act} busy={running.some((r) => r.who === v.who)} kimi={kimi} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
         </ul>
       )}
     </section>
@@ -74,15 +77,18 @@ const STEPS: { id: Step; name: string }[] = [
   { id: "check", name: "Check the result" },
 ];
 
-function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void }) {
+const ask = (v: MadeVideo, act: (p: Promise<unknown>) => void) =>
+  confirm("Your script and test pictures of the graphics go to NVIDIA, who may use them to improve their AI. Your clips and voice stay here. Make this video with Kimi?") && act(api.videoDo(v.id, "compare"));
+
+function Working({ v, act, two, kimi, open, onOpen }: { v: MadeVideo; act: (p: Promise<unknown>) => void; two: boolean; kimi: boolean; open: boolean; onOpen: () => void }) {
   const p = Math.floor(v.done * 100);
   const g = v.progress;
   const now = Date.now() / 1000;
   const at = STEPS.findIndex((s) => s.id === g?.step);
   return (
-    <div data-testid="working">
+    <div className="min-w-0" data-testid="working">
       <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
-        <h2 id="make-h" className="display min-w-0 text-[34px] [overflow-wrap:anywhere]">Making “{v.name}”</h2>
+        <h2 id={open ? "make-h" : undefined} className={`display min-w-0 [overflow-wrap:anywhere] ${two ? "text-[28px]" : "text-[34px]"}`}>{two ? `${v.who === "kimi" ? "Kimi" : "Gemma"} makes “${v.name}”` : `Making “${v.name}”`}</h2>
         <button type="button" className="font-semibold hover:underline" disabled={v.doing === "stopping"} onClick={() => act(api.videoDo(v.id, "stop"))}>{v.doing === "stopping" ? "Stopping" : "Stop"}</button>
       </div>
       <div className="mt-5 flex items-center gap-5">
@@ -94,7 +100,7 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
       <p className="mt-2 text-white/75">
         Working for {time(v.since ? now - v.since : 0)}. {left(v, now)}
       </p>
-      <div className="mt-7 grid gap-x-12 gap-y-7 lg:grid-cols-[300px_1fr]">
+      <div className={`mt-7 grid gap-x-12 gap-y-7 ${two ? "" : "lg:grid-cols-[300px_1fr]"}`}>
         <ol className="space-y-2.5" data-testid="steps">
           {STEPS.map((s, i) => {
             const took = g?.took?.[s.id];
@@ -112,6 +118,10 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
         <Now v={v} now={now} />
       </div>
       <Log v={v} />
+      <div className="mt-6 flex flex-wrap gap-3 empty:hidden">
+        {two && !open && <button type="button" className="btn hover:bg-white/15" onClick={onOpen}>Show its timeline</button>}
+        {kimi && v.who !== "kimi" && g?.step && g.step !== "hear" && <button type="button" className="btn hover:bg-white/15" data-testid="compare" onClick={() => ask(v, act)}>Let Kimi make it too, at the same time</button>}
+      </div>
       <p className="mt-6 text-white/75" data-testid="local">{v.who === "kimi" ? "Kimi thinks at NVIDIA for this video: your script and test pictures of the graphics go there. Your clips and your voice stay on your laptop." : `All of this runs on your laptop.${local(v.outside)}`} You can close this page, it keeps working.</p>
     </div>
   );
@@ -164,8 +174,8 @@ function Log({ v }: { v: MadeVideo }) {
   if (!L.length) return null;
   return (
     <div className="mt-8">
-      <h3 className="title" id="log-h">Done so far</h3>
-      <ol tabIndex={0} aria-labelledby="log-h" data-testid="log" className="mt-3 max-h-[320px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
+      <h3 className="title" id={`log-${v.id}`}>Done so far</h3>
+      <ol tabIndex={0} aria-labelledby={`log-${v.id}`} data-testid="log" className="mt-3 max-h-[320px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
         {L.map((x) => (
           <li key={`${x.at}${x.what}`} className="grid grid-cols-[1fr_auto] gap-x-5 border-t border-white/15 py-2.5 sm:grid-cols-[84px_1fr_auto]">
             <span className="hidden tabular-nums text-white/75 sm:block">{new Date(x.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
@@ -203,7 +213,7 @@ function Made({ v, act, busy, kimi, open, onOpen }: { kimi: boolean; v: MadeVide
               <button key={s} type="button" aria-pressed={s === show} className={s === show ? "font-semibold underline underline-offset-4" : "hover:underline"} onClick={() => setShape(s)}>{s === "wide" ? "YouTube" : "Reels"}</button>
             ))}
             {!busy && <button type="button" className="btn hover:bg-white/15" data-testid="open-board" onClick={onOpen}>{open ? "Close the timeline" : "Edit in the timeline"}</button>}
-            {!busy && kimi && v.who !== "kimi" && <button type="button" className="btn hover:bg-white/15" data-testid="compare" onClick={() => confirm("Your script and test pictures of the graphics go to NVIDIA, who may use them to improve their AI. Your clips and voice stay here. Make this video with Kimi?") && act(api.videoDo(v.id, "compare"))}>Compare with Kimi</button>}
+            {kimi && v.who !== "kimi" && <button type="button" className="btn hover:bg-white/15" data-testid="compare" onClick={() => ask(v, act)}>Compare with Kimi</button>}
             <a className="btn" href={api.videoUrl(v.id, show, true)}>Save the video</a>
             <span className="text-white/75">
               {v.raw && v.seconds ? `${time(v.raw)} became ${time(v.seconds)}` : ""}

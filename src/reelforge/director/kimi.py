@@ -7,11 +7,14 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import queue
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Iterator
 
 from ..errors import ReelForgeError
 from . import doing
@@ -19,6 +22,7 @@ from . import doing
 log = logging.getLogger(__name__)
 URL, MODEL = "https://integrate.api.nvidia.com/v1/chat/completions", "moonshotai/kimi-k3.1-pro"
 GONE = ("NVIDIA has taken this version of Kimi away.", "Your key is fine. The app needs the name of the newer version. Gemma still works.")
+LONG = 600  # seconds without a word: when many people ask, the free access lets a question wait for minutes
 GAP = 1.6  # seconds between two questions: the free access allows forty a minute
 
 
@@ -28,6 +32,40 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 
 
 _open = urllib.request.build_opener(_Stay).open
+
+
+def _lines(q: urllib.request.Request) -> Iterator[bytes]:
+    """The answer line by line. It is read beside, so that Stop works while nothing comes."""
+    got: queue.Queue = queue.Queue()
+    left = threading.Event()
+
+    def read() -> None:
+        try:
+            with _open(q, timeout=LONG) as r:
+                for x in r:
+                    if left.is_set():
+                        return
+                    got.put(x)
+            got.put(None)
+        except Exception as e:  # handed over to whoever asked
+            got.put(e)
+    threading.Thread(target=read, name="kimi", daemon=True).start()
+    t = time.time()
+    try:
+        while True:
+            try:
+                x = got.get(timeout=1)
+            except queue.Empty:
+                doing.now(f"waiting for NVIDIA's answer, {time.time() - t:.0f} s")
+                continue
+            if x is None:
+                return
+            if isinstance(x, Exception):
+                raise x
+            t = time.time()
+            yield x
+    finally:
+        left.set()
 
 
 def fit(x, form: dict):
@@ -117,20 +155,19 @@ class Kimi:
             q = urllib.request.Request(URL, json.dumps(body).encode(), {"Content-Type": "application/json", "Accept": "text/event-stream", "Authorization": f"Bearer {self._key}"})
             out, thought, end = "", 0, None
             try:
-                with _open(q, timeout=300) as r:
-                    for raw in r:
-                        line = raw.decode("utf-8", "replace").strip()
-                        if not line.startswith("data:") or line == "data: [DONE]":
-                            continue
-                        d = json.loads(line[5:])
-                        if d.get("error"):
-                            raise OSError("the service reported an error")
-                        for c in d.get("choices") or []:
-                            m = c.get("delta") or {}
-                            out += m.get("content") or ""
-                            thought += len(m.get("reasoning_content") or m.get("reasoning") or "")
-                            end = c.get("finish_reason") or end
-                        doing.now(f"writing its answer, {len(out):,} letters so far" if out else f"thinking, {thought:,} letters so far")
+                for raw in _lines(q):
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:") or line == "data: [DONE]":
+                        continue
+                    d = json.loads(line[5:])
+                    if d.get("error"):
+                        raise OSError("the service reported an error")
+                    for c in d.get("choices") or []:
+                        m = c.get("delta") or {}
+                        out += m.get("content") or ""
+                        thought += len(m.get("reasoning_content") or m.get("reasoning") or "")
+                        end = c.get("finish_reason") or end
+                    doing.now(f"writing its answer, {len(out):,} letters so far" if out else f"thinking, {thought:,} letters so far")
                 if end == "length":
                     raise ValueError("the answer was cut off")
                 if end or out:
@@ -182,7 +219,7 @@ def check(key: str) -> None:
     q = urllib.request.Request(URL, json.dumps({"model": MODEL, "messages": [{"role": "user", "content": "Say yes."}], "max_tokens": 200, "stream": False, "reasoning_effort": "low"}).encode(),
                                {"Content-Type": "application/json", "Accept": "application/json", "Authorization": f"Bearer {key}"})
     try:
-        with _open(q, timeout=90) as r:
+        with _open(q, timeout=20) as r:
             r.read()
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
@@ -191,5 +228,7 @@ def check(key: str) -> None:
             raise ReelForgeError(*GONE) from None
         if e.code not in (429, 500, 502, 503, 504):
             raise ReelForgeError(f"The key could not be tried out (NVIDIA answered {e.code}).", "Try again in a few minutes.") from None
+    except TimeoutError:
+        log.info("Kimi is slow right now")  # a wrong key is refused at once, so this one was accepted and waits in line
     except OSError:
         raise ReelForgeError("NVIDIA could not be reached.", "Check your internet and save the key again.") from None

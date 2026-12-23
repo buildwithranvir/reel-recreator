@@ -58,8 +58,17 @@ def _file(p: Path) -> str:
     return _stamp(p.name, s.st_size, int(s.st_mtime))
 
 
+def _heard(clips: list[Path], names: list[str], work: Path) -> list[Path]:
+    return [work / "heard" / f"{_file(p)}-{_stamp(names, listen.VERSION)}.json" for p in clips]
+
+
+def listened(clips: list[Path], names: list[str], work: Path) -> bool:
+    """Is everything heard already?"""
+    return all(listen.load(f) is not None for f in _heard(clips, names, work))
+
+
 def hear(clips: list[Path], names: list[str], work: Path, tell) -> list[Heard]:
-    files = [work / "heard" / f"{_file(p)}-{_stamp(names, listen.VERSION)}.json" for p in clips]
+    files = _heard(clips, names, work)
     if any(listen.load(f) is None for f in files):
         with listen.Ears() as e:
             for i, (p, f) in enumerate(zip(clips, files)):
@@ -407,39 +416,40 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
 
     # ---- the film
     tell(0.76, "preparing the picture", step="film", raw=round(raw, 1), cut=round(total, 1))
-    look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
-    doing.say("Finding your face in every clip, so that you are framed well")
+    with doing.turn():
+        look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
+        doing.say("Finding your face in every clip, so that you are framed well")
 
-    def looked(p: Path) -> assemble.Clip:
-        d = _keep(work / "seen" / f"face-{_file(p)}.json", lambda: (lambda c: [c.w, c.h, list(c.face), c.bright])(assemble.look_at(p)))
-        return assemble.Clip(p, d[0], d[1], tuple(d[2]), d[3])
-    C = []
-    for i, p in enumerate(o.clips):
-        doing.now(p.name, i + 1, N)
-        C.append(looked(p))
-    over = [(i.a, i.b, looked(o.extra[i.clip]), i.start) for i in shown]
-    v = assemble.voice(o.clips, cut.pieces)
-    out = {}
-    for n, shape in enumerate(o.shapes):
-        step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s, step="film", shape=o.shapes[n])
-        step(0.0, "drawing the graphics")
-        G = draw(made[shape], o, shape, work, look)
-        step(0.3, "mixing the sound")
-        snd = work / f"sound-{shape}.wav"
-        assemble.master(v, assemble.sounds(len(v), [g[0] for g in G]), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
-        films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"), over)
-        ass = work / f"subtitles-{shape}.ass"
-        lines = direct.captions(words, shape == "tall") if subs else []
-        doing.say("Writing the subtitles")
-        doing.result(f"{len(lines)} subtitles")
-        assemble.subtitles(lines, [(a, b) for a, b, _ in G], shape, ass)
-        step(0.72, "writing the video")
-        f = work / f"final-{shape}.mp4"
-        assemble.finish(films, ass, snd, f, total)
-        step(0.9, "checking the video")
-        notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
-        out[shape] = str(f)
-        fresh()
+        def looked(p: Path) -> assemble.Clip:
+            d = _keep(work / "seen" / f"face-{_file(p)}.json", lambda: (lambda c: [c.w, c.h, list(c.face), c.bright])(assemble.look_at(p)))
+            return assemble.Clip(p, d[0], d[1], tuple(d[2]), d[3])
+        C = []
+        for i, p in enumerate(o.clips):
+            doing.now(p.name, i + 1, N)
+            C.append(looked(p))
+        over = [(i.a, i.b, looked(o.extra[i.clip]), i.start) for i in shown]
+        v = assemble.voice(o.clips, cut.pieces)
+        out = {}
+        for n, shape in enumerate(o.shapes):
+            step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s, step="film", shape=o.shapes[n])
+            step(0.0, "drawing the graphics")
+            G = draw(made[shape], o, shape, work, look)
+            step(0.3, "mixing the sound")
+            snd = work / f"sound-{shape}.wav"
+            assemble.master(v, assemble.sounds(len(v), [g[0] for g in G]), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
+            films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"), over)
+            ass = work / f"subtitles-{shape}.ass"
+            lines = direct.captions(words, shape == "tall") if subs else []
+            doing.say("Writing the subtitles")
+            doing.result(f"{len(lines)} subtitles")
+            assemble.subtitles(lines, [(a, b) for a, b, _ in G], shape, ass)
+            step(0.72, "writing the video")
+            f = work / f"final-{shape}.mp4"
+            assemble.finish(films, ass, snd, f, total)
+            step(0.9, "checking the video")
+            notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
+            out[shape] = str(f)
+            fresh()
     tell(0.98, "listening to the result", step="check")
     notes += check_words(Path(next(iter(out.values()))), H, cut.pieces)
     fresh()
