@@ -47,20 +47,6 @@ def result(text: str) -> None:
     _tell({"result": text})
 
 
-_heavy = threading.RLock()
-
-
-@contextmanager
-def turn() -> Iterator[None]:
-    """For drawing and cutting: when two videos are made at the same time, they take turns, as the laptop has memory for one."""
-    while not _heavy.acquire(timeout=1):
-        now("waiting for its turn, the other video is being drawn")  # Stop works here too
-    try:
-        yield
-    finally:
-        _heavy.release()
-
-
 def _end(p: subprocess.Popen) -> None:
     """Ends a program we started, and what it started itself."""
     if os.name == "nt":

@@ -246,8 +246,7 @@ def _run(jobs: list[dict], files: dict[str, str], pages: int) -> dict[str, dict]
                 if jobs[0].get("shots"):
                     doing.now(f"{len(out)} of {len(jobs)} drawn", len(out), len(jobs))
 
-        with doing.turn():
-            _, _, wrong = doing.run(["node", str(HERE / "render.mjs"), str(f)], line, limit)
+        _, _, wrong = doing.run(["node", str(HERE / "render.mjs"), str(f)], line, limit)
     if not out:
         raise RuntimeError("graphics could not be drawn: " + wrong.strip()[-300:])
     return out

@@ -71,7 +71,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
 
     @app.post("/api/director/videos/{vid}/{what}")
     def go(vid: str, what: str) -> dict[str, bool]:
-        if what not in ("start", "stop", "compare"):
+        if what not in ("start", "stop"):
             raise HTTPException(404, "no such action")
         getattr(maker, what)(vid)
         return {"ok": True}
@@ -95,8 +95,6 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         b = await request.json()
         if "stock_key" in b:
             shelf.save_stock_key(str(b.pop("stock_key")))
-        if "kimi_key" in b:
-            await run_in_threadpool(shelf.save_kimi_key, str(b.pop("kimi_key")))
         return shelf.save_brand(b)
 
     @app.post("/api/director/brand/logo/{which_logo}")
