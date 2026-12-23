@@ -22,6 +22,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     shelf.CREATORS.rest = lambda: maker.busy() or maker.other()
     links = fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(p), longest=LONGEST, most=1280)
     window = threading.Lock()
+    maker.learner.start()  # when it was on the last time
 
     def _arrived(p: Path) -> None:
         dst = shelf.CREATORS.folder / p.name
@@ -38,7 +39,13 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         for s in SHELVES.values():
             if any(x["state"] == "new" or s.learn and "style" not in x for x in s.items()):
                 s.look()
-        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public()}
+        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public()}
+
+    @app.post("/api/director/learning")
+    async def learning(request: Request) -> dict[str, Any]:
+        """Studying and practising while the computer is free: on or off."""
+        await run_in_threadpool(maker.learner.switch, bool((await request.json()).get("on")))
+        return maker.learner.public()
 
     @app.post("/api/director/videos")
     async def new_video(request: Request) -> dict[str, str]:

@@ -9,8 +9,8 @@ export function room(w, h, place) {
   const tall = h > w;
   const m = tall ? { x: 68, t: 230, b: 400 } : { x: 130, t: 96, b: 96 };
   const b = { x: m.x, y: m.t, w: w - 2 * m.x, h: h - m.t - m.b };
-  if (place === "left") Object.assign(b, { x: 90, w: w * 0.46 - 90 });
-  if (place === "right") Object.assign(b, { x: w * 0.54, w: w * 0.46 - 90 });
+  if (place === "left") Object.assign(b, { x: w * 0.055, w: w * 0.305, y: h * 0.13, h: h * 0.72 });
+  if (place === "right") Object.assign(b, { x: w * 0.64, w: w * 0.305, y: h * 0.13, h: h * 0.72 });
   if (place === "top") Object.assign(b, { y: 190, h: h * 0.40 - 190 });
   if (place === "bottom") Object.assign(b, { y: h * 0.52, h: h * 0.28 });
   return b;
@@ -20,6 +20,8 @@ window.setup = async (job) => {
   const { w, h, dur, place = "full", clear = false, theme = {} } = job;
   const root = document.documentElement;
   root.dataset.mode = theme.mode || "light";
+  root.dataset.ground = clear ? "" : theme.ground || "";
+  root.dataset.letters = theme.letters || "";
   for (const [k, v] of Object.entries(theme.vars || {})) root.style.setProperty("--" + k, v);
   document.getElementById("fonts").textContent = (theme.fonts || [])
     .map((f) => `@font-face{font-family:"${f.name}";src:url("${f.url}");font-weight:${f.weight}}`).join("");

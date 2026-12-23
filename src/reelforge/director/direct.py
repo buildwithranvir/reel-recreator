@@ -78,7 +78,8 @@ def sentences(words: list[Said], most: int = 22) -> list[Sentence]:
 CHOOSE = """You edit videos about AI for YouTube. You get the script, one numbered sentence per line. Choose the moments where an animated graphic helps the viewer to understand or remember more than the speaker's face does.
 Good moments: how something works, a comparison, a list, a cause and its effect, a number, a process, an image the speaker uses ("like a desk"), a mistake and its fix.
 Keep the face for: the first sentence, opinions, jokes, feelings, greetings, asking to subscribe, moving on to the next topic.
-A moment is one sentence, or two or three in a row that explain one idea. Give the first and the last number of each, and how much a graphic helps there (1 to 10)."""
+A moment is one sentence, or two or three in a row that explain one idea. Give the first and the last number of each, and how much a graphic helps there (1 to 10).
+how: "full" when the graphic needs the whole picture (a process, a comparison, several things). "beside" when a small one floating next to the speaker is better, so that the viewer keeps seeing the face: a name, a number, a tool, a short list, a question, one thing that changes. Use both, and choose many moments: a good video shows something new every few seconds."""
 
 
 def rules(S: list[Sentence]) -> list[tuple[int, int, float]]:
@@ -87,8 +88,8 @@ def rules(S: list[Sentence]) -> list[tuple[int, int, float]]:
     return [(i, i, float(min(10, 2 + 2 * len(hint.findall(s.text))))) for i, s in enumerate(S) if hint.search(s.text)]
 
 
-def choose(b, S: list[Sentence], story: str = "") -> list[tuple[int, int, float]]:
-    """(first, last, how much it helps), asked in parts so that a long script fits."""
+def choose(b, S: list[Sentence], story: str = "", more: str = "") -> list[tuple]:
+    """(first, last, how much it helps, full or beside), asked in parts so that a long script fits."""
     if b is None:
         return rules(S)
     out: list[tuple[int, int, float]] = []
@@ -97,14 +98,39 @@ def choose(b, S: list[Sentence], story: str = "") -> list[tuple[int, int, float]
         doing.say("Choosing the sentences that need a graphic", f"sentences {at + 1} to {at + len(part)} of {len(S)}")
         n = {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}
         form = {"type": "object", "additionalProperties": False, "required": ["moments"], "properties": {"moments": {"type": "array", "maxItems": 20, "items": {
-            "type": "object", "additionalProperties": False, "required": ["first", "last", "helps"], "properties": {"first": n, "last": n, "helps": {"type": "integer", "minimum": 1, "maximum": 10}}}}}}
+            "type": "object", "additionalProperties": False, "required": ["first", "last", "helps", "how"], "properties": {"first": n, "last": n, "helps": {"type": "integer", "minimum": 1, "maximum": 10}, "how": {"enum": ["full", "beside"]}}}}}}
         try:
-            got = b.ask(CHOOSE, (f"THE VIDEO: {story}\n" if story else "") + "\n".join(f"{at + i + 1}. {s.text}" for i, s in enumerate(part)), schema=form, heat=0.3, most=900)
-            out += [(q["first"] - 1, max(q["first"], q["last"]) - 1, float(q["helps"])) for q in got["moments"]]
+            got = b.ask(CHOOSE + more, (f"THE VIDEO: {story}\n" if story else "") + "\n".join(f"{at + i + 1}. {s.text}" for i, s in enumerate(part)), schema=form, heat=0.3, most=900)
+            out += [(q["first"] - 1, max(q["first"], q["last"]) - 1, float(q["helps"]), q.get("how", "full")) for q in got["moments"]]
         except (ValueError, KeyError, OSError) as e:
             log.warning("the AI could not choose the moments (%s); using rules", e)
             out += [(i + at, j + at, h) for i, j, h in rules(part)]
     return out
+
+
+BESIDE = (2.4, 9.0)  # how long a graphic floats beside the speaker
+
+
+def asides(S: list[Sentence], wanted: list[tuple], there: list[Moment], share: float, total: float) -> list[Moment]:
+    """Moments for graphics that float beside the speaker, in what the full ones left over: the ones asked for first, then whatever explains something."""
+    out: list[Moment] = []
+    room = share * total
+    L = [(i, min(j, len(S) - 1), h + (4 if how == "beside" else 0)) for i, j, h, how in (q if len(q) > 3 else (*q, "full") for q in wanted)]
+    L += [(i, i, h / 3) for i, _, h in rules(S)]
+    for i, j, _ in sorted(L, key=lambda q: -q[2]):
+        while j > i and S[j].b - S[i].a > BESIDE[1]:
+            j -= 1
+        while S[j].b - S[i].a < BESIDE[0] and j + 1 < len(S) and S[j + 1].b - S[i].a <= BESIDE[1]:
+            j += 1
+        W = [w for s in S[i:j + 1] for w in s.words]
+        while W[-1].b - W[0].a > BESIDE[1] and len(W) > 3:  # one very long sentence: its beginning
+            W.pop()
+        m = span([w for s in S for w in s.words], sum(len(s.words) for s in S[:i]), sum(len(s.words) for s in S[:i]) + len(W) - 1, total)
+        if not BESIDE[0] <= m.b - m.a <= BESIDE[1] + 0.6 or m.a < 1.0 or m.b - m.a > room + 1 or any(m.a < q.b + 0.8 and m.b > q.a - 0.8 for q in [*there, *out]):
+            continue
+        out.append(m)
+        room -= m.b - m.a
+    return sorted(out, key=lambda m: m.a)
 
 
 def span(W: list[Said], i: int, j: int, total: float) -> Moment:
@@ -115,11 +141,11 @@ def span(W: list[Said], i: int, j: int, total: float) -> Moment:
     return Moment(round(a, 3), round(min(b, total), 3), " ".join(w.text for w in W[i:j + 1]), W[i:j + 1])
 
 
-def moments(S: list[Sentence], wanted: list[tuple[int, int, float]], share: float, total: float) -> list[Moment]:
+def moments(S: list[Sentence], wanted: list[tuple], share: float, total: float) -> list[Moment]:
     """The best of what was asked for, with enough face around them, until graphics fill their share of the video."""
     out: list[Moment] = []
     room = share * total
-    for i, j, _ in sorted(wanted, key=lambda q: -q[2]):
+    for i, j, *_ in sorted((q for q in wanted if q[3:] != ("beside",)), key=lambda q: -q[2]):
         j = min(j, len(S) - 1)
         while j > i and S[j].b - S[i].a > LONG:
             j -= 1
@@ -157,8 +183,8 @@ def even(q: list[Said], most: int, long: int) -> list[list[Said]]:
     return out[::-1]
 
 
-def captions(words: list[Said], tall: bool) -> list[tuple[float, float, str]]:
-    """Short lines, broken where a person would breathe; never one word alone when it can be helped."""
+def lines(words: list[Said], tall: bool) -> list[tuple[float, float, list[Said]]]:
+    """Short lines (from, to, words), broken where a person would breathe; never one word alone when it can be helped."""
     most, long = (4, 20) if tall else (8, 40)
     P: list[list[Said]] = [[]]  # phrases: up to a mark or a breath
     for i, w in enumerate(words):
@@ -174,5 +200,9 @@ def captions(words: list[Said], tall: bool) -> list[tuple[float, float, str]]:
         end = x[-1].b + 0.18
         if i + 1 < len(L):
             end = min(end, L[i + 1][0].a) if L[i + 1][0].a - x[-1].b < 0.5 else end
-        out.append((x[0].a, round(max(end, x[0].a + 0.25), 3), re.sub(r"[,;:.]+$", "", " ".join(w.text for w in x))))
+        out.append((x[0].a, round(max(end, x[0].a + 0.25), 3), x))
     return out
+
+
+def captions(words: list[Said], tall: bool) -> list[tuple[float, float, str]]:
+    return [(a, b, re.sub(r"[,;:.]+$", "", " ".join(w.text for w in x))) for a, b, x in lines(words, tall)]

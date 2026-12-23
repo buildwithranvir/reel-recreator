@@ -20,6 +20,13 @@ configure_model_cache()
 os.environ["REELFORGE_CAPCUT_INSTALL"] = "0"  # never write into the real CapCut drafts folder from tests
 
 
+@pytest.fixture(autouse=True)
+def _own_knowledge(tmp_path, monkeypatch):
+    """What the tool has learned from real videos is never touched by a test."""
+    from reelforge.director import learn
+    monkeypatch.setattr(learn, "file", lambda: tmp_path / "knowledge" / "knowledge.json")
+
+
 @pytest.fixture(scope="session")
 def media_dir(tmp_path_factory) -> Path:
     return tmp_path_factory.mktemp("media")

@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import doing, motion
+from . import doing, learn, motion
 
 log = logging.getLogger(__name__)
 
@@ -23,23 +23,28 @@ THINK = """You are the motion designer of a popular YouTube channel about AI. Fo
 Think like the best explainers: put the real things on screen (the chat, the phone, the bill, the server, the document, the people) and let something HAPPEN to them that proves the point: it fills up, falls out, gets sent, gets crossed out, gets copied, turns into something else, stops working, wins.
 Good: "A chat window fills up; when a new message comes in, the oldest one drops out at the bottom."  Bad: "Text about memory appears with a brain icon."
 What can be drawn: chat windows, programs, websites, phones, documents, forms, lists, code, bills, calendars, folders, search boxes, buttons, labels, icons, app logos, lines between things, bars that fill up, counters, charts, sound waves. What cannot be drawn: rooms, furniture, machines, liquids, bodies, scenery. If the speaker compares with something (a desk, a kitchen, a library), show the real thing that is meant, with the comparison's names for its parts.
-Give three ideas that differ in what is on screen AND in what happens. Name the real contents (what the message, the file, the bill says). One or two short sentences each. Never invent numbers."""
+Give three ideas that differ in what is on screen AND in what happens. Name the real contents (what the message, the file, the bill says); they belong to THIS video and its topic, never to another one. One or two short sentences each. Never invent numbers."""
 
 SCRIPT = """You are a motion designer. You turn one spoken moment into a plan that an engine animates. The engine does sizes, spacing, colours and smooth movement. You decide what is on screen and what happens to it on which word.
 
 "see": first say in one sentence what the viewer sees happen and why that proves the point.
 "title": the message in 2 to 6 words, as a person would say it, with *stars* around the one or two words that matter. It says what it MEANS for the viewer ("You pay for it *twice*"), never just a topic ("Subscription costs").
-"layout": row (side by side), column (one below the other), split (two sides against each other), hub (the first block in the middle, the others around it), steps (a staircase, for things in order), grid (four alike), center (one block only).
-"blocks", 1 to 5: the things on screen, ids a, b, c, d, e.
+"ground": what everything stands on: paper (light), grid (light, with fine lines), night (dark, one coloured light), glow (dark, large soft light in the middle), colour (the accent colour itself, for a strong statement).
+"letters": of the title: bold, serif (elegant), mono (technical).
+"layout": row (side by side), column (one below the other), split (two sides against each other), hub (the first block in the middle, the others around it), steps (a staircase, for things in order), grid (four or six alike), center (one block only).
+"blocks", 1 to 6: the things on screen, ids a, b, c, d, e, f.
   look: card, window (a program or website), phone, pill (one short line), solid (filled with the accent colour, for the one that matters most), bare (no box around it).
   name: 1 to 3 words. icon. size: small, medium, large. A block with only a name and an icon is a fine station in a flow.
   parts, 0 to 5, what is inside, top to bottom. Their ids are the block's letter and their number: a1, a2, ...
-    row (icon + up to 5 words) · bubble_me, bubble_ai (chat messages) · input (a prompt that types itself) · page (a document; n lines) · code (lines divided by |) · icons (icon names divided by |) · icon (one big one) · chips (short words divided by |) · text (2 to 4 big words) · tiles (n small squares, for many of something; value: how many percent are lit) · meter (a bar; value 0 to 100) · number (a number that was SAID, counts up) · ring (a percentage that was SAID) · wave (sound) · trend (a line; value 100 climbs, 0 falls)
+    row (icon + up to 5 words) · bubble_me, bubble_ai (chat messages) · input (a prompt that types itself) · page (a document; n lines) · code (lines divided by |) · icons (icon names divided by |) · icon (one big one) · chips (short words divided by |) · text (2 to 4 big words) · tiles (n small squares, for many of something; value: how many percent are lit) · meter (a bar; value 0 to 100) · number (a number that was SAID, counts up) · ring (a percentage that was SAID) · wave (sound) · trend (a line; value 100 climbs, 0 falls) · bars (two to five things compared by the length of their bars: "Paid model 90|Yours 60"; the numbers set the length and are not shown) · huge (ONE to THREE words or a number that was said, as large as the picture allows; alone in a bare block) · draw (a simple line drawing that draws itself, for a thing no icon shows: SVG path commands in a square of 100 by 100)
 "links": lines between blocks. look: line, or flow (something keeps running through it).
-"beats", 5 to 10, in the order of the words. word: the spoken word it happens on. on: a block or part.
-    show (appears only now) · focus (lights up, the rest goes dark) · send (something travels from "on" to "to") · move_into (flies into "to" and is gone) · drop (loses its hold and falls out) · hide · fill, empty (meter, tiles or ring, to "value") · change (its writing turns into "text") · good (green tick) · bad (red cross) · strike (crossed out) · copies (value: how many) · shake · grow · shrink
+"beats", 5 to 12, in the order of the words. word: the spoken word it happens on. on: a block or part.
+    show (appears only now) · focus (lights up, the rest goes dark) · send (something travels from "on" to "to") · move_into (flies into "to" and is gone) · drop (loses its hold and falls out) · hide · fill, empty (meter, tiles or ring, to "value") · change (its writing turns into "text") · good (green tick) · bad (red cross) · strike (crossed out) · copies (value: how many) · shake · grow · shrink · zoom_to (the camera moves close to it for a moment and then back; at most twice, for a detail that has to be read) · spin (turns once) · float (hovers from now on)
 CRAFT
 - Real contents, as from somebody's real life: "I'm allergic to nuts", "Invoice March", "Book a table for Friday". Never placeholders such as "Data 1", "Old page", "Item 2", "Current task", "...".
+- FILL THE PICTURE: two or three large blocks with real contents, or one very big thing. A small box in an empty room looks unfinished.
+- What a label announces stands next to it: never "Total:" with nothing behind it.
+- Spell everything correctly. Names of real products only when they were spoken.
 - text is for one big statement only, never for a list: a list is made of rows.
 - What proves the point happens exactly on the word that says it. Something happens every one to two seconds, until the end.
 - At least two beats change something for good (fill, drop, send, move_into, change, bad, good, strike, copies). Focus alone explains nothing.
@@ -51,12 +56,17 @@ CRAFT
 - Show the mistake or the point itself as a picture of real things, never as words like "Error", "Processing" or "Garbled output".
 - Never the same words twice. Only numbers that were said. Before and after look clearly different."""
 
-ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink"]
+ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink", "zoom_to", "spin", "float"]
 LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies"}
 LEAVES = {"drop", "hide", "move_into"}
-KINDS = ["row", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend"]
+KINDS = ["row", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend", "bars", "huge", "draw"]
 WORDLESS = {"wave", "icon", "page", "tiles", "meter", "trend", "ring"}
-BLOCKS = "abcde"
+BLOCKS = "abcdef"
+GROUNDS = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "colour": "dark"}
+LETTERS = ["bold", "serif", "mono"]
+BESIDE = """
+
+THIS ONE FLOATS BESIDE THE SPEAKER, on a narrow upright sheet of dark glass (about a third of the picture), while the speaker keeps talking and the subtitles run. So: 1 to 3 blocks below each other (layout column or center), title of 2 to 4 words, at most 12 words besides it, one clear thing happening. Large and simple: a name with its icon, one number, three short rows that come one by one, one bar that fills, one thing that is crossed out. Ground is night."""
 
 
 @lru_cache(maxsize=1)
@@ -93,12 +103,12 @@ def script_schema(line: str) -> dict:
     every = [*ids, *(f"{b}{k}" for b in ids for k in range(1, 6))]
     icon, share = {"enum": icons()}, {"type": "integer", "minimum": 0, "maximum": 100}
     return obj({
-        "see": text(260), "title": text(48), "layout": {"enum": ["row", "column", "split", "hub", "steps", "grid", "center"]},
-        "blocks": {"type": "array", "minItems": 1, "maxItems": 5, "items": obj({
+        "see": text(260), "title": text(48), "ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}, "layout": {"enum": ["row", "column", "split", "hub", "steps", "grid", "center"]},
+        "blocks": {"type": "array", "minItems": 1, "maxItems": 6, "items": obj({
             "id": {"enum": ids}, "look": {"enum": ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
-            "parts": {"type": "array", "maxItems": 5, "items": obj({"kind": {"enum": KINDS}, "text": text(64), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "look", "parts"])},
+            "parts": {"type": "array", "maxItems": 5, "items": obj({"kind": {"enum": KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "look", "parts"])},
         "links": {"type": "array", "maxItems": 5, "items": obj({"from": {"enum": ids}, "to": {"enum": ids}, "look": {"enum": ["line", "flow"]}})},
-        "beats": {"type": "array", "minItems": 5, "maxItems": 10, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
+        "beats": {"type": "array", "minItems": 5, "maxItems": 12, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
     })
 
 
@@ -106,7 +116,7 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
     """Puts right what can be put right without asking again: ids, dead references, the order of the words, numbers nobody said."""
     p = json.loads(json.dumps(plan))
     said = motion.numbers(f"{line} {also}")  # also: words of the user, who may bring in a number
-    p["blocks"] = [{**b, "id": BLOCKS[i], "was": b["id"]} for i, b in enumerate(p["blocks"][:5])]
+    p["blocks"] = [{**b, "id": BLOCKS[i], "was": b["id"]} for i, b in enumerate(p["blocks"][:6])]
     new = {}
     for b in p["blocks"]:
         new.setdefault(b["was"], b["id"])
@@ -122,7 +132,19 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
             if x["kind"] == "number" and not re.search(r"\d", x["text"]):
                 x["kind"] = "text"
             x["text"] = re.sub(r"\s*(\.\.\.|…)$", "", x["text"])
-            if x["kind"] not in ("number", "code", "ring"):
+            if x["kind"] == "draw":
+                if not drawable(x["text"]):
+                    continue
+            elif x["kind"] == "bars":
+                L = [m for q in x["text"].split("|") if (m := re.fullmatch(r"\s*(.+?)[\s:]+(\d{1,3})\s*%?\s*", q))][:5]
+                if len(L) < 2:
+                    continue
+                x["text"] = "|".join(f"{m[1].strip()[:18]} {min(100, int(m[2]))}" for m in L)
+            elif x["kind"] == "huge":
+                x["text"] = " ".join(x["text"].split()[:3])
+            elif x["kind"] not in ("number", "code", "ring"):
+                x["text"] = x["text"][:64]
+            if x["kind"] not in ("number", "code", "ring", "draw", "bars"):
                 x["text"] = unsaid(x["text"], said)
             if FILLER.search(x["text"]) and len(b["parts"]) > 1:  # what a waiting program shows says nothing
                 continue
@@ -174,10 +196,17 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
     return p
 
 
-def faults(p: dict, line: str, also: str = "") -> list[str]:
+def drawable(d: str) -> bool:
+    """A line drawing the engine can draw: path commands only, inside its square, and more than a stroke."""
+    n = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", d)]
+    return bool(re.fullmatch(r"\s*M[MLHVCSQTAZ\d\s,.\-]+", d)) and len(n) >= 8 and all(-2 <= x <= 102 for x in n)
+
+
+def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]:
     """What is weak about a plan, in words the AI can act on."""
     out = []
-    shown = [p["title"], *(b.get("name", "") for b in p["blocks"]), *(x["text"] for b in p["blocks"] for x in b["parts"]), *(e.get("text", "") for e in p["beats"])]
+    reads = lambda x: "" if x["kind"] == "draw" else re.sub(r" \d+(?=\||$)", "", x["text"]).replace("|", " ") if x["kind"] == "bars" else x["text"]
+    shown = [p["title"], *(b.get("name", "") for b in p["blocks"]), *(reads(x) for b in p["blocks"] for x in b["parts"]), *(e.get("text", "") for e in p["beats"])]
     new = sorted({s for s in shown if motion.numbers(s) - motion.numbers(f"{line} {also}") - {1.0}})
     if new:
         out.append(f"numbers nobody said: {'; '.join(new)[:120]}")
@@ -195,6 +224,11 @@ def faults(p: dict, line: str, also: str = "") -> list[str]:
     lazy = [s for s in shown[1:] if not named(s.strip()) and ("_" in s and s not in typed) or not named(s.strip()) and re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
     if lazy:
         out.append(f'placeholders instead of real contents: {", ".join(lazy[:4])}. Write what would really stand there')
+    alone = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and re.search(r"[:=]\s*$", x["text"])]
+    if alone:
+        out.append(f'a label with no value: "{alone[0]}". Write what it is, next to it')
+    if place != "full" and len(p["blocks"]) > 3:
+        out.append("too much on screen: beside the speaker there is room for 1 to 3 blocks")
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]
     if long:
         out.append(f'too many words in one part: "{long[0]}"')
@@ -211,8 +245,8 @@ def faults(p: dict, line: str, also: str = "") -> list[str]:
     if p["blocks"] and all(b["id"] in left for b in p["blocks"]):
         out.append("the last picture is empty")
     read = sum(len(s.split()) for s in shown[1:])
-    if read > 34:
-        out.append(f"{read} words to read besides the title: nobody can read that while listening. At most 25")
+    if read > (34 if place == "full" else 20):
+        out.append(f"{read} words to read besides the title: nobody can read that while listening. At most {25 if place == 'full' else 12}")
     if not any(b["parts"] for b in p["blocks"]) and len(p["blocks"]) < 3:
         out.append("almost empty: put real contents into the blocks")
     return out
@@ -220,9 +254,9 @@ def faults(p: dict, line: str, also: str = "") -> list[str]:
 
 IDEAS = {"type": "object", "additionalProperties": False, "required": ["meaning", "ideas"], "properties": {
     "meaning": {"type": "string", "maxLength": 200}, "ideas": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "string", "maxLength": 260}}}}
-VERDICT = {"type": "object", "additionalProperties": False, "required": ["see", "explains", "clean", "beautiful", "fix"], "properties": {
+VERDICT = {"type": "object", "additionalProperties": False, "required": ["see", "explains", "clean", "beautiful", "wrong", "fix"], "properties": {
     "see": {"type": "string", "maxLength": 300}, "explains": {"type": "integer", "minimum": 0, "maximum": 10}, "clean": {"type": "integer", "minimum": 0, "maximum": 10},
-    "beautiful": {"type": "integer", "minimum": 0, "maximum": 10}, "fix": {"type": "string", "maxLength": 300}}}
+    "beautiful": {"type": "integer", "minimum": 0, "maximum": 10}, "wrong": {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 40}}, "fix": {"type": "string", "maxLength": 300}}}
 
 
 @dataclass
@@ -230,6 +264,8 @@ class Try:
     idea: str
     plan: dict = field(default_factory=dict)
     faults: list[str] = field(default_factory=list)
+    first: list[str] = field(default_factory=list)  # what was wrong at the first try: this is what it learns from
+    odd: list[str] = field(default_factory=list)  # words that are misspelled or belong to another topic
     wrong: int = 0  # how many of them were measured; the rest is the opinion of the AI, which likes nothing
     score: float = 0
     verdict: dict = field(default_factory=dict)
@@ -238,7 +274,7 @@ class Try:
 
 def rank(q: Try) -> tuple:
     """What was measured counts before what the AI thinks of its own work."""
-    return q.sheet is not None, -q.wrong, q.score
+    return q.sheet is not None, -q.wrong - len(q.odd), q.score
 
 
 def good(q: Try) -> bool:
@@ -246,22 +282,22 @@ def good(q: Try) -> bool:
     return bool(q.plan) and q.sheet is not None and not q.wrong and q.verdict.get("explains", 0) >= 3
 
 
-def think(b, line: str, story: str = "", used: list[str] = ()) -> dict:
+def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -> dict:
     t = f'THE VIDEO: {story or "a video about AI"}\nTHE MOMENT, word for word: "{line}"\n'
     if used:
         t += "ALREADY SHOWN in this video, do something else: " + "; ".join(used[-10:]) + "\n"
-    return b.ask(THINK, t + "Give the meaning in one sentence, then three different ideas.", schema=IDEAS, heat=0.9, most=700)
+    return b.ask(THINK + more, t + "Give the meaning in one sentence, then three different ideas.", schema=IDEAS, heat=0.9, most=700)
 
 
-def teach(pick: random.Random, n: int = 4) -> str:
-    """A few lessons, of different layouts where possible."""
+def teach(pick: random.Random, n: int = 4, own: list[dict] = ()) -> str:
+    """A few lessons, of different layouts where possible, and the best of its own earlier work."""
     L = pick.sample(lessons(), len(lessons()))
     out: list[dict] = []
     for x in L:
         if len(out) < n and x["plan"]["layout"] not in {q["plan"]["layout"] for q in out}:
             out.append(x)
     return "\n\nEXAMPLES of the craft. Yours is about something else, so it must look different.\n" + "\n".join(
-        f'SPOKEN: "{x["line"]}"\n{json.dumps(x["plan"], ensure_ascii=False, separators=(",", ":"))}' for x in out)
+        f'SPOKEN: "{x["line"]}"\n{json.dumps(x["plan"], ensure_ascii=False, separators=(",", ":"))}' for x in [*out[:n - len(own)], *own])
 
 
 def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[list[str], Path | None]]:
@@ -290,8 +326,11 @@ def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[
             out[j["id"]] = ([q["error"].split("\n")[0]], None)
             continue
         pics = [Image.open(folder / f"{j['id']}.{k}.png").convert("RGB") for k in range(6)]
+        if j["clear"] and j["place"] in ("left", "right"):  # only the part it is in, large enough to be judged
+            x = {"left": 0.02, "right": 0.6}[j["place"]]
+            pics = [p.crop((int(x * j["w"]), int(0.06 * j["h"]), int((x + 0.38) * j["w"]), int(0.92 * j["h"]))) for p in pics]
         w = 480 if j["w"] > j["h"] else 270
-        h = w * j["h"] // j["w"]
+        h = w * pics[0].height // pics[0].width
         sheet = Image.new("RGB", (3 * w + 12, 2 * h + 6), (0, 0, 0))
         for k, p in enumerate(pics):
             sheet.paste(p.resize((w, h), Image.LANCZOS), (k % 3 * (w + 6), k // 3 * (h + 6)))
@@ -303,18 +342,22 @@ def look(shots: list[tuple[str, motion.Shot]], folder: Path) -> dict[str, tuple[
 
 
 def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: list = (), used: list[str] = (), shape: str = "wide", place: str = "full",
-           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None) -> list[Try]:
-    """Three ideas, each composed, drawn, looked at and corrected. Best first."""
+           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = ()) -> list[Try]:
+    """grounds: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
     theme = theme or motion.theme()
     pick = random.Random(f"{seed}{line}")
     tell("thinking of ideas")
     doing.say("Thinking of three different ideas")
-    got = think(b, line, story, used)
+    small = place != "full"
+    got = think(b, line, story, used, BESIDE if small else "")
+    got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     form = script_schema(line)
     tries = [Try(i) for i in got["ideas"]]
-    craft = [SCRIPT + teach(pick) for _ in tries]
-    brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}'
+    craft = [SCRIPT + (BESIDE if small else "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
+    free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
+    pick.shuffle(free)
+    brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small else f'\nGROUND: {free[tries.index(q) % len(free)] if q in tries else free[0]}')
     shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
     older: dict[int, list[Try]] = {i: [] for i in todo}  # a correction can also make it worse: the best version is kept
@@ -330,12 +373,13 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 older[i].append(q)
                 q = tries[i] = Try(q.idea)
             try:
-                q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2200), line)
+                q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
+                q.plan["ground"] = "night" if small else free[i % len(free)]
             except ValueError:  # an answer cut off in the middle
                 q.faults = ["the plan was too long: fewer blocks and parts"]
                 doing.result("the design became too long and is not used")
                 continue
-            q.faults = faults(q.plan, line)
+            q.faults = faults(q.plan, line, place=place)
         ready = [i for i in todo if tries[i].plan]
         if ready:
             doing.say(f"Drawing six test pictures of idea {' and '.join(str(i + 1) for i in ready)}", by="The drawing engine")
@@ -345,20 +389,30 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             f, q.sheet = seen[f"idea{i + 1}-{r}"]
             q.faults += f
             q.wrong = len(q.faults)
+            if not r:
+                q.first = list(q.faults)
+            else:
+                q.first = older[i][0].first
             if not q.sheet:
                 continue
             tell(f"looking at idea {i + 1}")
             doing.say(f"Judging the test pictures of idea {i + 1}", f"measured faults: {'; '.join(map(str, q.faults[:3])) or 'none'}")
             q.verdict = v = b.ask("You are a strict art director. You see six moments of one animation, in reading order. Most animations deserve 4 to 7. Judge only what is visible.",
-                                  f'It must explain: "{line}"\nSay what you see, then score: explains (would a viewer get the idea without sound?), clean (nothing cut off, overlapping, lost or empty), beautiful (composition, size, balance). Then the one most important thing to fix.',
-                                  schema=VERDICT, images=[q.sheet], heat=0.1, most=400)
-            q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * len(q.faults))
+                                  f'It must explain: "{line}"\nSay what you see, then score: explains (would a viewer get the idea without sound?), clean (nothing cut off, overlapping, lost or empty), beautiful (composition, size, balance; is the picture filled?). wrong: words on screen that are misspelled or cut off, or that belong to another topic than the video ({story[:160] or "AI"}); empty when there are none. Then the one most important thing to fix.',
+                                  schema=VERDICT, images=[q.sheet], heat=0.1, most=450)
+            there = " ".join(texts(q.plan).values()).lower()
+            q.odd = [w for w in v.get("wrong", []) if w.strip() and w.strip().lower() in there and w.strip().lower() not in line.lower()]  # only what is really written there
+            if q.odd:
+                q.faults.append(f"these words are misspelled or do not belong to this video: {', '.join(q.odd)}")
+                if not r:
+                    q.first = [*q.first, q.faults[-1]]
+            q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * q.wrong - 0.6 * len(q.odd))
             doing.result(f"easy to understand {v['explains']}, clean {v['clean']}, beautiful {v['beautiful']} out of 10")
             if q.score < 8 and v["fix"]:
                 q.faults.append(v["fix"])
         # what is measurably wrong is corrected, until there are two sound ones to choose from; the opinion alone is not worth the time
-        sound = sum(good(max([*older[i], tries[i]], key=rank)) for i in range(len(tries)))
-        todo = [] if sound >= 2 else [i for i in todo if not good(tries[i]) and tries[i].faults]
+        sound = sum(good(x) and not x.odd for x in (max([*older[i], tries[i]], key=rank) for i in range(len(tries))))
+        todo = [] if sound >= (1 if small else 2) else [i for i in todo if (not good(tries[i]) or tries[i].odd) and tries[i].faults]
         if not todo:
             break
     best = sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)
@@ -368,10 +422,10 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
 
 
 # ---- changes the user asks for --------------------------------------------------------------------------------------
-def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, words: list = (), shape: str = "wide", theme: dict | None = None, seed: int = 0, rounds: int = 3) -> tuple[dict, list[str]]:
+def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, words: list = (), shape: str = "wide", theme: dict | None = None, seed: int = 0, rounds: int = 3, place: str = "full") -> tuple[dict, list[str]]:
     """The plan with the user's wish carried out, or a new one from the wish alone: (plan, what is still wrong). Empty when it did not work."""
     theme = theme or motion.theme()
-    craft = SCRIPT + teach(random.Random(f"{seed}{wish}"))
+    craft = SCRIPT + (BESIDE if place != "full" else "") + teach(random.Random(f"{seed}{wish}"))
     show = lambda p: json.dumps({k: v for k, v in p.items()}, ensure_ascii=False, separators=(",", ":"))
     start = f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\n'
     start += (f"\nTHE PLAN AS IT IS:\n{show(plan)}\n\nTHE USER WANTS THIS CHANGED: {wish}\nWrite the whole plan again. Do exactly what the user wants, and leave everything else as it is."
@@ -386,8 +440,8 @@ def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, wor
             fix = "\n\nYour last answer was too long. Use fewer blocks and parts."
             continue
         doing.say("Drawing six test pictures of it", by="The drawing engine")
-        seen, sheet = look([(f"change{r}", motion.Shot("studio", {"plan": new, "words": [list(w) for w in words]}, dur, shape, theme=theme))], folder)[f"change{r}"]
-        wrong = faults(new, line, wish) + seen
+        seen, sheet = look([(f"change{r}", motion.Shot("studio", {"plan": new, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme=theme))], folder)[f"change{r}"]
+        wrong = faults(new, line, wish, place) + seen
         doing.result("; ".join(map(str, wrong[:3])) or "nothing wrong found")
         hard = len(seen) + (100 if sheet is None else 0)  # what is wrong in the picture itself counts; matters of taste are the user's
         if best is None or (hard, len(wrong)) < (best[0], len(best[2])):
@@ -406,7 +460,7 @@ def texts(plan: dict) -> dict[str, str]:
     for b in plan.get("blocks", []):
         if b.get("name"):
             out[b["id"]] = b["name"]
-        out |= {x["id"]: x["text"] for x in b.get("parts", []) if x.get("text") and x["kind"] != "icons"}
+        out |= {x["id"]: x["text"] for x in b.get("parts", []) if x.get("text") and x["kind"] not in ("icons", "draw", "bars")}
     return out | {f"beat{i}": e["text"] for i, e in enumerate(plan.get("beats", [])) if e["act"] == "change" and e.get("text")}
 
 

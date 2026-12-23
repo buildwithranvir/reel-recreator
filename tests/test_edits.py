@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from reelforge.director import assemble, edits, invent, make, motion
+from reelforge.director import assemble, edits, invent, learn, make, motion, polish
 from reelforge.director.listen import Heard, Said
 from reelforge.errors import ReelForgeError
 from tests.test_direct import words
@@ -40,6 +40,8 @@ class Gemma:
             return {"about": "models"}
         if "fixes" in P:
             return {"fixes": []}
+        if "keys" in P:
+            return {"keys": [{"line": 1, "words": "opening line", "power": 2}]}
         if "moments" in P:
             return {"moments": [{"first": 2, "last": 2, "helps": 9}]}
         if "instructions" in P:
@@ -78,8 +80,9 @@ def work(tmp_path, monkeypatch):
     monkeypatch.setattr(assemble, "look_at", lambda p: assemble.Clip(p, 1920, 1080, (0.5, 0.4), False))
     monkeypatch.setattr(assemble, "voice", lambda *a: np.zeros(100, np.float32))
     monkeypatch.setattr(assemble, "master", lambda *a: None)
-    monkeypatch.setattr(assemble, "film", lambda *a: made.__setitem__("film", made["film"] + 1) or [])
-    monkeypatch.setattr(assemble, "finish", lambda a, b, c, out, long=0: out.write_text("video"))
+    monkeypatch.setattr(polish, "can_cut_out", lambda: False)
+    monkeypatch.setattr(polish, "draw", lambda segments, *a: made.update(film=made["film"] + 1, segments=segments) or [])
+    monkeypatch.setattr(polish, "join", lambda films, sound, out: out.write_text("video"))
     monkeypatch.setattr(assemble, "inspect", lambda *a: [])
     w = tmp_path / "work"
     run = lambda: make.make(make.Order([clip]), w, Gemma)
@@ -99,6 +102,33 @@ def test_the_board_shows_the_whole_video(work):
     got = [i for s in b["subtitles"]["wide"] for i in s["ids"]]
     assert got == [w[0] for w in b["words"]]  # every word belongs to exactly one subtitle
     assert all(ord(c) < 0x900 for w in b["words"] for c in w[1])
+
+
+def test_the_film_has_big_words_floating_graphics_and_transitions(work):
+    run, board, do, E, made = work
+    run()
+    S = made["segments"]
+    you = [s for s in S if s["kind"] == "you"]
+    assert abs(sum(s["n"] for s in S) - board()["seconds"] * 30) <= 1 and S[0]["tin"] is None and S[-1]["tout"] is None
+    assert [s["kind"] for s in S].count("graphic") == 1 and all(p["tout"] == q["tin"] for p, q in zip(S, S[1:]))
+    big = [w["t"] for s in you for w in s["words"] if w["key"]]
+    assert big == ["opening", "line"] and max(w["size"] for w in you[0]["words"] if w["key"]) > 1.5 * min(w["size"] for w in you[0]["words"])
+    assert any(len(s["keys"]) > 1 for s in you)  # the camera goes closer on what matters
+
+
+def test_it_learns_once_from_every_video_and_from_what_the_user_takes_out(work):
+    run, board, do, E, made = work
+    run()
+    d = learn.know()
+    assert d["videos"] == 1
+    do(do="graphic_ask", id=board()["graphics"][0]["id"], text="bigger please")
+    run()
+    run()
+    d = learn.know()
+    assert d["videos"] == 1 and [w for w in d["wishes"] if "bigger please" in w] == d["wishes"]
+    do(do="graphic_gone", id=board()["graphics"][0]["id"])
+    run()
+    assert any("Took this out" in w for w in learn.know()["wishes"]) and "bigger please" in learn.advice()
 
 
 def test_only_what_was_changed_is_made_again(work):

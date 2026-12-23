@@ -194,6 +194,24 @@ export interface Director {
   links: LinkItem[];
   brand: Brand;
   videos: MadeVideo[];
+  learning: Learning;
+}
+
+/** What the tool has learned so far, and what it practises right now. */
+export interface Learning {
+  on: boolean;
+  working: boolean;
+  waiting: boolean;
+  now: { what?: string; about?: string; detail?: string };
+  practised: number;
+  videos: number;
+  good: number;
+  studied: number;
+  notes: { full: string[]; beside: string[] };
+  mistakes: { do: string; n: number }[];
+  wishes: string[];
+  before: number | null;
+  after: number | null;
 }
 
 export interface MadeVideo {
@@ -397,6 +415,7 @@ export const api = {
   directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
+  learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),

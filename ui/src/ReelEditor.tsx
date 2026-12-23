@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, netError, type ApiErrorBody, type Brand, type Director, type Shelf, type ShelfItem, type Style } from "./api";
+import { api, netError, type ApiErrorBody, type Brand, type Director, type Learning, type Shelf, type ShelfItem, type Style } from "./api";
 import Problem from "./components/Problem";
 import Top from "./components/Top";
 import MakeVideo from "./editor/MakeVideo";
@@ -71,10 +71,59 @@ export default function ReelEditor() {
               <MyClips clips={d.clips} busy={busy("clips")} onAdd={(f) => add("clips", f)} onChoose={() => choose("clips")} act={act} />
               <Creators d={d} busy={busy("creators")} onAdd={(f) => add("creators", f)} onChoose={() => choose("creators")} act={act} />
             </div>
+            {d.learning && <Practice l={d.learning} act={act} />}
             <MyBrand brand={d.brand} onError={setErr} onSaved={(b) => setD((x) => x && { ...x, brand: b })} />
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+/** The tool studies and practises on its own while the computer is free. */
+function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void }) {
+  const [open, setOpen] = useState(false);
+  const rules = [...l.notes.full, ...l.notes.beside];
+  const state = !l.on ? "Practice is off." : l.waiting ? "Waiting until your video is done." : l.working ? (l.now.what ?? "Starting…") : "Starting…";
+  return (
+    <section className="mt-6 rounded-[28px] bg-white p-6 lg:p-8" aria-labelledby="practice-h" data-testid="practice">
+      <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-4">
+        <div className="min-w-0 max-w-[62ch]">
+          <h2 id="practice-h" className="display text-[34px]">Getting better</h2>
+          <p className="mt-2 text-soft">It studies the videos you like and practises designing graphics while your laptop is free. It also learns from every video it makes and from everything you change. When you start a video, practice stops at once.</p>
+          <p className="mt-4 text-[17px]" role="status"><b>{state}</b>{l.on && l.working && l.now.about ? ` ${l.now.about}` : ""}</p>
+        </div>
+        <button type="button" onClick={() => act(api.learning(!l.on))} aria-pressed={l.on} className={`rounded-full px-7 py-3.5 text-[17px] font-semibold ${l.on ? "bg-ink text-white hover:bg-ink/85" : "bg-sun text-ink hover:bg-mint"}`}>
+          {l.on ? "Stop practising" : "Start practising"}
+        </button>
+      </div>
+      <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
+        {([["Practice designs", l.practised], ["Good ones kept as examples", l.good], ["Creators studied", l.studied], ["Videos learned from", l.videos]] as const).map(([k, n]) => (
+          <div key={k}><dd className="display text-[34px]">{n}</dd><dt className="text-soft">{k}</dt></div>
+        ))}
+      </dl>
+      {l.before !== null && l.after !== null && <p className="mt-5">Mistakes in a first try: {l.before} at the beginning, {l.after} now.</p>}
+      {(rules.length > 0 || l.mistakes.length > 0 || l.wishes.length > 0) && (
+        <>
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="mt-5 font-semibold underline underline-offset-4">{open ? "Hide what it learned" : "See what it learned"}</button>
+          {open && (
+            <div className="mt-4 grid gap-8 lg:grid-cols-3">
+              <Learned title="From the videos you like" L={rules} />
+              <Learned title="From its own mistakes" L={l.mistakes.map((m) => m.do)} />
+              <Learned title="From you" L={l.wishes} />
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function Learned({ title, L }: { title: string; L: string[] }) {
+  return (
+    <div className="min-w-0">
+      <h3 className="text-[19px] font-semibold">{title}</h3>
+      {L.length ? <ul className="mt-2 list-disc space-y-2 pl-5">{L.map((x) => <li key={x} className="break-words">{x}</li>)}</ul> : <p className="mt-2 text-soft">Nothing yet.</p>}
     </div>
   );
 }

@@ -120,16 +120,17 @@ def voice(paths: list[Path], pieces: list[Piece]) -> np.ndarray:
     return out[:round(t * SR)]
 
 
-def sounds(n: int, starts: list[float]) -> np.ndarray:
-    """A quiet breath of air where a graphic comes in; never the same one twice in a row, and not at every one."""
-    from ..editor.sfx import SR as S0, whoosh
+def sounds(n: int, moves: list[tuple[float, str]]) -> np.ndarray:
+    """Quiet sounds on what moves: air for a whip or a zoom, a soft tap for a flash or a big word. Never the same one twice in a row."""
+    from ..editor.sfx import SR as S0, hit, whoosh
     out = np.zeros(n, np.float32)
-    for i, t in enumerate(starts):
-        if i % 3 == 2:
-            continue
-        w = whoosh(0.34 + 0.07 * (i % 4), seed=i * 7 + 1)
-        w = np.interp(np.arange(0, len(w), S0 / SR), np.arange(len(w)), w).astype(np.float32) * (0.055 + 0.015 * (i % 2))
-        at = max(0, round((t - 0.2) * SR))
+    for i, (t, kind) in enumerate(moves):
+        if kind == "hit":
+            w, loud, lead = hit(0.32 + 0.05 * (i % 3), seed=i * 5 + 2), 0.05, 0.0
+        else:
+            w, loud, lead = whoosh(0.34 + 0.07 * (i % 4), seed=i * 7 + 1), (0.075 if kind == "whoosh" else 0.045) + 0.012 * (i % 2), 0.2
+        w = np.interp(np.arange(0, len(w), S0 / SR), np.arange(len(w)), w).astype(np.float32) * loud
+        at = max(0, round((t - lead) * SR))
         w = w[:max(0, n - at)]
         out[at:at + len(w)] += w
     return out

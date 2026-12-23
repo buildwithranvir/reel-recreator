@@ -23,7 +23,7 @@ HERE = Path(__file__).parent / "motion"
 BROWSER = Path(__file__).resolve().parents[3] / "ui" / "node_modules" / "playwright-core"
 SIZES = {"wide": (1920, 1080), "tall": (1080, 1920)}
 PLACES = ("full", "left", "right", "top", "bottom")
-FONTS = (("Display", "BricolageGrotesque-700", 700), ("Text", "Geist-500", 500), ("Text", "Geist-600", 600), ("Mono", "JetBrainsMono-500", 500))
+FONTS = (("Display", "BricolageGrotesque-700", 700), ("Text", "Geist-500", 500), ("Text", "Geist-600", 600), ("Mono", "JetBrainsMono-500", 500), ("Serif", "DMSerifDisplay-400", 400))
 
 # scene -> (fields that must be there, the field that is a list and how many parts it takes, shortest time it can be read in)
 SCENES: dict[str, tuple[tuple[str, ...], tuple[str, int, int] | None, float]] = {
@@ -81,7 +81,7 @@ def theme(accent: str = "#2a3cff", mode: str = "light") -> dict:
     on = max(("#ffffff", "#14161c"), key=lambda c: contrast(c, out))
     if on != "#ffffff" and contrast("#ffffff", out) >= 4:
         on = "#ffffff"
-    return {"mode": mode, "vars": {"accent": out, "on-accent": on}}
+    return {"mode": mode, "own": base, "vars": {"accent": out, "on-accent": on}}
 
 
 # ---- words ---------------------------------------------------------------------------------------------------------
@@ -205,6 +205,17 @@ def _job(s: Shot, files: dict[str, str]) -> dict:
         raise MotionError("unknown shape or place")
     w, h = SIZES[s.shape]
     props = dict(s.props)
+    look = dict(s.theme)
+    if s.scene == "studio":  # the room and the letters are part of the design
+        room = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "colour": "dark"}
+        g = s.props["plan"].get("ground")
+        if s.clear:
+            look = theme(look.get("own") or look["vars"]["accent"], "dark")
+        elif g in room and not look.get("fixed"):
+            look = theme(look.get("own") or look["vars"]["accent"], room[g]) | {"ground": g}
+            if g == "colour":
+                look["vars"] = {"accent": look["vars"]["accent"] if contrast("#ffffff", look["vars"]["accent"]) >= 3.4 else _toward(look["vars"]["accent"], "#000000", 0.35), "on-accent": "#ffffff"}
+        look["letters"] = s.props["plan"].get("letters", "")
     stamp = ""
     if s.scene == "browser":
         p = Path(props["image"])
@@ -219,7 +230,7 @@ def _job(s: Shot, files: dict[str, str]) -> dict:
         if (folder / f"{f}.ttf").is_file():
             files[f"{f}.ttf"] = str(folder / f"{f}.ttf")
             fonts.append({"name": name, "url": f"/f/{f}.ttf", "weight": weight})
-    job = dict(scene=s.scene, props=props, theme={**s.theme, "fonts": fonts}, w=w, h=h, dur=round(s.dur, 3), fps=s.fps, place=s.place, clear=s.clear)
+    job = dict(scene=s.scene, props=props, theme={**look, "fonts": fonts}, w=w, h=h, dur=round(s.dur, 3), fps=s.fps, place=s.place, clear=s.clear)
     job["id"] = hashlib.sha1((_look() + stamp + json.dumps(job, sort_keys=True, ensure_ascii=False)).encode()).hexdigest()[:20]
     return job
 

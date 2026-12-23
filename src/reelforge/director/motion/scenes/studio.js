@@ -156,7 +156,22 @@ export default ({ plan, words = [] }, c) => {
     },
   };
 
-  const blocks = (P.blocks || []).slice(0, 5);
+  // compared by length; a word as large as there is room for; a drawing that draws itself
+  KIND.bars = (e, p, q) => {
+    const L = String(p.text).split("|").map((x) => x.trim().match(/^(.*?)\s+(\d+)$/)).filter(Boolean).slice(0, 5), most = Math.max(...L.map((m) => +m[2]), 1);
+    q.lengths = L.map((m, i) => {
+      const r = el("div", "st-lane", e);
+      el("span", "", r, m[1]);
+      return { bar: el("i", +m[2] === most ? "most" : "", el("div", "", r)), to: Math.max(6, (100 * +m[2]) / most), i };
+    });
+  };
+  KIND.huge = (e, p, q) => (q.text = el("span", "st-t display", e, p.text));
+  KIND.draw = (e, p, q) => {
+    const s = svg("svg", { viewBox: "-3 -3 106 106", width: 300, height: 300, class: "st-drawing" }, e);
+    q.pen = svg("path", { d: p.text, pathLength: 1 }, s);
+  };
+
+  const blocks = (P.blocks || []).slice(0, 6);
   blocks.forEach((b, i) => {
     const e = el("div", `st-block ${b.look || "card"} ${b.size || "medium"}`, inner), q = mover(e, { o: 0, y: 46, s: 0.965, blur: 7 });
     Object.assign(q, { id: b.id, kind: "block", parts: [], i, b });
@@ -209,11 +224,20 @@ export default ({ plan, words = [] }, c) => {
     inner.classList.replace(was, other);
     if (big() < now * 1.3 || (was === "row" && now > 1)) inner.classList.replace(other, was);
   }
-  const most = tall ? 2.2 : 1.75; // nothing is blown up further than this
+  const most = tall ? 2.4 : 2.3; // nothing is blown up further than this
   const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, most) : 1;
   const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
   css(stage, { left: room.x + (room.w - iw * Z) / 2 + "px", top: room.y + (title ? free / 2 - 0 : lift) + "px", width: iw + "px", height: ih + "px", transform: `scale(${Z})` });
   if (title) T.style.top = box.y + free / 2 + (blocks.length ? 0 : (box.h - T.offsetHeight) / 2 - free / 2) + "px";
+
+  // ---- over the footage everything lies on one sheet of dark glass, so that it can be read on any wall
+  let glass = null;
+  if (c.clear && (title || blocks.length)) {
+    const g = tall ? 40 : 34, top = title ? T.offsetTop : room.y + free / 2, h = (title ? T.offsetHeight + gap : 0) + ih * Z, w = Math.max(title ? Math.min(box.w, T.scrollWidth) : 0, iw * Z);
+    glass = el("div", "st-glass", null);
+    world.insertBefore(glass, world.firstChild);
+    css(glass, { left: box.x + (box.w - Math.max(w, box.w * 0.8)) / 2 - g + "px", top: top - g + "px", width: Math.max(w, box.w * 0.8) + 2 * g + "px", height: h + 2 * g + "px" });
+  }
 
   // ---- where everything lies at rest, measured once
   const base = stage.getBoundingClientRect(), k0 = base.width / iw || 1;
@@ -313,6 +337,7 @@ export default ({ plan, words = [] }, c) => {
     if (less) (q.of.less ||= []).push({ t: t + 0.32, d: less });
   };
   let lit = null;
+  const looks = []; // where the camera goes close
   beats.forEach((b, i) => {
     const q = nodes[b.on], to = nodes[b.to], t = Math.max(b.t, b.act === "show" ? 0 : q.t0 + 0.35);
     const v = Number.isFinite(+b.value) ? +b.value : null, y0 = q.up || 0;
@@ -389,6 +414,9 @@ export default ({ plan, words = [] }, c) => {
         else if (b.text && q.pic && known(b.text)) (q.swaps ||= []).push({ t, e: q.pic, icon: b.text });
         return pulse(q, t + 0.16);
       }
+      case "zoom_to": return c.clear ? pulse(q, t, 1.4) : looks.push({ t, q });
+      case "spin": return q.to({ r: 360 }, t, 0.9, "io");
+      case "float": return q.paint.push((x) => { if (x > t) q.e.style.translate = `0 ${(Math.sin((x - t) * 2.1) * 9 * clamp((x - t) / 0.8)).toFixed(2)}px`; });
       case "grow": return q.to({ s: 1.16 }, t, 0.9, "spring");
       case "shrink": return q.to({ s: 0.72 }, t, 0.7, "io").to({ dim: 0.5 }, t, 0.6, "soft");
     }
@@ -448,6 +476,8 @@ export default ({ plan, words = [] }, c) => {
         b.style.transform = `scale(${(0.86 + 0.14 * on + (on > 0 && on < 1 ? 0.12 : 0)).toFixed(3)})`;
       });
     });
+    if (q.lengths) q.paint.push((t) => q.lengths.forEach((b) => (b.bar.style.width = (b.to * at(t, q.t0 + 0.15 + b.i * 0.16, 1.1, ease.io)).toFixed(2) + "%")));
+    if (q.pen) q.paint.push((t) => q.pen.setAttribute("stroke-dasharray", `${at(t, q.t0 + 0.05, 1.4, ease.io).toFixed(4)} 2`));
     if (q.count) q.paint.push((t) => { if (!q.swaps) q.num.textContent = count(q.p.text, at(t, q.t0 + 0.05, 1.2, ease.soft)); });
     if (q.type) q.paint.push((t) => {
       const cps = Math.max(24, [...q.p.text].length / 1.5), n = typed(q.p.text, t, q.t0 + 0.25, cps);
@@ -495,6 +525,13 @@ export default ({ plan, words = [] }, c) => {
     const comes = life.some((x) => x.a === t); // room is made before something comes, and after something has gone
     pan.to(m, comes ? t - 0.5 : t - 0.1, comes ? 0.7 : 0.9, "io");
   });
+  // ---- the camera goes close to one thing for a moment, and back
+  const eye = mover(el("div"), { k: 0 }), aim = { x: 0, y: 0 };
+  looks.slice(0, 2).forEach((l, i, L) => {
+    const till = Math.min(l.t + 2.1, (L[i + 1]?.t ?? 99) - 0.75, out - 1.0);
+    if (till - l.t > 0.8) eye.to({ k: 1 }, l.t, 0.75, "io").to({ k: 0 }, till, 0.75, "io"), (l.till = till + 0.75);
+  });
+  const CLOSE = 1.55;
   const swappers = Object.values(nodes).filter((q) => q.swaps);
 
   // ---- for the checks: what a person would object to
@@ -507,7 +544,15 @@ export default ({ plan, words = [] }, c) => {
       if (blocks.length && Z < 0.8) bad.push("too much on screen: everything had to be made small. Use fewer blocks or parts");
     }
     const W = innerWidth, H = innerHeight, head = title ? T.getBoundingClientRect() : null;
+    if (t > dur * 0.5 && t < out && blocks.length && !(eye.v?.k > 0.03)) {
+      const L = life.filter((x) => x.a <= t && x.z > t).map((x) => x.q.e.getBoundingClientRect());
+      if (L.length && !c.clear) {
+        const w = Math.max(...L.map((r) => r.right)) - Math.min(...L.map((r) => r.left)), h = Math.max(...L.map((r) => r.bottom)) - Math.min(...L.map((r) => r.top));
+        if ((w * h) / (room.w * room.h) < (tall ? 0.24 : 0.27)) bad.push("the picture is mostly empty: use larger blocks with more in them, another layout, or one huge thing");
+      }
+    }
     for (const id in nodes) {
+      if (eye.v?.k > 0.03) break; // on purpose partly outside
       const q = nodes[id];
       if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose")) continue;
       if (life.some((x) => x.q === q && x.z <= t)) continue; // an unboxed group whose contents have all left
@@ -522,9 +567,27 @@ export default ({ plan, words = [] }, c) => {
   return (t) => {
     const leave = at(t, out, 0.5, ease.in);
     world.style.opacity = (1 - leave).toFixed(3);
+    if (glass) {
+      const k = spring(t, 0.02, { dur: 0.8, bounce: 0.12 });
+      css(glass, { opacity: clamp(t / 0.25).toFixed(3), transform: `translateY(${((1 - k) * 60).toFixed(1)}px) scale(${lerp(0.94, 1, k).toFixed(4)})` });
+    }
     for (const q of A) q.draw(t);
-    stage.style.translate = `${pan.v.x.toFixed(2)}px ${pan.v.y.toFixed(2)}px`;
-    stage.style.scale = pan.v.s.toFixed(4);
+    let { x: px, y: py, s: ps } = pan.v;
+    const k = eye.v.k, l = looks.find((q) => t >= q.t - 0.01 && t <= (q.till ?? -1));
+    if (k > 0.001 && l) {
+      const E = lerp(1, CLOSE, k), mx = box.x + box.w / 2 - parseFloat(stage.style.left), my = box.y + box.h / 2 - parseFloat(stage.style.top);
+      const qx = px + ps * Z * l.q.at0.cx, qy = py + ps * Z * l.q.at0.cy;
+      px = mx + E * (px - mx) - k * E * (qx - mx);
+      py = my + E * (py - my) - k * E * (qy - my);
+      ps *= E;
+    }
+    if (looks.length) {
+      if (k > 0.03) stage.dataset.loose = 1;
+      else delete stage.dataset.loose;
+      if (title) T.style.opacity = (1 - clamp(k * 1.6)).toFixed(3);
+    }
+    stage.style.translate = `${px.toFixed(2)}px ${py.toFixed(2)}px`;
+    stage.style.scale = ps.toFixed(4);
     for (const q of swappers) {
       if (q.S && t >= q.swaps[0].t + 0.16) q.S.forEach((s) => (s.style.opacity = 1));
       swap(q, t);

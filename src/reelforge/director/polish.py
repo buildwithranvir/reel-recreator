@@ -1,0 +1,693 @@
+"""The finish of a professional editor: words that arrive as they are spoken, a camera that moves when something matters, transitions,
+and graphics that float beside the speaker, behind the shoulder, while the talking goes on.
+
+The film is a row of short segments. Each is drawn picture by picture straight from the recording into its own file and kept, so a
+video of any length needs little memory, a stopped run goes on, and a change only draws again what it touches.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import random
+import re
+import subprocess
+import threading
+from collections import deque
+from functools import lru_cache
+from pathlib import Path
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from .. import ffmpeg
+from ..editor import base as fx
+from ..editor import engine
+from ..errors import ReelForgeError
+from ..paths import models_dir
+from . import assemble, direct, doing
+from .assemble import COLOUR, FPS, SIZES, Clip
+from .listen import Said
+
+log = logging.getLogger(__name__)
+VERSION = 1
+SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
+SMALL = (1152, 648)    # what the person is cut out at
+SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
+ASIDE = 1.15           # how close the camera is while a graphic floats beside the speaker, who moves over to make room
+
+
+# ---- words ----------------------------------------------------------------------------------------------------------
+@lru_cache(maxsize=64)
+def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(models_dir() / "fonts" / "google" / f"{name}.ttf"), size)
+
+
+@lru_cache(maxsize=512)
+def spell(text: str, font: str, size: int, track: float) -> tuple[np.ndarray, int, float]:
+    """A word as a mask: (mask, how far its top is above the line it stands on, its width). track: letter spacing in parts of the size."""
+    f, sp = _font(font, size), track * size
+    at, x = [], 0.0
+    for i, c in enumerate(text):
+        at.append(x)
+        n = text[i + 1] if i + 1 < len(text) else ""
+        x += (f.getlength(c + n) - f.getlength(n) if n else f.getlength(c)) + (sp if n else 0)
+    up, down, pad = int(size * 1.05), int(size * 0.35), 4
+    im = Image.new("L", (int(x) + 2 * pad + size // 3, up + down), 0)
+    d = ImageDraw.Draw(im)
+    for c, q in zip(text, at):
+        layer = Image.new("L", im.size, 0)
+        ImageDraw.Draw(layer).text((pad + q, up), c, font=f, fill=255, anchor="ls")
+        im = Image.fromarray(np.maximum(np.asarray(im), np.asarray(layer)))
+    del d
+    return np.asarray(im, np.float32) / 255, up, x
+
+
+def width(text: str, font: str, size: int, track: float) -> float:
+    return spell(text, font, size, track)[2]
+
+
+def clean(t: str) -> str:
+    return re.sub(r"[,;:.।]+$", "", t)
+
+
+def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape: str, aside: list[tuple[float, float, str]], face: float = 0.5, big: float = 1.75) -> list[dict]:
+    """Where every spoken word stands and when it comes. The line keeps its place at the bottom; the word that matters is larger and in
+    another letter. Beside a floating graphic the lines are narrower and stay with the speaker."""
+    W, H = SIZES[shape]
+    size, low, wide = (66, H - 96, 0.72 * W) if shape == "wide" else (84, H - 560, 0.84 * W)
+    out: list[dict] = []
+    for a, b, words in L:
+        side = next((s for x, y, s in aside if a < y - 0.2 and b > x + 0.2), "")
+        cx, room = W / 2, wide
+        if side and shape == "wide":
+            cx, room = (0.335 * W, 0.50 * W) if side == "right" else (0.665 * W, 0.50 * W)
+        row: list[dict] = []
+        for w in words:
+            k = keys.get(w.id, 0)
+            t = clean(w.text) if w is words[-1] else w.text
+            if not t:
+                continue
+            num = bool(re.search(r"\d", t))
+            font, s, track = (HEAVY if num else SERIF, round(size * (big + 0.35 * (k - 1))), -0.045 if num else -0.012) if k else (SANS, size, -0.032)
+            row.append({"t": t, "font": font, "size": s, "track": track, "key": k, "a": w.a, "b": b})
+        gap = lambda p, q: 0.25 * min(p["size"], q["size"]) + (0.03 * size if p["key"] != q["key"] else 0)
+        for r in row:
+            r["w"] = width(r["t"], r["font"], r["size"], r["track"])
+        # rows: as few as possible, evenly filled
+        total = sum(r["w"] for r in row) + sum(gap(p, q) for p, q in zip(row, row[1:]))
+        want = max(1, int(np.ceil(total / room)))
+        rows: list[list[dict]] = [[]]
+        run = 0.0
+        for r in row:
+            g = gap(rows[-1][-1], r) if rows[-1] else 0
+            if rows[-1] and (run + g + r["w"] > room or (want > 1 and run >= total / want * 0.93 and len(rows) < want)):
+                rows.append([])
+                run, g = 0.0, 0
+            rows[-1].append(r)
+            run += g + r["w"]
+        y = low if not (side and shape == "tall") else 0.535 * H
+        for R in rows[::-1]:
+            long = sum(r["w"] for r in R) + sum(gap(p, q) for p, q in zip(R, R[1:]))
+            k = min(1.0, room / long)
+            x = cx - long * k / 2
+            x = min(max(x, 0.03 * W), W * 0.97 - long * k)
+            for i, r in enumerate(R):
+                if k < 1:
+                    r["size"] = int(r["size"] * k)
+                    r["w"] = width(r["t"], r["font"], r["size"], r["track"])
+                x += gap(R[i - 1], r) if i else 0
+                out.append({"t": r["t"], "font": r["font"], "size": r["size"], "track": r["track"], "key": r["key"], "x": round(x, 1), "y": round(y, 1), "a": round(r["a"] * FPS), "b": round(r["b"] * FPS)})
+                x += r["w"]
+            y -= max(r["size"] for r in R) * 1.06
+    return sorted(out, key=lambda t: (t["a"], t["y"], t["x"]))
+
+
+COME = 6  # pictures in which a word comes out of the blur
+
+
+@lru_cache(maxsize=256)
+def _coming(text: str, font: str, size: int, track: float, step: int) -> tuple[np.ndarray, np.ndarray, int, int]:
+    """(mask, soft shadow, left, up) of a word while it arrives: sharp, whole and in its place at the last step."""
+    m, up, _ = spell(text, font, size, track)
+    pad = int(size * 0.42) + 6
+    m = np.pad(m, pad)
+    e = 1 - (1 - min(1.0, (step + 1) / COME)) ** 3
+    if e < 1:
+        m = np.roll(cv2.GaussianBlur(m, (0, 0), (1 - e) * size * 0.11 + 0.01), int((1 - e) * size * 0.16), 0) * e
+    s = cv2.GaussianBlur(np.roll(m, max(2, size // 34), 0), (0, 0), max(3, size * 0.13))
+    return m, np.clip(s * 1.15, 0, 1), pad + 4, pad + up
+
+
+def write(pic: np.ndarray, words: list[dict], f: int, style: str = "white") -> None:
+    """Draws the words of this moment onto the picture."""
+    H, W = pic.shape[:2]
+    for w in words:
+        if not w["a"] <= f < w["b"]:
+            continue
+        m, sh, left, up = _coming(w["t"], w["font"], w["size"], w["track"], min(COME - 1, f - w["a"]))
+        x0, y0 = round(w["x"]) - left, round(w["y"]) - up
+        a, b, c, d = max(0, y0), min(H, y0 + m.shape[0]), max(0, x0), min(W, x0 + m.shape[1])
+        if b <= a or d <= c:
+            continue
+        m, sh = m[a - y0:b - y0, c - x0:d - x0], sh[a - y0:b - y0, c - x0:d - x0]
+        go = min(1.0, (w["b"] - f) / 3)  # leaves in three pictures
+        part = pic[a:b, c:d]
+        how = w.get("style") or style
+        if how != "white":
+            q = {"t": w["t"], "size": w["size"], "style": how, "x": 0, "y": 0, "shadow": 0.35, "glow": 0.2}
+            col, al = engine.paint(part, m, q, f, _canvas(W, H))
+            al = (al * go)[..., None]
+            pic[a:b, c:d] = np.clip(part * (1 - al) + col * 255 * al, 0, 255).astype(np.uint8)
+            continue
+        x = part.astype(np.float32) * (1 - 0.52 * go * sh[..., None])
+        fall = np.linspace(255, 236, m.shape[0], dtype=np.float32)[:, None, None]  # a little darker towards the foot: not flat paper white
+        k = (m * go)[..., None]
+        pic[a:b, c:d] = np.clip(x * (1 - k) + fall * k, 0, 255).astype(np.uint8)
+
+
+@lru_cache(maxsize=2)
+def _canvas(W: int, H: int) -> fx.Canvas:
+    return fx.Canvas(W, H)
+
+
+def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float]) -> list[dict]:
+    """Two big words, one on each side of the head and behind the person."""
+    W, H = SIZES["wide"]
+    lx, rx = 0.035 * W, 0.965 * W
+    gap = 0.115 * W
+    rl, rr = face[0] * W - gap - lx, rx - (face[0] * W + gap)
+    T = [clean(L.text).upper(), clean(R.text).upper()]
+    size = 300
+    while size > 90 and (width(T[0], HEAVY, size, -0.05) > rl or width(T[1], HEAVY, size, -0.05) > rr):
+        size -= 6
+    y = face[1] * H + size * 0.38
+    x = (lx + (rl - width(T[0], HEAVY, size, -0.05)) / 2, face[0] * W + gap + (rr - width(T[1], HEAVY, size, -0.05)) / 2)
+    return [{"t": t, "font": HEAVY, "size": size, "track": -0.05, "key": 3, "x": round(q, 1), "y": round(y, 1), "a": round(w.a * FPS), "b": round(b * FPS), "style": "invert"} for t, q, w in zip(T, x, (L, R))]
+
+
+# ---- the person -----------------------------------------------------------------------------------------------------
+_net = None
+
+
+def can_cut_out() -> bool:
+    try:
+        import torch
+        return torch.cuda.is_available() and next((models_dir() / "rvm").glob("*.torchscript"), None) is not None
+    except (ImportError, OSError):
+        return False
+
+
+class Person:
+    """Cuts the speaker out, one picture after the other; it remembers the ones before, so the edge does not flicker."""
+
+    def __init__(self) -> None:
+        import torch
+        global _net
+        if _net is None:
+            _net = torch.jit.load(str(next((models_dir() / "rvm").glob("*.torchscript")))).cuda().eval().float()
+        self.rec: list = [None] * 4
+        self.warm = False
+
+    def __call__(self, pic: np.ndarray) -> np.ndarray:
+        import torch
+        h, w = pic.shape[:2]
+        size = SMALL if w > h else SMALL[::-1]
+        s = cv2.resize(pic, size, interpolation=cv2.INTER_AREA)
+        with torch.no_grad():
+            t = (torch.from_numpy(s[..., ::-1].copy()).cuda().permute(2, 0, 1)[None].float() / 255) ** 0.8
+            for _ in range(1 if self.warm else 5):
+                _, p, *self.rec = _net(t, *self.rec, downsample_ratio=0.5)
+        self.warm = True
+        return np.clip((p[0, 0].float().cpu().numpy() - 0.06) / 0.86, 0, 1)
+
+
+def let_go() -> None:
+    """Gives the graphics card back."""
+    global _net
+    if _net is not None:
+        import torch
+        _net = None
+        torch.cuda.empty_cache()
+
+
+# ---- the camera -----------------------------------------------------------------------------------------------------
+MOVES = ("zoomin", "zoomout", "whipl", "whipr", "whipu")
+
+
+def glide(keys: list[list[float]], u: float) -> tuple[float, float]:
+    """(how close, how far aside) at picture u. keys: [picture, close, aside, how slow], each reached by gliding, fast at first and then settling."""
+    s, x = keys[0][1], keys[0][2]
+    for i, (f, ks, kx, slow) in enumerate(keys):
+        if f > u and i:
+            break
+        till = min(u, keys[i + 1][0]) if i + 1 < len(keys) else u
+        k = float(np.exp(-max(0.0, till - f) / max(0.01, slow * FPS))) if slow else 0.0
+        s, x = ks + (s - ks) * k, kx + (x - kx) * k
+    return s, x
+
+
+def camera(keys: list[list[float]], n: int, tin: str | None, tout: str | None, u: float) -> tuple[float, float, float, float]:
+    s, x = glide(keys, u)
+    y, K = 0.0, min(7, max(2, n // 2))
+    qi, qo = max(0.0, 1 - max(0.0, u) / K) ** 3, max(0.0, (min(u, n - 1) - (n - 1 - K)) / K) ** 3
+    if tout == "zoomin":
+        s *= 1 + 0.28 * qo
+    elif tout == "zoomout":
+        s = 1 + (s - 1) * (1 - qo)
+    if tin == "zoomin":
+        s = 1 + (s - 1) * (1 - qi)
+    elif tin == "zoomout":
+        s *= 1 + 0.28 * qi
+    for q, t, sign in ((qi, tin, 1), (qo, tout, -1)):
+        if q > 0 and t in ("whipl", "whipr"):
+            x += (sign if t == "whipl" else -sign) * 0.7 * q
+        elif q > 0 and t == "whipu":
+            y += sign * 0.7 * q
+    return s, x, y, 0.0
+
+
+# ---- planning -------------------------------------------------------------------------------------------------------
+def framed(c: Clip, W: int, H: int) -> tuple[float, float]:
+    """Where the head is once the recording is cut to the shape."""
+    k = max(W / c.w, H / c.h)
+    w, h = max(W, c.w * k), max(H, c.h * k)
+    x = min(max(c.face[0] * w - W / 2, 0), w - W)
+    y = min(max(c.face[1] * h - H * 0.38, 0), h - H) if h > H else 0
+    return (c.face[0] * w - x) / W, (c.face[1] * h - y) / H
+
+
+# measured in the reels: most cuts that are dressed up carry a flash, then come zooms, then whips
+BAG = {"flash": 0.40, "zoomin": 0.22, "zoomout": 0.14, "whipl": 0.10, "whipr": 0.06, "burn": 0.08}
+
+
+def transitions(kinds: list[str], seed: int, bag: dict[str, float] = BAG) -> list[str | None]:
+    """How the picture goes from each segment to the next. kinds: what each segment shows, 'cut' for a join inside one thought.
+    Never the same twice in a row."""
+    pick, last, out = random.Random(seed), None, []
+    for p, q in zip(kinds, kinds[1:]):
+        if q == "cut":
+            out.append(None)
+            continue
+        L = [t for t in bag if t != last]
+        last = pick.choices(L, [bag[t] for t in L])[0]
+        out.append(last)
+    return out
+
+
+def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]], aside: list[tuple[float, float, Path, str]], broll: list[tuple[float, float, Clip, float]], words: list[dict],
+         behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0) -> list[dict]:
+    """Every segment with all that happens in it, in pictures counted from its own first one."""
+    W, H = SIZES[shape]
+    fr = lambda t: round(t * FPS)
+    G = [(fr(a), fr(b), p) for a, b, p in full]
+    B = [(fr(a), fr(b), c, start) for a, b, c, start in broll]
+    seg: list[dict] = []
+    t, close, last = 0.0, False, None
+    for p in pieces:
+        same = last == p.clip
+        close = not close if same else False
+        last = p.clip
+        a, b = fr(t), fr(t + p.b - p.a)
+        free = [(a, b)]
+        for x, y, *_ in G + B:
+            free = [q for u, v in free for q in ((u, min(v, x)), (max(u, y), v)) if q[1] > q[0]]
+        for u, v in free:
+            seg.append({"kind": "you", "a": u, "n": v - u, "ss": p.a + (u - a) / FPS, "clip": p.clip, "base": 1.09 if close else 1.03, "join": same and u == a})
+        t += p.b - p.a
+    seg += [{"kind": "graphic", "a": x, "n": y - x, "file": str(p)} for x, y, p in G if y > x]
+    seg += [{"kind": "broll", "a": x, "n": y - x, "ss": start, "extra": c} for x, y, c, start in B if y > x]
+    seg.sort(key=lambda s: s["a"])
+    before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
+    T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed)
+    A = [(fr(a), fr(b), p, s) for a, b, p, s in aside]
+    hidden = set()
+    if A and shape == "wide" and can_cut_out():
+        doing.say("Looking whether your hands would cover a floating graphic", by="This app")
+        for x, y, _, side in A:  # behind the shoulder looks best, but it has to be readable
+            for s in seg:
+                u, v = max(x, s["a"]), min(y, s["a"] + s["n"])
+                if s["kind"] == "you" and v - u > 5 and in_the_way(clips[s["clip"]], s["ss"] + (u - s["a"]) / FPS, (v - u) / FPS, side) > 0.13:
+                    hidden.add((x, y))
+    for i, s in enumerate(seg):
+        a, n = s["a"], s["n"]
+        s["tin"], s["tout"] = T[i - 1] if i else None, T[i] if i < len(T) else None
+        rel = lambda L: [w | {"a": w["a"] - a, "b": w["b"] - a} for w in L if w["a"] < a + n and w["b"] > a]
+        if s["kind"] != "you":
+            if s["kind"] == "graphic":
+                s |= {"src": ["-i", s.pop("file")], "chain": f"scale={W}:{H},setsar=1", "ss_": 1.0, "at": (0.5, 0.5), "keys": [[0, 1.0, 0.0, 0]], "words": [], "behind": [], "over": [], "flash": []}
+            else:
+                c = s.pop("extra")
+                s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS), int(H * SS), 1.0), "ss_": SS, "at": framed(c, W, H), "keys": [[0, 1.0, 0.0, 0], [0, 1.06, 0.0, 1.6]], "words": rel(words), "behind": [], "over": [], "flash": []}
+            continue
+        c = clips[s["clip"]]
+        face = framed(c, W, H)
+        near = s["base"]
+        keys: list[list[float]] = [[0, near, 0.0, 0]]
+        marks: list[tuple[int, float, float, float]] = []
+        for x, y, _, side in A:  # the speaker makes room, and comes back
+            d = min(0.085, (ASIDE - 1) * ((1 - face[0]) if side == "right" else face[0]) - 0.002) * (-1 if side == "right" else 1)
+            if shape == "tall":
+                d = 0.0
+            marks += [(x - 3, ASIDE if shape == "wide" else near, d, 0.26), (y - 6, near, 0.0, 0.26)]
+        for x, y, _ in accents:  # a push in on what matters, and out again
+            if not any(fr(x) < q + 8 and fr(y) > p - 8 for p, q, *_ in A):
+                marks += [(fr(x), near + 0.085, 0.0, 0.17), (fr(y), near, 0.0, 0.30)]
+        for f, q, d, slow in sorted(marks):
+            if f - a >= n:
+                continue
+            if f <= a:  # began before this segment: it is so from the first picture
+                keys = [[0, q, d, 0]]
+            else:
+                keys.append([f - a, q, d, slow])
+        s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": keys, "words": rel(words), "behind": rel(behind),
+              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or (x, y) in hidden} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
+    return seg
+
+
+# ---- drawing --------------------------------------------------------------------------------------------------------
+class Reel:
+    """Pictures of a film, one after the other, read ahead a little by a thread of its own."""
+
+    def __init__(self, args: list[str], w: int, h: int, deep: int = 3) -> None:
+        self.shape = (h, w, deep)
+        self.p = subprocess.Popen([ffmpeg.require("ffmpeg"), "-v", "error", *args, "-pix_fmt", "bgr24" if deep == 3 else "bgra", "-f", "rawvideo", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  creationflags=ffmpeg._CREATE_NO_WINDOW, bufsize=0)
+        self.q: deque = deque()
+        self.cond, self.end = threading.Condition(), False
+        self.last: np.ndarray | None = None
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        size = int(np.prod(self.shape))
+        while True:
+            buf, got = bytearray(size), 0
+            view = memoryview(buf)
+            while got < size:
+                try:
+                    k = self.p.stdout.readinto(view[got:])  # type: ignore[union-attr]
+                except (OSError, ValueError):
+                    k = 0
+                if not k:
+                    break
+                got += k
+            with self.cond:
+                if got < size:
+                    self.end = True
+                else:
+                    self.q.append(np.frombuffer(buf, np.uint8).reshape(self.shape))
+                self.cond.notify_all()
+                while len(self.q) >= 6 and not self.end:
+                    self.cond.wait()
+                if self.end:
+                    return
+
+    def peek(self) -> np.ndarray | None:
+        with self.cond:
+            while not self.q and not self.end:
+                self.cond.wait(30)
+            return self.q[0] if self.q else None
+
+    def next(self) -> np.ndarray | None:
+        """The next picture; the last one again when the film ends a moment early."""
+        with self.cond:
+            while not self.q and not self.end:
+                self.cond.wait(30)
+            if self.q:
+                self.last = self.q.popleft()
+            self.cond.notify_all()
+        return self.last
+
+    def close(self) -> None:
+        with self.cond:
+            self.end = True
+            self.q.clear()
+            self.cond.notify_all()
+        if self.p.poll() is None:
+            self.p.kill()
+        self.p.wait()
+        self.p.stdout.close()  # type: ignore[union-attr]
+
+
+def _lay(pic: np.ndarray, top: np.ndarray) -> np.ndarray:
+    """A see-through picture over this one. What is behind its glass is soft, as behind frosted glass."""
+    al = top[..., 3]
+    ys, xs = np.flatnonzero(al.max(1)), np.flatnonzero(al.max(0))
+    if not len(ys):
+        return pic
+    y0, y1, x0, x1 = ys[0], ys[-1] + 1, xs[0], xs[-1] + 1
+    part = np.ascontiguousarray(pic[y0:y1, x0:x1])
+    a = np.multiply(al[y0:y1, x0:x1], 1 / 255, dtype=np.float32)
+    h, w = part.shape[:2]
+    soft = cv2.resize(cv2.GaussianBlur(cv2.resize(part, (max(1, w // 8), max(1, h // 8)), interpolation=cv2.INTER_AREA), (0, 0), 4), (w, h), interpolation=cv2.INTER_LINEAR)
+    m = np.clip((a - 0.45) * 5, 0, 1)
+    out = pic.copy()
+    out[y0:y1, x0:x1] = mixed(np.ascontiguousarray(top[y0:y1, x0:x1, :3]), mixed(soft, part, m), a)
+    return out
+
+
+def mixed(p: np.ndarray, q: np.ndarray, k: np.ndarray) -> np.ndarray:
+    """k of p and the rest of q."""
+    return cv2.blendLinear(p, q, k, 1 - k)
+
+
+@lru_cache(maxsize=256)
+def _turned(path: str) -> int:
+    """How far the phone says its film has to be turned, 0 to 270."""
+    v = next((q for q in ffmpeg.ffprobe_json(Path(path))["streams"] if q.get("codec_type") == "video"), {})
+    return next((int(float(d["rotation"])) for d in v.get("side_data_list", []) if "rotation" in d), 0) % 360
+
+
+def _reading(s: dict, n: int) -> list[str]:
+    """A recording is read and made smaller on the graphics card, about four times as fast."""
+    m = re.match(r"scale=(\d+):(\d+):flags=lanczos,(crop=.*)$", s["chain"])
+    turn = _turned(s["src"][-1]) if m else 0
+    if not m or turn not in (0, 180) or assemble.codec()[1] != "h264_nvenc":
+        return [*s["src"], "-an", "-vf", f"fps={FPS},{s['chain']}", "-frames:v", str(n)]
+    return ["-noautorotate", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", *s["src"], "-an", "-vf", f"scale_cuda={m[1]}:{m[2]}:interp_algo=lanczos:format=nv12,hwdownload,format=nv12,{'hflip,vflip,' if turn else ''}fps={FPS},{m[3]}", "-frames:v", str(n)]
+
+
+def in_the_way(c: Clip, ss: float, seconds: float, side: str) -> float:
+    """How much of the place of a floating graphic hands and shoulders cover, 0..1, looked at in a few pictures."""
+    W, H = SIZES["wide"]
+    person, seen = Person(), []
+    r = Reel(["-ss", f"{ss:.3f}", "-t", f"{seconds:.3f}", "-i", str(c.path), "-an", "-vf", f"fps=1.5,{assemble.framing(c, *SMALL, 1.0)}"], *SMALL)
+    try:
+        face = framed(c, W, H)
+        d = (ASIDE - 1) * ((1 - face[0]) if side == "right" else -face[0])
+        while (pic := r.peek()) is not None:
+            r.next()
+            person.rec, person.warm = [None] * 4, False
+            m = person(pic)
+            M = engine._matrix((ASIDE, -d, 0, 0), face, *SMALL, 1.0)
+            m = cv2.warpAffine(m, M, SMALL)
+            seen.append(float((m[int(0.12 * m.shape[0]):int(0.86 * m.shape[0]), int((0.64 if side == "right" else 0.05) * m.shape[1]):int((0.95 if side == "right" else 0.36) * m.shape[1])] > 0.5).mean()))
+    finally:
+        r.close()
+    return max(seen, default=0.0)
+
+
+def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
+    W, H = SIZES[shape]
+    n, big = s["n"], s["ss_"]
+    w, h = (int(W * big) // 2 * 2, int(H * big) // 2 * 2)
+    cv = SimpleNamespace(w=W, h=H, xx=_canvas(W, H).xx, yy=_canvas(W, H).yy)
+    rng = np.random.default_rng(1)
+    cam = lambda u: camera(s["keys"], n, s["tin"], s["tout"], u)
+    need = [(o["from"], o["from"] + o["n"]) for o in s["over"] if not o.get("front")] + [(q["a"], q["b"]) for q in s["behind"]] + [(f, f + 8) for f in s["flash"]]
+    films: list[Reel] = []
+    enc = None
+    person: Person | None = None
+    try:
+        raw = Reel(_reading(s, n), w, h)
+        films.append(raw)
+        if raw.peek() is None:  # the graphics card cannot read this kind of film: the processor can
+            raw.close()
+            raw = films[0] = Reel([*s["src"], "-an", "-vf", f"fps={FPS},{s['chain']}", "-frames:v", str(n)], w, h)
+        over = []
+        for o in s["over"]:
+            r = Reel([*(["-ss", f"{-o['from'] / FPS:.4f}"] if o["from"] < 0 else []), "-i", o["file"]], W, H, 4)
+            films.append(r)
+            over.append((o, r))
+        enc = subprocess.Popen([ffmpeg.require("ffmpeg"), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv", *assemble.codec(), "-g", "30",
+                                *COLOUR, "-video_track_timescale", "30000", "-f", "mp4", str(out)], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=ffmpeg._CREATE_NO_WINDOW)
+        for i in range(n):
+            r = raw.next()
+            if r is None:
+                raise ReelForgeError("A piece of the recording could not be read.", "Play the clip once to see whether it is damaged.")
+            pic = engine.shoot(r, i, s["at"], W, H, big, cam)
+            if pic.shape[:2] != (H, W):
+                pic = cv2.resize(pic, (W, H))
+            A = None
+            if cut_out and any(a <= i < b for a, b in need):
+                person = person or Person()
+                m = person(r)
+                k = m.shape[1] / w
+                M = engine._matrix(cam(i), s["at"], W, H, big)
+                M[:, :2] /= k
+                A = cv2.warpAffine(m, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+            f0 = next((f for f in s["flash"] if f <= i < f + 8), None)
+            if A is not None and f0 is not None:
+                pic = engine.person("pflash", pic, A, i - f0, 8, [], [])
+            me, back = pic, pic
+            front = []
+            for o, film in over:
+                if o["from"] <= i < o["from"] + o["n"]:
+                    top = film.next()
+                    if top is not None and o.get("front"):
+                        front.append(top)
+                    elif top is not None:
+                        back = _lay(back, top)
+            if any(q["a"] <= i < q["b"] for q in s["behind"]):
+                back = back.copy() if back is me else back
+                write(back, s["behind"], i)
+            if back is not me:
+                if A is not None:
+                    pic = mixed(np.ascontiguousarray(me), back, A)
+                else:
+                    pic = back
+            for top in front:
+                pic = _lay(pic, top)
+            if any(q["a"] <= i < q["b"] for q in s["words"]):
+                pic = pic if pic.flags.writeable and pic is not me else pic.copy()
+                write(pic, s["words"], i)
+            if s["tin"] in ("flash", "burn") and i < 8:
+                pic = engine.boundary(pic, s["tin"], i, True, cv, rng)
+            if s["tout"] in ("flash", "burn") and i >= n - 8:
+                pic = engine.boundary(pic, s["tout"], n - 1 - i, False, cv, rng)
+            enc.stdin.write(pic.data if pic.flags.c_contiguous else pic.tobytes())  # type: ignore[union-attr]
+            if i % 10 == 0:
+                tell(i)
+        enc.stdin.close()  # type: ignore[union-attr]
+        err = enc.stderr.read().decode("utf-8", "replace")  # type: ignore[union-attr]
+        if enc.wait(120):
+            raise ReelForgeError("Drawing the film did not work.", err.strip()[-300:])
+    finally:
+        for r in films:
+            r.close()
+        if enc and enc.poll() is None:
+            enc.kill()
+            enc.wait()
+
+
+def draw(segments: list[dict], shape: str, folder: Path, tell=lambda k: None) -> list[Path]:
+    """Every segment as a film of its own, in order. One that is there already is not drawn again."""
+    folder.mkdir(parents=True, exist_ok=True)
+    cut_out = can_cut_out()
+    total, done, out = sum(s["n"] for s in segments), 0, []
+    doing.say("Drawing the film: camera, words, transitions and floating graphics", f"{len(segments)} pieces", by="This app")
+    for i, s in enumerate(segments):
+        name = hashlib.sha1(json.dumps([VERSION, s, shape, cut_out, assemble.codec(), [Path(f).stat().st_mtime for f in [s["src"][-1], *(o["file"] for o in s["over"])]]], sort_keys=True, default=str).encode()).hexdigest()[:16]
+        f = folder / f"{name}.mp4"
+
+        def on(k: int, i=i, done=done) -> None:
+            doing.now(f"piece {i + 1} of {len(segments)}, {(done + k) / FPS:.0f} of {total / FPS:.0f} seconds", done + k, total)
+            tell((done + k) / total)
+        if not f.is_file():
+            half = f.with_suffix(".part")
+            _draw(s, shape, half, cut_out, on)
+            half.replace(f)
+        done += s["n"]
+        on(0, done=done)
+        out.append(f)
+    let_go()
+    return out
+
+
+def join(films: list[Path], sound: Path, out: Path) -> None:
+    """The segments one after the other with the sound. Nothing is drawn or written a second time."""
+    doing.say("Joining picture and sound into the finished video", by="FFmpeg")
+    lst = out.with_name("films.txt")
+    lst.write_text("".join("file '" + p.resolve().as_posix().replace("'", "'\\''") + "'\n" for p in films), encoding="utf-8")
+    half = out.with_name(out.stem + ".part.mp4")
+    assemble._run(["-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", str(half)], "Writing the video", 1800)
+    half.replace(out)
+
+
+# ---- which words matter ---------------------------------------------------------------------------------------------
+KEYS = """You are the caption designer of the best short videos. You get the subtitle lines of a video, numbered. In about two of five lines ONE word (or two that belong together) is written much larger, because it carries the meaning: a number, a name, the surprising word, the result, the opposite of what people think. Never a small word such as "the", "and", "is", "hai", "ko", never a word only because it is long.
+power: 1 for an important word, 2 for the word a whole sentence is about, 3 only for the few strongest moments of the whole video (a claim, a surprise, a promise); there it must be two words next to each other that say it all, like "NO INTERNET" or "60 LINES"."""
+SMALL_WORDS = set("a an the of to in on is are was be and or but so for with no i we you it this that my your its at as by from hai hain ko ka ki ke se me mein ye wo aur par pe ho hota hoti kar karta karke jo jisse jisme isliye kyunki bhi nahi raha rahi tha thi just very can want need do did not don't what when how why there here if then than like make get use have has had about will would should".split())
+
+
+def moments(K: list[dict], L: list[tuple[float, float, list[Said]]], busy: list[tuple[float, float]], shape: str) -> tuple[dict[str, int], list[tuple[Said, Said, float, float]], list[tuple[float, float, int]], list[float]]:
+    """What is made of the chosen words: (size of each, pairs that stand beside the head, pushes of the camera, flashes on the person).
+    Strong things keep their distance from each other: what happens all the time is noticed by nobody."""
+    where = {w.id: (w, a, b) for a, b, q in L for w in q}
+    sizes: dict[str, int] = {}
+    pairs, push, flash = [], [], []
+    free = lambda a, b, room=0.3: not any(a < y + room and b > x - room for x, y in busy)
+    for k in sorted(K, key=lambda k: -k["power"]):
+        T = [where[i] for i in k["ids"] if i in where]
+        if not T:
+            continue
+        (w, a, b), last = T[0], T[-1]
+        end = max(last[2], w.a + 1.5)
+        if k["power"] == 3 and shape == "wide" and len(T) == 2 and T[1][0].a - w.a < 1.6 and free(w.a, end) and all(abs(w.a - p[2]) > 9 for p in pairs):
+            pairs.append((w, T[1][0], w.a, end))
+            if all(abs(w.a - f) > 12 for f in flash):
+                flash.append(w.a)
+            continue  # it stands large in the picture already: the line below stays calm
+        for q in T:
+            sizes[q[0].id] = min(2, k["power"])
+        if k["power"] >= 2 and free(w.a, last[2], -0.1) and all(abs(w.a - p[0]) > 5 for p in push):
+            push.append((w.a, max(last[2], w.a + 0.9), k["power"]))
+    return sizes, sorted(pairs, key=lambda p: p[2]), sorted(push), sorted(flash)
+
+
+def heard_in(segments: list[dict], pairs: list, aside: list) -> list[tuple[float, str]]:
+    """(second, sound) for everything that moves."""
+    out = [(s["a"] / FPS, "whoosh" if s["tin"] in MOVES else "hit") for s in segments if s["tin"]]
+    out += [(p[2], "hit") for p in pairs] + [(a, "air") for a, *_ in aside]
+    keep: list[tuple[float, str]] = []
+    for t, k in sorted(out):
+        if not keep or t - keep[-1][0] > 0.5:
+            keep.append((t, k))
+    return keep
+
+
+def rules(L: list[list[Said]]) -> list[dict]:
+    """Without the AI: numbers and names."""
+    out = []
+    for q in L:
+        best = [w for w in q if re.search(r"\d", w.text)] or [w for w in q[1:] if w.text[:1].isupper() and w.text.lower().strip(".,!?") not in SMALL_WORDS and len(w.text) > 2]
+        if best:
+            out.append({"ids": [best[0].id], "power": 1})
+    return out
+
+
+def choose_keys(b, L: list[list[Said]], story: str = "", more: str = "") -> list[dict]:
+    """[{ids, power}]: the words the captions make large."""
+    if b is None:
+        return rules(L)
+    flat = lambda t: re.sub(r"[^\w']", "", t).lower()
+    out: list[dict] = []
+    for at in range(0, len(L), 40):
+        part = L[at:at + 40]
+        doing.say("Choosing the words that become large in the subtitles", f"lines {at + 1} to {at + len(part)} of {len(L)}")
+        form = {"type": "object", "additionalProperties": False, "required": ["keys"], "properties": {"keys": {"type": "array", "maxItems": len(part), "items": {
+            "type": "object", "additionalProperties": False, "required": ["line", "words", "power"], "properties": {
+                "line": {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}, "words": {"type": "string", "maxLength": 40}, "power": {"type": "integer", "minimum": 1, "maximum": 3}}}}}}
+        try:
+            got = b.ask(KEYS + more, (f"THE VIDEO: {story}\n" if story else "") + "\n".join(f"{at + i + 1}. {' '.join(w.text for w in q)}" for i, q in enumerate(part)), schema=form, heat=0.3, most=1400)["keys"]
+        except (ValueError, KeyError, OSError) as e:
+            log.warning("the AI could not choose the big words (%s); using rules", e)
+            out += rules(part)
+            continue
+        seen: set[int] = set()
+        for k in got:
+            q, want = L[k["line"] - 1], [x for x in map(flat, k["words"].split()) if x][:2]
+            i = next((i for i in range(len(q)) if [flat(w.text) for w in q[i:i + len(want)]] == want), None) if want else None
+            if i is None or k["line"] in seen or all(x in SMALL_WORDS for x in want):
+                continue
+            seen.add(k["line"])
+            out.append({"ids": [w.id for w in q[i:i + len(want)]], "power": k["power"]})
+    return thin(out, len(L))
+
+
+def thin(K: list[dict], lines: int, share: float = 0.5) -> list[dict]:
+    """When everything is large nothing is: at most this share of the lines, the strongest first."""
+    keep = sorted(range(len(K)), key=lambda i: (-K[i]["power"], i))[:max(1, round(lines * share))]
+    return [K[i] for i in sorted(keep)]

@@ -14,7 +14,7 @@ from .. import speed
 from ..device import free_gpu_memory
 from ..errors import ReelForgeError
 from .. import ffmpeg
-from . import brain, doing, edits, make, shelf, style
+from . import brain, doing, edits, learn, make, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
@@ -124,6 +124,7 @@ class Progress:
 
 class Maker:
     def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
+        self.learner = learn.Learner(lambda: self.busy() or self.other(), thinker)
         self.other = other  # is the rest of the app working for the user right now?
         self.now: str | None = None
         self.stop_ = threading.Event()
@@ -206,6 +207,8 @@ class Maker:
 
         try:
             speed.keep()
+            if self.learner:
+                self.learner.wait()  # it stops practising at the next letter
             free_gpu_memory()
             open_, name = thinker()
             o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
@@ -234,6 +237,7 @@ class Maker:
         finally:
             self.now = None
             free_gpu_memory()
+            self.learner.wake.set()
 
     def public(self) -> list[dict]:
         out = []
