@@ -1,12 +1,13 @@
 // A picture nobody made before: the local AI writes how it is drawn and how it moves. This file only gives it a pencil.
-// props: {draw: "<code>", words?: [[word, seconds], ...]}. The code sees: s (the canvas, below) and nothing of the page.
+// props: {plan: a script (see play.js)} or {draw: "<code>", words?: [[word, seconds], ...]}. The code sees: s (the canvas, below) and nothing of the page.
 import { icon } from "./parts.js";
+import play from "./play.js";
 
 const NAMES = { ink: "--ink", soft: "--soft", accent: "--accent", onaccent: "--on-accent", card: "--card", card2: "--card2", line: "--line", good: "--good", bad: "--bad", ground: "--ground" };
 const NUM = { x: 0, y: 0, w: 100, h: 100, r: 0, scale: 1, scaleX: 1, scaleY: 1, rotate: 0, opacity: 1, blur: 0, draw: 1, value: 0, stroke: 0, reveal: 1 };
 const MOST = 700; // things in one picture
 
-export default ({ draw = "", words = [] }, c) => {
+export default ({ draw = "", plan, words = [] }, c) => {
   const { world, svg, el, ease, clamp, lerp, spring, rnd, tall, dur, out, box, place, w: W0, h: H0 } = c;
   // the AI always draws on the same paper, whatever the video's shape
   const [W, H] = place !== "full" ? [1000, Math.round((1000 * box.h) / box.w)] : tall ? [900, 1600] : [1600, 900];
@@ -216,7 +217,8 @@ export default ({ draw = "", words = [] }, c) => {
   const eye = new Thing("camera", { x: W / 2, y: H / 2 }, defs);
   s.camera = eye; // s.camera.to({x, y, scale}): looks at x, y
   const hide = ["window", "document", "globalThis", "self", "fetch", "XMLHttpRequest", "WebSocket", "Worker", "navigator", "location", "parent", "top", "Function", "importScripts", "localStorage", "indexedDB"];
-  new Function("s", ...hide, `"use strict";\n${draw}\n`)(s);
+  if (plan) play(s, structuredClone(plan));
+  else new Function("s", ...hide, `"use strict";\n${draw}\n`)(s);
   if (all.length < 2) throw new Error("nothing was drawn");
   probe.remove();
 

@@ -1,9 +1,10 @@
 """Motion graphics nobody made before: the AI thinks of a picture for what is being said, draws it, looks at it, and corrects it.
 
-There are no layouts to choose from. It gets a pencil (motion/scenes/free.js) and its own idea.
+There are no scenes to choose from. It builds its own objects and decides what happens to them; motion/scenes/play.js only gives them weight and balance.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import subprocess
@@ -14,7 +15,7 @@ from . import motion
 from .brain import Brain
 
 log = logging.getLogger(__name__)
-motion.SCENES.setdefault("free", (("draw",), None, 1.0))
+motion.SCENES.setdefault("free", ((), None, 1.0))
 
 THINK = """You are the motion designer of a popular YouTube channel. For one spoken moment you invent an animation that lets a viewer UNDERSTAND the idea with the sound off.
 Think of a visible thing that behaves like the idea: something that fills up, falls, breaks, sorts itself, gets blocked, multiplies, unlocks, shrinks, races, leaks, grows.
@@ -25,30 +26,54 @@ Rules:
 - One clear change: how it looks at the start, what happens, how it looks at the end.
 - Each idea must use a different object and a different kind of movement than the others, and than the ones already used."""
 
-DRAW = """You write JavaScript that draws one animation with the object `s`. Answer with only the code.
-THE PAPER: s.W wide and s.H high, 0,0 is the top left. x,y is always the CENTRE of a thing. s.dur is the length in seconds.
-THINGS (each returns the thing):
- s.rect({x,y,w,h,r,color,outline,stroke,shadow})   r: round corners. stroke alone gives an empty frame
- s.circle({x,y,r,color,stroke})
- s.path({x,y,d,fill,color,stroke})   any shape, d is an SVG path around 0,0. fill:true fills it, otherwise it is a line
- s.line({x1,y1,x2,y2,bend,arrow,dash,color,stroke})
- s.text("words",{x,y,size,color,bold,width,align})   size 44 to 150. "{n}" in the words shows the number `value`
- s.icon("name",{x,y,size,color})   names: %ICONS%
- const g = s.group({x,y}); g.rect(...), g.text(...)   parts of a group sit around the group's own 0,0 and move with it
-MOVES (chain as many as you like):
- thing.from({y:-200,opacity:0},{at:0.5,dur:0.7,ease:"spring"})   comes from there to its place
- thing.to({x:900,rotate:20,color:"bad"},{at:2,dur:0.6,ease:"inout"})   goes there
- can change: x y w h r scale scaleX scaleY rotate opacity blur color stroke, draw (0..1 draws a line), value (counts), reveal (0..1 types words)
- ease: out in inout soft spring bounce line
- s.camera.to({x,y,scale},{at,dur,ease:"inout"})   s.say("word") = the second at which that word is spoken   s.random(i) = 0..1, the same every time
-COLOURS: only ink soft accent onaccent card card2 line good bad. The ground is %MODE%. Words on accent use onaccent.
-CRAFT:
-- Fill the paper: the main thing is at least half as high as the paper. Keep 80 clear at every side.
-- Use loops for crowds of things, with small differences from s.random(i), so it feels alive.
-- Parts start one after another, 0.05 to 0.15 apart, and overlap in time. Tie the big moments to s.say("...").
-- Things react to each other: what gets hit shakes, what gets heavy sinks, what is full spills.
-- Something moves in every second, and the last second holds still on the clear end picture.
-- Words never lie on other words or on busy parts. What is drawn later lies on top."""
+SCRIPT = """You turn one idea for an animation into a script. An engine draws it: it handles sizes, balance, gravity and timing. You decide what is there and what happens.
+THINGS, 2 to 4. Each has an id (A, B, C, D), and you BUILD it yourself from parts so that a viewer recognises it at once.
+- parts: 2 to 8 flat shapes, first the biggest at the back, later ones on top. x,y is the centre and w,h the size, in percent of the thing's own box (0 to 100, 50 is the middle).
+  shapes: rect, circle, triangle, ring, bowl. round: true makes a rect a pill. Colours: ink (black), card (white), accent (blue), soft (grey), line (light grey), good (green), bad (red), onaccent (white).
+  Example of how shapes become a thing, a padlock: ring 50,28,60,56 soft; rect 50,68,90,64 accent; circle 50,66,18,18 onaccent.
+- aspect: width divided by height. size: tiny small medium large huge. The main thing is large or huge.
+- many: how many of it (1 to 24). A crowd shows "a lot". arrange: one row stack pile grid scatter ring.
+- how it stands: alone, or on / in / above / below / left / right of another thing (of: its id).
+- the parts together fill the thing's own box from edge to edge.
+- label: at most 2 words written on it, only when the shape alone is not clear, otherwise empty. icon: an icon drawn on it, or none.
+- enters: left right top bottom (flies in) or grow. word: the spoken word it appears on, or empty for the start.
+EVENTS, 3 to 7, in order. word: the spoken word it happens on. who: id. which: all first last half all_but_one one_by_one. to: the other thing, or none.
+  act: fall_off (drops off what it stands on), drop_onto, go_into (disappears inside), go_to, hit (runs into it and bounces back), break_apart, fill_up, drain, multiply, line_up, scatter, grow, shrink, tilt, spin, jump, shake, rise, vanish, turn_bad (red cross), turn_good (green tick)
+WORDS: one natural short phrase at the top, complete in at most 7 words, as a person would say it ("It forgets your first message"), or empty. Never a row of single words.
+CRAFT: the event that carries the meaning happens on the word that says it. Things react: what gets hit shakes, what is too full breaks. Before and after must look clearly different. No event without a reason."""
+
+WHO = ["A", "B", "C", "D"]
+PART = {"type": "object", "additionalProperties": False, "required": ["shape", "x", "y", "w", "h", "color", "round"], "properties": {
+    "shape": {"enum": ["rect", "circle", "triangle", "ring", "bowl"]}, **{k: {"type": "integer", "minimum": 0, "maximum": 100} for k in "xywh"},
+    "color": {"enum": ["ink", "card", "accent", "soft", "line", "good", "bad", "onaccent"]}, "round": {"type": "boolean"}}}
+
+
+def script_schema(line: str) -> dict:
+    """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there."""
+    heard = ["", *dict.fromkeys(w for w in (re.sub(r"[^\w']", "", x).lower() for x in line.split()) if w)]
+    obj = lambda p: {"type": "object", "additionalProperties": False, "required": list(p), "properties": p}
+    return obj({
+        "things": {"type": "array", "minItems": 2, "maxItems": 4, "items": obj({
+            "id": {"enum": WHO}, "name": {"type": "string", "maxLength": 30}, "parts": {"type": "array", "minItems": 2, "maxItems": 8, "items": PART},
+            "aspect": {"type": "number", "minimum": 0.25, "maximum": 4}, "size": {"enum": ["tiny", "small", "medium", "large", "huge"]}, "many": {"type": "integer", "minimum": 1, "maximum": 24},
+            "arrange": {"enum": ["one", "row", "stack", "pile", "grid", "scatter", "ring"]}, "how": {"enum": ["alone", "on", "in", "above", "below", "left", "right"]}, "of": {"enum": ["none", *WHO]},
+            "label": {"type": "string", "maxLength": 16}, "icon": {"enum": ["none", *icons()]}, "enters": {"enum": ["left", "right", "top", "bottom", "grow"]}, "word": {"enum": heard}})},
+        "events": {"type": "array", "minItems": 3, "maxItems": 7, "items": obj({
+            "word": {"enum": heard}, "who": {"enum": WHO}, "which": {"enum": ["all", "first", "last", "half", "all_but_one", "one_by_one"]},
+            "act": {"enum": ["fall_off", "drop_onto", "go_into", "go_to", "hit", "break_apart", "fill_up", "drain", "multiply", "line_up", "scatter", "grow", "shrink", "tilt", "spin", "jump", "shake", "rise", "vanish", "turn_bad", "turn_good"]},
+            "to": {"enum": ["none", *WHO]}})},
+        "words": obj({"text": {"type": "string", "maxLength": 70}, "word": {"enum": heard}})})
+
+
+def tidy(plan: dict) -> dict:
+    """Things with an id of their own, events about things that exist, no overlong words at the top."""
+    seen: set[str] = set()
+    plan["things"] = [q for q in plan["things"] if not (q["id"] in seen or seen.add(q["id"]))]
+    plan["events"] = [e for e in plan["events"] if e["who"] in seen and (e["to"] in seen or e["act"] not in ("drop_onto", "go_into", "go_to", "hit"))]
+    if len(plan["words"]["text"].split()) > 9:  # half a sentence at the top is worse than none
+        plan["words"]["text"] = ""
+    return plan
+
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["meaning", "ideas"], "properties": {
     "meaning": {"type": "string", "maxLength": 200},
@@ -63,7 +88,7 @@ VERDICT = {"type": "object", "additionalProperties": False, "required": ["see", 
 @dataclass
 class Try:
     idea: dict
-    draw: str = ""
+    plan: dict = field(default_factory=dict)
     faults: list[str] = field(default_factory=list)
     score: float = 0
     verdict: dict = field(default_factory=dict)
@@ -73,11 +98,6 @@ class Try:
 def icons() -> list[str]:
     s = (motion.HERE / "icons.js").read_text(encoding="utf-8")
     return re.findall(r"\"?([a-z0-9-]+)\"?:\s*['\"`]", s[:s.index("LOGO")])
-
-
-def code_of(answer: str) -> str:
-    m = re.search(r"```(?:js|javascript)?\s*\n(.*?)(?:```|$)", answer, re.S)
-    return (m[1] if m else answer).strip()
 
 
 def think(b: Brain, line: str, story: str = "", used: list[str] = ()) -> dict:
@@ -131,20 +151,24 @@ def invent(b: Brain, line: str, dur: float, folder: Path, *, story: str = "", wo
     theme = theme or motion.theme()
     tell("thinking of ideas")
     got = think(b, line, story, used)
-    system = DRAW.replace("%ICONS%", " ".join(icons())).replace("%MODE%", "light" if theme["mode"] == "light" else "dark")
-    paper = "1000 wide" if place != "full" else "1600 x 900" if shape == "wide" else "900 wide, 1600 high; keep the top 200 and the bottom 330 empty"
-    said = ", ".join(f"{w} {t:.1f}" for w, t in words)
+    form = script_schema(line)
     tries = [Try(i) for i in got["ideas"]]
-    brief = lambda q: (f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nPAPER: {paper}. LENGTH: {dur:.1f} s. WORD TIMES: {said or "none, spread it evenly"}\n'
+    brief = lambda q: (f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\n'
                        f'YOUR IDEA: {q.idea["object"]}. Start: {q.idea["start"]} Then: {q.idea["change"]} End: {q.idea["end"]} Words on screen: {", ".join(q.idea["words"]) or "none"}')
-    shot = lambda q: motion.Shot("free", {"draw": q.draw, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme)
+    shot = lambda q: motion.Shot("free", {"plan": q.plan, "words": [list(w) for w in words]}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
+    older: dict[int, list[Try]] = {i: [] for i in todo}  # a correction can also make it worse: the best version is kept
     for r in range(rounds + 1):
         for i in todo:
             q = tries[i]
             tell(f"{'drawing' if not r else 'correcting'} idea {i + 1}: {q.idea['object']}")
-            fix = f"\n\nYOUR CODE:\n{q.draw}\n\nWHAT IS WRONG WITH IT:\n- " + "\n- ".join(q.faults) + "\nWrite the whole code again with this corrected." if r else ""
-            q.draw = code_of(b.ask(system, brief(q) + fix, heat=0.6 if not r else 0.4, most=3000))
+            fix = f"\n\nYOUR SCRIPT:\n{json.dumps(q.plan)}\n\nWHAT IS WRONG WITH IT:\n- " + "\n- ".join(q.faults) + "\nWrite the whole script again with this corrected." if r else ""
+            before = q
+            if r:
+                q = Try(before.idea)
+                older[i].append(before)
+                tries[i] = q
+            q.plan = tidy(b.ask(SCRIPT, brief(q) + fix, schema=form, heat=0.6 if not r else 0.5, most=2600))
         seen = look([(f"idea{i + 1}-{r}", shot(tries[i])) for i in todo], folder)
         for i in todo:
             tries[i].faults, tries[i].sheet = seen[f"idea{i + 1}-{r}"]
@@ -161,4 +185,4 @@ def invent(b: Brain, line: str, dur: float, folder: Path, *, story: str = "", wo
         todo = [i for i in todo if tries[i].faults]
         if not todo:
             break
-    return sorted(tries, key=lambda q: -q.score)
+    return sorted((max([q, *older[i]], key=lambda x: x.score) for i, q in enumerate(tries)), key=lambda q: -q.score)
