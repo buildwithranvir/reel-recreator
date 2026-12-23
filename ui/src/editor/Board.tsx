@@ -115,6 +115,48 @@ function Graphic({ v, g, shape, at }: { v: MadeVideo; g: BoardGraphic; shape: Vi
   return <video ref={r} muted playsInline preload="auto" className="h-full w-full object-contain" src={api.videoGraphic(v.id, g.id, shape, g.files[shape] ?? "")} onLoadedMetadata={(e) => (e.currentTarget.currentTime = at ?? 0)} />;
 }
 
+/** Small pictures come two at a time: a browser opens only six connections, and the film must not wait for them. */
+const there = new Set<string>();
+const queue: { url: string; done: () => void }[] = [];
+let loading = 0;
+function next() {
+  while (loading < 2 && queue.length) {
+    const q = queue.shift()!;
+    if (there.has(q.url)) {
+      q.done();
+      continue;
+    }
+    loading++;
+    const i = new Image();
+    i.onload = i.onerror = (e) => {
+      loading--;
+      if (typeof e !== "string" && e.type === "load") {
+        there.add(q.url);
+        q.done();
+      }
+      next();
+    };
+    i.src = q.url;
+  }
+}
+function useStill(url: string): React.CSSProperties {
+  const [, show] = useState("");
+  useEffect(() => {
+    if (!url || there.has(url)) return;
+    const q = { url, done: () => show(url) };
+    queue.push(q);
+    next();
+    return () => {
+      const k = queue.indexOf(q);
+      if (k >= 0) queue.splice(k, 1);
+    };
+  }, [url]);
+  return url && there.has(url) ? { backgroundImage: `url("${url}")` } : {};
+}
+function Still({ url }: { url: string }) {
+  return <span aria-hidden className="absolute inset-0 bg-cover bg-center" style={useStill(url)} />;
+}
+
 const ROW = "relative border-t border-white/15";
 
 function Tracks({ v, b, t, shape, sel, onGo, onPick }: { v: MadeVideo; b: VideoBoard; t: number; shape: VideoShape; sel: Pick; onGo: (t: number) => void; onPick: (s: Pick, at: number) => void }) {
@@ -155,7 +197,7 @@ function Tracks({ v, b, t, shape, sel, onGo, onPick }: { v: MadeVideo; b: VideoB
               <button key={g.id} type="button" data-testid="block-graphic" title={g.see || g.text} onClick={() => onPick({ kind: "graphic", id: g.id }, g.a + (g.b - g.a) * 0.7)} style={at(g.a, g.b)}
                 className={`absolute inset-y-1.5 overflow-hidden rounded-lg text-left text-[14px] leading-tight ${on("graphic", g.id)} ${g.leaving || g.state === "gone" ? "border-2 border-dashed border-white/40 text-white/75" : g.state === "done" ? "bg-sun text-ink" : g.state === "making" ? "bg-sun/35 text-white" : "border-2 border-dashed border-sun/70 text-white"}`}>
                 {g.files[shape] && !g.leaving && g.state !== "gone"
-                  ? <video muted preload="metadata" tabIndex={-1} className="h-full w-full object-cover" src={`${api.videoGraphic(v.id, g.id, shape, g.files[shape]!)}#t=${((g.b - g.a) * 0.7).toFixed(1)}`} />
+                  ? <Still url={`${api.videoGraphic(v.id, g.id, shape, g.files[shape]!)}&still=true`} />
                   : <span className="block p-1.5">{g.leaving || g.state === "gone" ? "Removed" : g.state === "making" ? doing?.what ?? "Being made" : g.state === "empty" ? "You are seen" : "Graphic, waiting"}</span>}
               </button>
             ))}
@@ -164,8 +206,9 @@ function Tracks({ v, b, t, shape, sel, onGo, onPick }: { v: MadeVideo; b: VideoB
             {said.map((x, i) => {
               const end = said[i + 1]?.at ?? b.seconds;
               return (
-                <button key={x.id} type="button" data-testid="block-line" title={x.text} onClick={() => onPick({ kind: "line", id: x.id }, x.at! + 0.05)} style={{ ...at(x.at!, end), backgroundImage: `url("${api.videoFrame(v.id, x.clip, Math.round((x.from + 0.5) * 2) / 2)}")` }}
-                  className={`absolute inset-y-1.5 overflow-hidden rounded-lg bg-white/20 bg-cover bg-center text-left text-[14px] leading-tight ${on("line", x.id)} ${x.wanted ? "" : "opacity-30"}`}>
+                <button key={x.id} type="button" data-testid="block-line" title={x.text} onClick={() => onPick({ kind: "line", id: x.id }, x.at! + 0.05)} style={at(x.at!, end)}
+                  className={`absolute inset-y-1.5 overflow-hidden rounded-lg bg-white/20 text-left text-[14px] leading-tight ${on("line", x.id)} ${x.wanted ? "" : "opacity-30"}`}>
+                  <Still url={(end - x.at!) * px >= 40 ? api.videoFrame(v.id, x.clip, Math.round((x.from + 0.5) * 2) / 2) : ""} />
                   <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1.5 py-0.5">{x.text}</span>
                 </button>
               );

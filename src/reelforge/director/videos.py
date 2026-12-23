@@ -303,12 +303,20 @@ class Maker:
         clips = _load(p)["clips"]
         if not 0 <= clip < len(clips) or not 0 <= at < 36000:
             raise ReelForgeError("There is no such picture.", "")
-        f = p / "work" / "frames" / f"{clip}-{round(at * 10)}.jpg"
+        return self._still(Path(clips[clip]), at, p / "work" / "frames" / f"{clip}-{round(at * 10)}.jpg")
+
+    def graphic_still(self, vid: str, gid: str, shape: str) -> Path:
+        g = self.graphic(vid, gid, shape)
+        sec = float(ffmpeg.ffprobe_json(g).get("format", {}).get("duration") or 1)
+        return self._still(g, sec * 0.7, folder(vid) / "work" / "frames" / f"{g.stem}.jpg")
+
+    @staticmethod
+    def _still(src: Path, at: float, f: Path) -> Path:
         with _frames:  # one after the other: the laptop has a video to make
             if not f.is_file():
                 f.parent.mkdir(parents=True, exist_ok=True)
                 half = f.with_name(f.stem + ".part.jpg")
-                ffmpeg.ffmpeg(["-ss", f"{at:.2f}", "-i", clips[clip], "-frames:v", "1", "-vf", "scale=-2:270", "-q:v", "4", str(half)], what="picture for the timeline")
+                ffmpeg.ffmpeg(["-ss", f"{at:.2f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=-2:270", "-q:v", "4", str(half)], what="picture for the timeline")
                 half.replace(f)
         return f
 

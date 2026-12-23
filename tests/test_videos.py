@@ -206,7 +206,8 @@ def test_reading_the_progress_never_breaks_the_work(tmp_path):
     assert videos._load(tmp_path)["n"] == 59
 
 
-def test_the_timeline_and_changes_from_the_page(talk, monkeypatch):
+def test_the_timeline_and_changes_from_the_page(talk, tmp_path, monkeypatch):
+    home = tmp_path / "home"
     from reelforge.director import edits
     ran = []
 
@@ -234,6 +235,13 @@ def test_the_timeline_and_changes_from_the_page(talk, monkeypatch):
     b = talk.get(f"{at}/board").json()
     assert b["v"] == b["made"] == 1 and b["graphics"][0]["files"] == {"wide": "g"} and str(videos.root()) not in json.dumps(b)
     assert talk.get(f"{at}/graphic", params={"id": "0:0.1", "shape": "wide"}).content == b"graphic"
+    monkeypatch.setattr(videos.Maker, "_still", staticmethod(lambda src, at, f: src))
+    monkeypatch.setattr(videos.ffmpeg, "ffprobe_json", lambda p: {})
+    assert talk.get(f"{at}/graphic", params={"id": "0:0.1", "still": True}).headers["content-type"] == "image/jpeg"
+    monkeypatch.undo()
+    monkeypatch.setenv("REELFORGE_HOME", str(home))
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (None, "Gemma"))
     assert talk.get(f"{at}/graphic", params={"id": "nothing", "shape": "wide"}).status_code == 400
     assert talk.get(f"{at}/frame", params={"clip": 0, "at": 0.4}).content[:2] == b"\xff\xd8"
     assert talk.get(f"{at}/frame", params={"clip": 7, "at": 0.4}).status_code == 400

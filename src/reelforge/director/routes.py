@@ -60,7 +60,9 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         return await run_in_threadpool(maker.board, vid)
 
     @app.get("/api/director/videos/{vid}/graphic")
-    def graphic(vid: str, id: str, shape: str = "wide") -> FileResponse:
+    def graphic(vid: str, id: str, shape: str = "wide", still: bool = False) -> FileResponse:
+        if still:
+            return FileResponse(maker.graphic_still(vid, id, shape), media_type="image/jpeg", headers={"cache-control": "max-age=86400"})
         return FileResponse(maker.graphic(vid, id, shape), media_type="video/mp4")
 
     @app.get("/api/director/videos/{vid}/frame")
