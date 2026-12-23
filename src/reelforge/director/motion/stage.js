@@ -23,6 +23,7 @@ window.setup = async (job) => {
   root.dataset.ground = clear ? "" : theme.ground || "";
   root.dataset.letters = theme.letters || "";
   if (clear) root.style.setProperty("--halo", "20px"); // light must not leave the sheet of glass
+  if (clear) root.dataset.clear = "1";
   for (const [k, v] of Object.entries(theme.vars || {})) root.style.setProperty("--" + k, v);
   document.getElementById("fonts").textContent = (theme.fonts || [])
     .map((f) => `@font-face{font-family:"${f.name}";src:url("${f.url}");font-weight:${f.weight}}`).join("");

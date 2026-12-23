@@ -117,6 +117,15 @@ def _words(t: str) -> set[str]:
     return {w for w in re.findall(r"[a-z]{4,}", t.lower())}
 
 
+def _still_right(q: dict) -> bool:
+    """The rules grow. An old design that breaks one of today's is not shown as an example any more."""
+    from . import invent
+    try:
+        return not invent.faults(q["plan"], q["line"], place=q.get("place", "full"))
+    except (KeyError, TypeError):
+        return False
+
+
 def examples(line: str, place: str, pick: random.Random, n: int = 2) -> list[dict]:
     """Its own best designs for similar moments, of different layouts."""
     side = place != "full"
@@ -125,7 +134,9 @@ def examples(line: str, place: str, pick: random.Random, n: int = 2) -> list[dic
     L.sort(key=lambda q: -(len(W & _words(q["line"])) * 0.6 + q["score"] * 0.35 + pick.random() * 1.5))
     out: list[dict] = []
     for q in L:
-        if len(out) < n and q["plan"].get("layout") not in {x["plan"].get("layout") for x in out}:
+        if len(out) == n:
+            break
+        if q["plan"].get("layout") not in {x["plan"].get("layout") for x in out} and _still_right(q):
             out.append(q)
     return out
 

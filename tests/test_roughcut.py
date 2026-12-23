@@ -118,3 +118,13 @@ def test_a_thought_of_a_long_line_can_go_alone():
     assert len(less.pieces) == 2 and "memory" not in " ".join(p.text for p in less.pieces) and not less.lines[3].keep
     gone = full.lines[3]
     assert less.pieces[0].b <= gone.a + 0.01 and less.pieces[1].a >= gone.b - 0.01
+
+
+def test_a_click_in_a_quiet_clip_is_not_a_word():
+    """A clip that is mostly silence: the click is far below the voice, yet louder than the room."""
+    h = talk("One two three.", 6, "I wrote it.", 9)
+    k = int((h.words[2].b + 1) / 0.01)
+    h.loud[k:k + 60] = float(max(h.level(w.a, w.b).max() for w in h.words)) - 13
+    h.words.insert(3, Said("so", k * 0.01, k * 0.01 + 1.7, 0.97))
+    settle(h)
+    assert not any(w.text == "so" and w.a < h.words[-3].a - 0.5 for w in h.words)

@@ -358,7 +358,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
     doing.result(f"{raw:.0f} seconds became {total:.0f}, {gone} of {len(cut.lines)} lines left out")
     (work / "script.json").write_text(json.dumps({"seconds": total, "raw": raw, "unsure": cut.unsure,
         "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    notes += [f"check: {u}" for u in cut.unsure]
+    notes += ["check: " + " ".join(hinglish.letters(w) if listen.hindi(w) else w for w in u.split(" ")) for u in cut.unsure]
     film, wave, t = [], [], 0.0
     for p in cut.pieces:
         film.append({"clip": p.clip, "from": p.a, "a": round(t, 3), "b": round(t + p.b - p.a, 3), "text": p.text})
@@ -488,7 +488,12 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         for w, *_ in ((p[0],) for p in pairs):
             sizes.pop(w.id, None)
         text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big())
-        heads = [x for l, r, a, b in pairs for x in polish.beside_head(a, b, l, r, polish.framed(C[next(p["clip"] for p in reversed(film) if p["a"] <= a)], *assemble.SIZES["wide"]))]
+        heads = []
+        for l, r, a, b in pairs:
+            p = next(p for p in reversed(film) if p["a"] <= a)
+            c = C[p["clip"]]
+            room = polish.head_room(c, p["from"] + a - p["a"], min(b, p["b"]) - a) if polish.can_cut_out() else None
+            heads += polish.beside_head(a, b, l, r, polish.framed(c, *assemble.SIZES["wide"]), room)
         segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words))
         doing.result(f"{len(text)} words, {len(sizes)} of them large, {len(G)} full graphics, {len(A)} beside you")
         step(0.3, "mixing the sound")

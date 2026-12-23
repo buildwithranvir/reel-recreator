@@ -110,7 +110,9 @@ def test_mistakes_are_remembered_and_fade_when_they_stop():
     assert learn.advice() == ""
 
 
-def test_only_good_work_becomes_an_example_and_it_stays_varied():
+def test_only_good_work_becomes_an_example_and_it_stays_varied(monkeypatch):
+    from reelforge.director import invent
+    monkeypatch.setattr(invent, "faults", lambda p, *a, **k: p.get("broken", []))
     learn.worked("bad one", plan(), 3, "full")
     for i in range(learn.BEST + 20):
         learn.worked(f"line about laptops number {i}", plan("row" if i % 5 else "hub"), 7 + i % 3 / 10, "full")
@@ -118,6 +120,8 @@ def test_only_good_work_becomes_an_example_and_it_stays_varied():
     assert len(B) == learn.BEST and sum(q["plan"]["layout"] == "hub" for q in B) == 20
     E = learn.examples("something about laptops", "full", random.Random(1))
     assert len({q["plan"]["layout"] for q in E}) == 2 and learn.examples("x", "right", random.Random(1)) == []
+    learn.change(lambda d: [q["plan"].update(broken=["a new rule"]) for q in d["best"]])
+    assert learn.examples("something about laptops", "full", random.Random(1)) == []  # what breaks a rule of today is not taught any more
 
 
 def test_practice_stops_at_once_when_the_user_needs_the_computer():

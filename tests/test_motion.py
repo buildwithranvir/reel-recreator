@@ -106,3 +106,7 @@ def test_started_programs_are_found_and_kept_at_full_speed():
         assert speed.full(p.pid) and speed.full(grandchild) and not speed.full(0)
     finally:
         p.communicate("\n")
+
+
+def test_a_number_with_its_unit_is_a_number():
+    assert M.numbers("Used of 16GB") == {16.0} and M.numbers("4K, 2x, 60 lines") == {4000.0, 2.0, 60.0} and not M.numbers("GPT4o, h264")

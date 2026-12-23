@@ -89,7 +89,7 @@ _ONES = "zero one two three four five six seven eight nine ten eleven twelve thi
 _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 _BIG = {"hundred": 100, "thousand": 1_000, "lakh": 100_000, "million": 1_000_000, "crore": 10_000_000, "billion": 1_000_000_000, "trillion": 1_000_000_000_000}
 _SHORT = {"k": 1e3, "m": 1e6, "b": 1e9, "t": 1e12, "x": 1}
-_NUM = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?(k|m|b|t|x)?(?![a-z])", re.I)
+_NUM = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s?(k|m|b|t|x)?(?:(?![a-z])|(?=(?:[kmgt]b|ms|hz|fps|px|km|kg|cm|mm|hrs?|mins?|secs?|rs)\b))", re.I)  # "16GB" is a number too
 
 
 def numbers(text: str) -> set[float]:

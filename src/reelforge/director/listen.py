@@ -156,6 +156,8 @@ def settle(h: Heard) -> Heard:
     """Whisper often dates the first word after a silence into the silence, and sometimes hears words where there are none. The sound itself knows better."""
     on = h.loud > h.quiet
     talk = float(np.percentile(h.loud, 85)) if len(h.loud) else -20.0
+    tops = [float(h.level(w.a, w.b).max()) for w in h.words if h.level(w.a, w.b).size]
+    talk = max(talk, float(np.median(tops)) - 1) if tops else talk  # in a clip that is mostly silence only the words themselves tell how loud the voice is
     out: list[Said] = []
     for i, w in enumerate(h.words):
         lo, hi = int(w.a / STEP), max(int(w.a / STEP) + 1, int(w.b / STEP))

@@ -173,18 +173,19 @@ def _canvas(W: int, H: int) -> fx.Canvas:
     return fx.Canvas(W, H)
 
 
-def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float]) -> list[dict]:
+def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float], head: tuple[float, float] | None = None) -> list[dict]:
     """Two big words, one on each side of the head and behind the person."""
     W, H = SIZES["wide"]
     lx, rx = 0.035 * W, 0.965 * W
     gap = 0.115 * W
-    rl, rr = face[0] * W - gap - lx, rx - (face[0] * W + gap)
+    il, ir = (face[0] * W - gap, face[0] * W + gap) if head is None else (head[0] * W, head[1] * W)  # where the head begins and ends
+    rl, rr = il - lx, rx - ir
     T = [clean(L.text).upper(), clean(R.text).upper()]
     size = 300
     while size > 90 and (width(T[0], HEAVY, size, -0.05) > rl or width(T[1], HEAVY, size, -0.05) > rr):
         size -= 6
     y = face[1] * H + size * 0.38
-    x = (lx + (rl - width(T[0], HEAVY, size, -0.05)) / 2, face[0] * W + gap + (rr - width(T[1], HEAVY, size, -0.05)) / 2)
+    x = (lx + (rl - width(T[0], HEAVY, size, -0.05)) / 2, ir + (rr - width(T[1], HEAVY, size, -0.05)) / 2)
     return [{"t": t, "font": HEAVY, "size": size, "track": -0.05, "key": 3, "x": round(q, 1), "y": round(y, 1), "a": round(w.a * FPS), "b": round(b * FPS), "style": "invert"} for t, q, w in zip(T, x, (L, R))]
 
 
@@ -467,6 +468,33 @@ def _reading(s: dict, n: int) -> list[str]:
     if not m or turn not in (0, 180) or assemble.codec()[1] != "h264_nvenc":
         return [*s["src"], "-an", "-vf", f"fps={FPS},{s['chain']}", "-frames:v", str(n)]
     return ["-noautorotate", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", *s["src"], "-an", "-vf", f"scale_cuda={m[1]}:{m[2]}:interp_algo=lanczos:format=nv12,hwdownload,format=nv12,{'hflip,vflip,' if turn else ''}fps={FPS},{m[3]}", "-frames:v", str(n)]
+
+
+def head_room(c: Clip, ss: float, seconds: float) -> tuple[float, float] | None:
+    """How far the head reaches to the left and right during these seconds, 0..1 of the picture, so that no letter disappears behind the hair."""
+    face, person, L, R = framed(c, *SIZES["wide"]), Person(), [], []
+    r = Reel(["-ss", f"{ss:.3f}", "-t", f"{seconds:.3f}", "-i", str(c.path), "-an", "-vf", f"fps=4,{assemble.framing(c, *SMALL, 1.0)}"], *SMALL)
+    try:
+        while (pic := r.peek()) is not None:
+            r.next()
+            person.rec, person.warm = [None] * 4, False
+            m = person(pic)
+            h, w = m.shape[:2]
+            on = (m[int(max(0, face[1] - 0.1) * h):int((face[1] + 0.06) * h)] > 0.5).any(axis=0)
+            near = np.flatnonzero(on[int(max(0, face[0] - 0.12) * w):int((face[0] + 0.12) * w)])
+            if not len(near):
+                continue
+            x = y = int(max(0, face[0] - 0.12) * w) + int(near[len(near) // 2])
+            while x > 0 and on[x - 1]:
+                x -= 1
+            while y < w - 1 and on[y + 1]:
+                y += 1
+            L.append(x / w), R.append(y / w)
+    finally:
+        r.close()
+    if not L or not 0.2 < min(L) < max(R) < 0.8:  # a raised arm, or no head found
+        return None
+    return min(L) - 0.012, max(R) + 0.012
 
 
 def in_the_way(c: Clip, ss: float, seconds: float, side: str) -> float:
