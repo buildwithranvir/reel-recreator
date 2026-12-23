@@ -399,8 +399,15 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
     tell(0.76, "preparing the picture", step="film", raw=round(raw, 1), cut=round(total, 1))
     look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
     doing.say("Finding your face in every clip, so that you are framed well")
-    C = [assemble.look_at(p) for p in o.clips]
-    over = [(i.a, i.b, assemble.look_at(o.extra[i.clip]), i.start) for i in shown]
+
+    def looked(p: Path) -> assemble.Clip:
+        d = _keep(work / "seen" / f"face-{_file(p)}.json", lambda: (lambda c: [c.w, c.h, list(c.face), c.bright])(assemble.look_at(p)))
+        return assemble.Clip(p, d[0], d[1], tuple(d[2]), d[3])
+    C = []
+    for i, p in enumerate(o.clips):
+        doing.now(p.name, i + 1, N)
+        C.append(looked(p))
+    over = [(i.a, i.b, looked(o.extra[i.clip]), i.start) for i in shown]
     v = assemble.voice(o.clips, cut.pieces)
     out = {}
     for n, shape in enumerate(o.shapes):

@@ -213,10 +213,53 @@ export interface MadeVideo {
   progress: Progress | null;
   /** connections to other computers open right now; null: not known */
   outside: number | null;
+  /** name of the finished file: changes with every new version */
+  file: string;
   shapes: VideoShape[];
   files: VideoShape[];
 }
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
+export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }
+export interface BoardGraphic {
+  id: string;
+  a: number;
+  b: number;
+  text: string;
+  state: "waiting" | "making" | "done" | "empty" | "gone";
+  leaving: boolean;
+  see: string;
+  note: string;
+  words: Record<string, string>;
+  asked?: string[];
+  files: Partial<Record<VideoShape, string>>;
+}
+/** Everything the timeline shows. */
+export interface VideoBoard {
+  seconds: number;
+  clips: string[];
+  film: { clip: number; from: number; a: number; b: number }[];
+  wave: number[];
+  lines: BoardLine[];
+  graphics: BoardGraphic[];
+  subtitles?: Partial<Record<VideoShape, { a: number; b: number; text: string; ids: string[] }[]>>;
+  subtitles_on: boolean;
+  broll?: { a: number; b: number; name: string }[];
+  requests: { id: string; text: string; state: "waiting" | "done" | "failed"; answer: string }[];
+  /** v: changes so far; made: how many of them are in the finished video */
+  v: number;
+  made: number;
+  undo: boolean;
+}
+export type EditOp =
+  | { do: "undo" }
+  | { do: "line"; id: string; keep: boolean }
+  | { do: "graphic_gone"; id: string; gone: boolean }
+  | { do: "graphic_ask"; id: string; text: string }
+  | { do: "graphic_new"; id: string }
+  | { do: "graphic_words"; id: string; words: Record<string, string> }
+  | { do: "add"; line: string; text: string }
+  | { do: "words"; ids: string[]; text: string }
+  | { do: "subtitles"; on: boolean };
 /** One thing the tool did or is doing (live). */
 export interface Doing {
   what: string;
@@ -360,7 +403,12 @@ export const api = {
   makeVideo: (shapes: VideoShape[], subtitles: boolean) => rf("/api/director/videos", json("POST", { shapes, subtitles })).then((r) => handle<{ id: string }>(r)),
   videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
-  videoUrl: (id: string, shape: VideoShape, save = false) => u(`/api/director/videos/${id}/${shape}.mp4${save ? "?save=true" : ""}`),
+  videoUrl: (id: string, shape: VideoShape, save = false, file = "") => u(`/api/director/videos/${id}/${shape}.mp4?${save ? "save=true" : `f=${file}`}`),
+  videoBoard: (id: string) => rf(`/api/director/videos/${id}/board`).then((r) => handle<VideoBoard>(r)),
+  videoEdit: (id: string, op: EditOp) => rf(`/api/director/videos/${id}/edit`, json("POST", op)).then((r) => handle<VideoBoard>(r)),
+  videoAsk: (id: string, text: string) => rf(`/api/director/videos/${id}/ask`, json("POST", { text })).then((r) => handle<VideoBoard>(r)),
+  videoFrame: (id: string, clip: number, at: number) => u(`/api/director/videos/${id}/frame?clip=${clip}&at=${at}`),
+  videoGraphic: (id: string, graphic: string, shape: VideoShape, file: string) => u(`/api/director/videos/${id}/graphic?id=${encodeURIComponent(graphic)}&shape=${shape}&f=${file}`),
   directorThumb: (from: Shelf, id: string) => u(`/api/director/${from}/${id}/thumb`),
   saveBrand: (b: Partial<Omit<Brand, "words" | "stock_key">> & { words?: string; stock_key?: string }) => rf("/api/director/brand", json("PUT", b)).then((r) => handle<Brand>(r)),
   saveLogo: (which: "light" | "dark", form: FormData) => rf(`/api/director/brand/logo/${which}`, { method: "POST", body: form }).then((r) => handle<Brand>(r)),

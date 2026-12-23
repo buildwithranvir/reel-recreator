@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type Director, type MadeVideo, type Step, type VideoShape } from "../api";
+import Board from "./Board";
 
 const time = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
 const SHAPES: { id: VideoShape; name: string; hint: string; box: string }[] = [
@@ -14,6 +15,12 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
   const talking = d.clips.filter((c) => c.kind === "talking" && !c.missing);
   const now = d.videos.find((v) => v.state === "working" || v.state === "waiting");
   const older = d.videos.filter((v) => v !== now);
+  const [open, setOpen] = useState<string | null>(null);
+  const making = now?.id;
+  useEffect(() => {
+    if (making) setOpen(making);  // and it stays open when the video is done
+  }, [making]);
+  const shown = now ?? older.find((v) => v.id === open);
   const raw = talking.reduce((n, c) => n + (c.seconds ?? 0), 0);
   const flip = (s: VideoShape) => setShapes((L) => (L.includes(s) ? L.filter((x) => x !== s) : [...L, s]));
   return (
@@ -48,9 +55,10 @@ export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<un
           </div>
         </div>
       )}
+      {shown && <Board key={shown.id} v={shown} act={act} />}
       {older.length > 0 && (
         <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
-          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} />)}
+          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
         </ul>
       )}
     </section>
@@ -177,7 +185,7 @@ function local(n: number | null): string {
   return n === 0 ? " Checked while it works: no connection to the internet is open." : ` The app has ${n} connection${n > 1 ? "s" : ""} to the internet open right now. Making the video does not need any.`;
 }
 
-function Made({ v, act, busy }: { v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean }) {
+function Made({ v, act, busy, open, onOpen }: { v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean; open: boolean; onOpen: () => void }) {
   const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
   const show = v.files.includes(shape) ? shape : v.files[0];
   return (
@@ -188,11 +196,12 @@ function Made({ v, act, busy }: { v: MadeVideo; act: (p: Promise<unknown>) => vo
       </div>
       {show ? (
         <>
-          <video key={show} controls preload="metadata" className="mt-4 max-h-[62vh] w-full rounded-2xl bg-black" src={api.videoUrl(v.id, show)} />
+          <video key={show + v.file} controls preload="metadata" className="mt-4 max-h-[62vh] w-full rounded-2xl bg-black" src={api.videoUrl(v.id, show, false, v.file)} />
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
             {v.files.length > 1 && v.files.map((s) => (
               <button key={s} type="button" aria-pressed={s === show} className={s === show ? "font-semibold underline underline-offset-4" : "hover:underline"} onClick={() => setShape(s)}>{s === "wide" ? "YouTube" : "Reels"}</button>
             ))}
+            {!busy && <button type="button" className="btn hover:bg-white/15" data-testid="open-board" onClick={onOpen}>{open ? "Close the timeline" : "Edit in the timeline"}</button>}
             <a className="btn" href={api.videoUrl(v.id, show, true)}>Save the video</a>
             <span className="text-white/75">
               {v.raw && v.seconds ? `${time(v.raw)} became ${time(v.seconds)}` : ""}

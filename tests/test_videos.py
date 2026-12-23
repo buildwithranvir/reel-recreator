@@ -1,4 +1,5 @@
 """Making a video from the page: start, stop, go on, delete; and what a creator's style leads to."""
+import json
 import threading
 import time
 
@@ -203,3 +204,47 @@ def test_reading_the_progress_never_breaks_the_work(tmp_path):
         over.set()
         t.join()
     assert videos._load(tmp_path)["n"] == 59
+
+
+def test_the_timeline_and_changes_from_the_page(talk, monkeypatch):
+    from reelforge.director import edits
+    ran = []
+
+    def run(o, work, open_, tell):
+        ran.append(edits.Edits(work).read()["v"])
+        g = work / "g.mp4"
+        work.mkdir(parents=True, exist_ok=True)
+        g.write_bytes(b"graphic")
+        edits.write(work / "board.json", {"seconds": 1, "lines": [{"id": "0:0.1", "ids": ["0:0.1"], "text": "hello", "keep": True}], "words": [["0:0.1", "hello"]],
+                                          "graphics": [{"id": "0:0.1", "a": 0, "b": 1, "text": "hello", "state": "done", "words": {}, "files": {"wide": str(g)}}]})
+        tell(0.5, "listening")
+        if len(ran) == 1:
+            edits.Edits(work).change(lambda d: d.update(subtitles=False))  # in the very last moment
+            v = 0
+        else:
+            v = ran[-1]
+        (work / "final-wide.mp4").write_bytes(b"video %d" % len(ran))
+        return {"files": {"wide": str(work / "final-wide.mp4")}, "seconds": 1, "raw": 1, "notes": [], "graphics": {"wide": []}, "v": v}
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (None, "Gemma"))
+    vid = talk.post("/api/director/videos", json={"shapes": ["wide"]}).json()["id"]
+    at = f"/api/director/videos/{vid}"
+    v = wait(talk, "done")
+    assert ran == [0, 1] and v["version"] == 1 and talk.get(f"{at}/wide.mp4").content == b"video 2"  # what was changed at the end is in it
+    b = talk.get(f"{at}/board").json()
+    assert b["v"] == b["made"] == 1 and b["graphics"][0]["files"] == {"wide": "g"} and str(videos.root()) not in json.dumps(b)
+    assert talk.get(f"{at}/graphic", params={"id": "0:0.1", "shape": "wide"}).content == b"graphic"
+    assert talk.get(f"{at}/graphic", params={"id": "nothing", "shape": "wide"}).status_code == 400
+    assert talk.get(f"{at}/frame", params={"clip": 0, "at": 0.4}).content[:2] == b"\xff\xd8"
+    assert talk.get(f"{at}/frame", params={"clip": 7, "at": 0.4}).status_code == 400
+    b = talk.post(f"{at}/edit", json={"do": "line", "id": "0:0.1", "keep": False}).json()
+    assert b["v"] == 2 and b["made"] == 1 and not b["lines"][0]["wanted"] and b["undo"] and len(ran) == 2  # it waits for the button
+    assert talk.post(f"{at}/edit", json={"do": "line", "id": "5:5", "keep": False}).status_code == 400
+    assert talk.post(f"{at}/edit", json={"do": "undo"}).json()["lines"][0]["wanted"]
+    assert talk.post(f"{at}/ask", json={"text": "  "}).status_code == 400
+    assert talk.post(f"{at}/ask", json={"text": "make it nicer"}).json()["requests"][0]["text"] == "make it nicer"
+    for _ in range(100):
+        if len(ran) == 3 and talk.get("/api/director").json()["videos"][0]["state"] == "done":
+            break
+        time.sleep(0.05)
+    assert ran == [0, 1, 4] and len(list((videos.root() / vid).glob("*.mp4"))) == 1  # a request starts by itself, old versions go
