@@ -53,8 +53,8 @@ def test_questions_and_answers(nvidia, tmp_path):
     with doing.told(said.append):
         assert k.ask("You count.", "How many?", schema=FORM, images=[pic], most=2200) == {"n": 5}
     who, body = got[0]
-    assert who == f"Bearer {KEY}" and body["model"] == "moonshotai/kimi-k3" and body["reasoning_effort"] == "high"
-    assert set(body) <= {"model", "messages", "max_tokens", "temperature", "stream", "reasoning_effort", "seed"}  # it refuses everything else
+    assert who == f"Bearer {KEY}" and body["model"] == "moonshotai/kimi-k3.1-pro" and body["reasoning_effort"] == "high"
+    assert set(body) <= {"model", "messages", "max_tokens", "stream", "reasoning_effort", "seed"}  # it refuses everything else
     assert body["messages"][1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
     assert any("thinking" in s.get("detail", "") for s in said) and KEY not in json.dumps(said)
     answers += [(429, ""), (503, ""), (200, "no json"), (200, '{"n": 2}')]
@@ -100,6 +100,9 @@ def test_the_key_is_tried_kept_and_never_shown(app, nvidia):  # noqa: F811
     r = put(kimi_key=KEY)
     assert r.json()["kimi_key"] is True and KEY not in r.text + app.get("/api/director").text
     assert shelf.kimi_key() == KEY and shelf.stock_key() == "p" * 30  # one key does not push out the other
+    answers.append((410, ""))  # the model was taken away: that is not the fault of the key
+    r = put(kimi_key="nvapi-" + "y" * 40)
+    assert r.status_code == 400 and "taken this version" in r.text and shelf.kimi_key() == KEY
     assert put(kimi_key="with a space").status_code == 400
     assert put(kimi_key="").json()["kimi_key"] is False and shelf.stock_key()
 

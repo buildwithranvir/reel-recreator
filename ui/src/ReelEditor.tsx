@@ -311,7 +311,7 @@ function MyBrand({ brand, onSaved, onError }: { brand: Brand; onSaved: (b: Brand
               </span>
             </label>
             <p className="mt-1 text-[15px] text-soft">
-              Free from <a className="link" href="https://build.nvidia.com/moonshotai/kimi-k3" target="_blank" rel="noreferrer">build.nvidia.com</a>, for testing only. The key is kept on this laptop and is tried out when you save it.
+              Free from <a className="link" href="https://build.nvidia.com/moonshotai/kimi-k3_1-pro" target="_blank" rel="noreferrer">build.nvidia.com</a>, for testing only. The key is kept on this laptop and is tried out when you save it.
               {brand.kimi_key && <> <button type="button" className="link" onClick={() => save(api.saveBrand({ kimi_key: "" }))}>Remove the key</button></>}
             </p>
           </form>

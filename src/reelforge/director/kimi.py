@@ -1,4 +1,4 @@
-"""Kimi K3, a very large model at NVIDIA, reached over the internet with the user's own free key. Never used unless the user chose it for a video.
+"""Kimi K3.1 Pro, a very large model at NVIDIA, reached over the internet with the user's own free key. Never used unless the user chose it for a video.
 
 What goes there: the words of the script, and test pictures of the graphics. Clips, voice and finished videos stay on the laptop.
 """
@@ -17,7 +17,8 @@ from ..errors import ReelForgeError
 from . import doing
 
 log = logging.getLogger(__name__)
-URL, MODEL = "https://integrate.api.nvidia.com/v1/chat/completions", "moonshotai/kimi-k3"
+URL, MODEL = "https://integrate.api.nvidia.com/v1/chat/completions", "moonshotai/kimi-k3.1-pro"
+GONE = ("NVIDIA has taken this version of Kimi away.", "Your key is fine. The app needs the name of the newer version. Gemma still works.")
 GAP = 1.6  # seconds between two questions: the free access allows forty a minute
 
 
@@ -140,7 +141,9 @@ class Kimi:
                     raise ReelForgeError("NVIDIA did not accept your key.", "Make a new one on build.nvidia.com and paste it under My brand.") from None
                 if e.code == 402:
                     raise ReelForgeError("Your free use at NVIDIA is used up.", "Use Gemma for this video.") from None
-                if e.code in (400, 404, 410, 422):
+                if e.code in (404, 410):
+                    raise ReelForgeError(*GONE) from None
+                if e.code in (400, 422):
                     raise ReelForgeError(f"NVIDIA did not take the question ({e.code}).", "Kimi may have changed there. Gemma still works.") from None
                 why = "NVIDIA is busy" if e.code == 429 else f"NVIDIA has a problem ({e.code})"
             except json.JSONDecodeError:
@@ -151,13 +154,13 @@ class Kimi:
         raise ReelForgeError("Kimi could not be reached at NVIDIA.", "Check your internet and press Continue. What is finished was kept.")
 
     def ask(self, system: str, text: str, *, schema: dict | None = None, images: list[Path] = (), heat: float = 0.7, most: int = 2500, think: bool = False, seed: int = -1) -> str | dict:
-        """heat and most are for small models: Kimi has its own temperature, and needs room to think."""
+        """heat and most are for small models: Kimi does not take a temperature, and needs room to think."""
         doing.now("looking at the picture" if images else "reading the question", by="Kimi at NVIDIA")
         if schema:
             system += "\n\nAnswer with one JSON object and nothing else, exactly in this form (JSON Schema):\n" + json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
         parts = [{"type": "image_url", "image_url": {"url": f"data:image/{'png' if p.suffix == '.png' else 'jpeg'};base64," + base64.b64encode(p.read_bytes()).decode()}} for p in images]
         talk = [{"role": "system", "content": system}, {"role": "user", "content": [*parts, {"type": "text", "text": text}] if parts else text}]
-        body = {"model": MODEL, "messages": talk, "max_tokens": 32000, "temperature": 1.0, "stream": True, "reasoning_effort": "high" if most >= 2000 else "low"}
+        body = {"model": MODEL, "messages": talk, "max_tokens": 32000, "stream": True, "reasoning_effort": "high" if most >= 2000 else "low"}
         if seed >= 0:
             body["seed"] = seed
         for k in range(2):
@@ -184,6 +187,8 @@ def check(key: str) -> None:
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise ReelForgeError("NVIDIA does not accept this key.", "Copy it again, the whole of it. If it still fails, your account there may not be verified yet.") from None
+        if e.code in (404, 410):
+            raise ReelForgeError(*GONE) from None
         if e.code not in (429, 500, 502, 503, 504):
             raise ReelForgeError(f"The key could not be tried out (NVIDIA answered {e.code}).", "Try again in a few minutes.") from None
     except OSError:
