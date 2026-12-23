@@ -408,7 +408,7 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 
 Only use reels, songs and clips you have the right to use. Reel Recreator does not download anything from Instagram.
 
-Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only.
+Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only. The line icons in the motion graphics are Lucide (ISC, see `src/reelforge/director/motion/LICENSES.txt`), the logos are from Simple Icons (CC0; the logos stay their owners' trademarks).
 
 ---
 

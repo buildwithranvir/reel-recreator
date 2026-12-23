@@ -1,0 +1,12 @@
+import bars from "./bars.js";
+import browser from "./browser.js";
+import chat from "./chat.js";
+import code from "./code.js";
+import diagram from "./diagram.js";
+import list from "./list.js";
+import number from "./number.js";
+import title from "./title.js";
+import tokens from "./tokens.js";
+import versus from "./versus.js";
+import words from "./words.js";
+export default { bars, browser, chat, code, diagram, list, number, title, tokens, versus, words };
