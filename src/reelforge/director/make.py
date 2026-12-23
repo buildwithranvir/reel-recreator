@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..errors import ReelForgeError
-from . import assemble, broll, direct, invent, listen, motion, roughcut
+from . import assemble, broll, direct, hinglish, invent, listen, motion, roughcut
 from .listen import Heard, Said
 from .roughcut import same, plain
 
@@ -55,7 +55,7 @@ def _file(p: Path) -> str:
 
 
 def hear(clips: list[Path], names: list[str], work: Path, tell) -> list[Heard]:
-    files = [work / "heard" / f"{_file(p)}-{_stamp(names)}.json" for p in clips]
+    files = [work / "heard" / f"{_file(p)}-{_stamp(names, listen.VERSION)}.json" for p in clips]
     if any(listen.load(f) is None for f in files):
         with listen.Ears() as e:
             for i, (p, f) in enumerate(zip(clips, files)):
@@ -127,17 +127,29 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
     if not cut.pieces:
         raise ReelForgeError("Nobody talks in these clips.", "Choose clips in which you speak.")
     words = direct.spoken(cut, H)
-    S = direct.sentences(words)
+    heard = words
     total = sum(p.b - p.a for p in cut.pieces)
     (work / "script.json").write_text(json.dumps({"seconds": total, "raw": sum(h.seconds for h in H), "unsure": cut.unsure,
         "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
     notes += [f"check: {u}" for u in cut.unsure]
     shown: list[broll.Insert] = []
     made: dict[str, list[dict]] = {s: [] for s in o.shapes}
-    key = _stamp([s.text for s in S], o.share)
-    if brain is not None:
+    key = _stamp([w.text for w in heard], [round(w.a, 2) for w in heard], o.share, hinglish.ASK, hinglish.MEND, direct.CHOOSE)
+
+    def write(b) -> list[direct.Sentence]:
+        """The words as they are read: Hindi in English letters, misheard ones put right."""
+        nonlocal words
+        d = _keep(work / f"words-{key}-{b is not None}.json", lambda: (lambda W, told: {"words": [asdict(w) for w in W], "told": told})(*hinglish.mend(b, hinglish.roman(b, heard))))
+        words = [Said(**w) for w in d["words"]]
+        notes.extend(f"check: {t}" for t in d["told"])
+        return direct.sentences(words)
+
+    if brain is None:
+        write(None)
+    else:
         tell(0.13, "reading your script")
         with brain() as b:
+            S = write(b)
             plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
             M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
             if o.extra:
@@ -170,7 +182,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[[float, str], None] = 
         notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
         out[shape] = str(f)
     tell(0.98, "listening to the result")
-    notes += check_words(Path(next(iter(out.values()))), words, o.names)
+    notes += check_words(Path(next(iter(out.values()))), heard, o.names)
     r = {"files": out, "seconds": round(total, 2), "raw": round(sum(h.seconds for h in H), 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "took": round(time.time() - t0)}
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")

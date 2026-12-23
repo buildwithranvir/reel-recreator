@@ -15,11 +15,13 @@ UM = {"um", "umm", "ummm", "uh", "uhh", "uhm", "erm", "er", "hmm", "hm", "mhm", 
 TWICE = {"very", "really", "no", "yes", "so", "many", "bye", "ha", "had", "that", "much", "again", "way", "more", "never", "far", "blah", "wait", "please", "now", "go", "long"}  # said twice on purpose
 NUMBER = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "first", "second", "third", "fourth", "fifth", "last", "next", "not", "never", "no"}
 PAUSE = 0.6  # a longer silence ends a line
+# nobody ends a sentence on these: when a long silence follows, the speaker gave up and began again
+DANGLING = {"the", "a", "an", "to", "of", "and", "because", "that", "with", "for", "my", "your", "is", "are", "but", "कि", "और", "क्योंकि", "लेकिन", "जो", "का", "की", "के", "को", "में", "से", "तो"}
 AIR = 0.32  # longer silences inside the video are shortened to about this
 
 
 def plain(w: str) -> str:
-    return re.sub(r"[^\w']", "", w.lower())
+    return re.sub(r"[^\w'\u0900-\u0963\u0966-\u097f]", "", w.lower())  # the vowel signs of Hindi belong to the word
 
 
 @dataclass
@@ -120,9 +122,34 @@ def same(x: list[str], y: list[str]) -> tuple[float, list[tuple[str, str]]]:
     return 1 - D[n][m] / max(n, m, 1), swaps
 
 
+def hasty(p: Line) -> bool:
+    """A single word that is a sentence of its own."""
+    return p.text.endswith("!") or p.keys[0] in {"yes", "no", "okay", "ok", "right", "well", "first", "second", "third", "simple", "why", "how", "but", "and"}
+
+
+def restarts(L: list[Line]) -> None:
+    """"First of all it, it ... it reads the PDF": what the next line says again is taken off the end of the one before."""
+    for p, q in zip(L, L[1:]):
+        x, y = p.keys, q.keys
+        if p.clip != q.clip or p.whole or q.a - p.b > 6 or len(x) < 3:
+            continue
+        for n, more in sorted(((n, m) for n in range(1, min(10, len(x), len(y) - 1) + 1) for m in range(3)), key=lambda q: (-q[0], q[1])):
+            # more: up to two words that were still said before giving up ("firstly, Ollama, which ... firstly, Ollama")
+            if n + more <= len(x) and x[len(x) - n - more:len(x) - more] == y[:n] and (n > 1 or not more and x[-1] not in TWICE):
+                k = len(p.words) - n - more
+                p.cut += p.words[k:]
+                p.words = p.words[:k]
+                break
+
+
 def repeat(p: Line, q: Line) -> str:
     """Is q another try at p? "yes", "start" (p broke off and q says it whole), "maybe" or "" """
     x, y = p.keys, q.keys
+    near = p.clip == q.clip and q.a - p.b < 8
+    if near and x == y and 2 <= len(x) <= 3 and p.whole and q.whole:  # "Firstly, Ollama. Firstly, Ollama."
+        return "yes"
+    if near and len(x) == 1 and len(y) >= 4 and x[0] == y[0] and x[0] not in TWICE and not hasty(p):  # "Which? ... Which you can download"
+        return "start"
     if len(x) < 2 or len(y) < 2:
         return ""
     if len(x) < len(y) and not p.whole:
@@ -171,6 +198,8 @@ def rough(clips: list[Heard]) -> Cut:
     for x in L:
         clean(x)
     L = [x for x in L if x.words]
+    restarts(L)
+    L = [x for x in L if x.words]
     if not L:
         return Cut([], [], [])
     paces = sorted(len(x.words) / max(0.3, x.b - x.a) for x in L)
@@ -211,6 +240,15 @@ def rough(clips: list[Heard]) -> Cut:
                 x.why = x.why or f"a better take of this line is used ({best.score:.0f} against {x.score:.0f})"
         if not best.whole and len(g) > 1:
             unsure.append(f'No complete take: "{best.text}"')
+    for i, x in enumerate(L):  # began something and gave up: silence follows, and then something else
+        nxt = next((y for y in L[i + 1:] if y.clip == x.clip), None)
+        if x.keep and len(x.words) >= 2 and plain(x.words[-1].text) in DANGLING and not x.whole and (nxt is None or nxt.a - x.b > 2.0):
+            if len(x.words) >= 8:  # a whole thought with a loose end: only the end goes
+                while len(x.words) > 5 and plain(x.words[-1].text) in DANGLING:
+                    x.cut.append(x.words.pop())
+            else:
+                x.keep, x.why = False, "broke off"
+                unsure.append(f'Left out, because it breaks off: "{x.text}"')
     L.sort(key=lambda x: (min(L_.clip * 1e6 + L_.a for L_ in groups[x.take]), x.clip, x.a))
     # ---- the pieces of film
     pieces: list[Piece] = []

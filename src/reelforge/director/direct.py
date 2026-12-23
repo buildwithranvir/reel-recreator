@@ -50,14 +50,28 @@ def spoken(cut: Cut, clips: list[Heard]) -> list[Said]:
     return out
 
 
-def sentences(words: list[Said]) -> list[Sentence]:
-    out: list[list[Said]] = [[]]
+TURN = {"but", "and", "so", "because", "then", "now", "just", "लेकिन", "क्योंकि", "तो", "और", "इसलिए", "जिससे", "जिसमें", "मगर", "फिर"}
+
+
+def sentences(words: list[Said], most: int = 22) -> list[Sentence]:
+    """Up to a full stop or a real silence. Speech without marks is divided where a new thought begins, not after a number of words."""
+    raw: list[list[Said]] = [[]]
     for i, w in enumerate(words):
-        out[-1].append(w)
-        end = re.search(r"[.!?।][\"')]*$", w.text)
-        if end or len(out[-1]) >= 26 or (len(out[-1]) >= 14 and w.text.endswith(",")):
-            out.append([])
-    return [Sentence(x) for x in out if x]
+        raw[-1].append(w)
+        if re.search(r"[.!?।][\"')]*$", w.text) or i + 1 < len(words) and words[i + 1].a - w.b > 1.2:
+            raw.append([])
+
+    def split(q: list[Said]) -> list[list[Said]]:
+        if len(q) <= most:
+            return [q]
+        def turn(i: int) -> float:
+            w = re.sub(r"\W+$", "", q[i].text)
+            # a capital in the middle of a line is where the ears heard a new sentence begin
+            return (q[i].a - q[i - 1].b) * 2 + (0.9 if w.lower() in TURN else 0) + (0.7 if w[:1].isupper() and w[1:].islower() and w != "I" else 0) + (0.4 if q[i - 1].text.endswith(",") else 0) - abs(i / len(q) - 0.5) * 0.8
+        k = max(range(4, len(q) - 3), key=turn)
+        return [*split(q[:k]), *split(q[k:])]
+
+    return [Sentence(x) for q in raw if q for x in split(q)]
 
 
 CHOOSE = """You edit videos about AI for YouTube. You get the script, one numbered sentence per line. Choose the moments where an animated graphic helps the viewer to understand or remember more than the speaker's face does.

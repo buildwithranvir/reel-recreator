@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,13 @@ log = logging.getLogger(__name__)
 RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seconds
 # Whisper tidies speech by itself. Shown an untidy start, it writes down what was really said.
 UNTIDY = "Umm, so, uh, I was, I was thinking, like, hmm... let me, let me say that again. Uh, okay."
+
+VERSION = 6  # a clip heard by an older version is heard again
+# the same for speech that goes from Hindi to English and back: without it half of the Hindi is translated instead of written down
+MIXED = "Umm, so, तो मैं, मैं basically ये model run करता हूँ, uh, let me say that again. ठीक है, okay, so इसको download करो."
+# names every video about AI is full of, put right after listening. Told to the ears beforehand they do harm: whole sentences were made up
+SURE = ["ChatGPT", "Ollama", "OpenAI", "DeepSeek", "Midjourney", "GitHub", "YouTube", "Instagram", "WhatsApp"]
+REAL = {"llama", "openly", "instagrams"}  # words of their own that look like one of them
 
 
 @dataclass
@@ -90,23 +98,62 @@ class Ears:
         """names: words that must be spelled right (tools, brands)."""
         a = sound(p)
         sec = len(a) / RATE
-        parts, info = self.model.transcribe(a, word_timestamps=True, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250}, beam_size=5,
-                                            condition_on_previous_text=False, initial_prompt=UNTIDY, hotwords=" ".join(names) or None)
+        listen = lambda **k: self.model.transcribe(a, word_timestamps=True, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250}, beam_size=5, condition_on_previous_text=False, **k)
+        parts, info = listen(initial_prompt=UNTIDY)  # nothing is worked out before the parts are read
+        if info.language in ("hi", "ur", "pa"):
+            parts, info = listen(initial_prompt=MIXED, language="hi")
         words = []
         for s in parts:
-            words += [Said(w.word.strip(), round(w.start, 3), round(w.end, 3), round(w.probability, 3)) for w in s.words or [] if w.word.strip()]
+            for w in s.words or []:
+                if not w.word.strip():
+                    continue
+                if words and not w.word.startswith(" ") and re.match(r"[-'’.]\w", w.word):  # "Wi" and "-Fi" are one word
+                    words[-1] = Said(words[-1].text + w.word.strip(), words[-1].a, round(w.end, 3), min(words[-1].sure, round(w.probability, 3)))
+                else:
+                    words.append(Said(w.word.strip(), round(w.start, 3), round(w.end, 3), round(w.probability, 3)))
             tell(min(1.0, s.end / sec))
-        return settle(Heard(words, loudness(a), info.language, sec))
+        return settle(Heard(spell(words, list(names)), loudness(a), info.language, sec))
+
+
+def hindi(w: str) -> bool:
+    return bool(re.search(r"[\u0900-\u097f]", w))
+
+
+def spell(words: list[Said], names: list[str]) -> list[Said]:
+    """Names of tools as they are written: "TagGPT", "O-Lama" and "chat GPT" are nobody's names."""
+    from rapidfuzz import fuzz
+    flat = lambda x: re.sub(r"[^a-z0-9]", "", x.lower())
+    known = {flat(n): n for n in [*SURE, *names] if len(flat(n)) >= 5}
+    out, i = [], 0
+    while i < len(words):
+        for n in (2, 1):
+            part = words[i:i + n]
+            t = "".join(flat(w.text) for w in part)
+            if len(part) < n or len(t) < 5 or t in REAL or n == 2 and any(hindi(w.text) or re.search(r"[.!?,]$", w.text) for w in part[:1]):
+                continue
+            best = max(known, key=lambda k: fuzz.ratio(t, k), default="")
+            k = fuzz.ratio(t, best) if best else 0
+            if k == 100 or n == 1 and k >= 86 or n == 2 and k >= 90 or best == "chatgpt" and t.endswith("gpt") and len(t) < 9 and k >= 55:
+                end = re.search(r"['’]s\W*$|[^\w]*$", part[-1].text)[0]
+                out.append(Said(known[best] + end, part[0].a, part[-1].b, min(w.sure for w in part)))
+                i += n
+                break
+        else:
+            out.append(words[i])
+            i += 1
+    return out
 
 
 def settle(h: Heard) -> Heard:
     """Whisper often dates the first word after a silence into the silence, and sometimes hears words where there are none. The sound itself knows better."""
     on = h.loud > h.quiet
+    talk = float(np.percentile(h.loud, 85)) if len(h.loud) else -20.0
     out: list[Said] = []
     for i, w in enumerate(h.words):
         lo, hi = int(w.a / STEP), max(int(w.a / STEP) + 1, int(w.b / STEP))
         nxt = h.words[i + 1] if i + 1 < len(h.words) else None
-        if not on[lo:hi].size or on[lo:hi].mean() < 0.25:  # nobody talks there
+        rustle = nxt is not None and nxt.a - w.b > 0.8 and h.loud[lo:hi].size and float(h.loud[lo:hi].max()) < talk - 8  # a chair, a hand: louder than the room, much quieter than the voice
+        if not on[lo:hi].size or on[lo:hi].mean() < 0.25 or rustle:  # nobody talks there
             k = hi
             while k < len(on) - 3 and not on[k:k + 3].all():
                 k += 1
@@ -123,6 +170,18 @@ def settle(h: Heard) -> Heard:
             while lo < hi - 5 and not on[lo:lo + 3].any():
                 lo += 1
             w.a = round(max(w.a, lo * STEP), 3)
+        if w.b - w.a > 0.8:  # silence written into a word: it ends where its sound ends
+            k, z = int(w.a / STEP), int(w.b / STEP)
+            while k < z - 30 and on[k:k + 30].any():
+                k += 1
+            if k < z - 30:
+                w.b = round(max(w.a + 0.1, k * STEP + 0.05), 3)
+        # a word glued to the line before, in the other language, whose sound really lies right before the next word
+        if nxt and out and nxt.a - w.b > 1.5 and hindi(w.text) != hindi(out[-1].text):
+            z = int(nxt.a / STEP)
+            free = np.flatnonzero(on[max(0, z - 80):z])
+            if len(free) >= 6:
+                w.a, w.b = round((max(0, z - 80) + int(free[0])) * STEP, 3), nxt.a
         out.append(w)
     h.words = out
     return h

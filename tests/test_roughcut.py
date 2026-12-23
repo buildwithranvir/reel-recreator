@@ -82,3 +82,21 @@ def test_nothing_said(tmp_path):
     assert rough([h]).pieces == [] and rough([]).pieces == []
     save(h, tmp_path / "h.json")
     assert load(tmp_path / "h.json").seconds == 3 and load(tmp_path / "none.json") is None
+
+
+def test_what_ranvir_really_says():
+    """Patterns from the first real recording."""
+    from reelforge.director.listen import spell
+    fixed = [w.text for w in spell([Said("TagGPT,", 0, 1), Said("O", 1, 1.2), Said("-Lama.", 1.2, 1.5), Said("olama", 2, 3), Said("Llama", 3, 4), Said("chat", 4, 5), Said("GPT's", 5, 6), Said("openly", 6, 7)], [])]
+    assert fixed == ["ChatGPT,", "Ollama.", "Ollama", "Llama", "ChatGPT's", "openly"]
+    t, W = 0.5, []
+    for text, wait in (("you need two things,", .3), ("firstly, Ollama,", .6), ("firstly, Ollama, which,", 2.2), ("firstly, Ollama, जो आप download कर सकते हैं.", 1), ("सबसे पहले, वो सारी,", 2.5), ("वो सारी PDF को समझता है.", 1), ("तो अब बताओ कि", 7), ("so now tell me what we make next.", 1)):
+        for w in text.split():
+            W.append(Said(w, round(t, 2), round(t + .25, 2)))
+            t += .3
+        t += wait
+    h = Heard(W, np.full(int(t * 100) + 100, -60.0), "hi", t + 1)
+    for w in W:
+        h.loud[int(w.a * 100):int(w.b * 100)] = -15
+    kept = " ".join(x.text for x in rough([h]).lines if x.keep)
+    assert kept == "you need two things, firstly, Ollama, जो आप download कर सकते हैं. सबसे पहले, वो सारी PDF को समझता है. so now tell me what we make next."
