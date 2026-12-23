@@ -72,6 +72,13 @@ def test_a_rule_is_kept_only_when_the_exam_gets_better(monkeypatch, gain, kept):
     assert (s["base"]["rules"] == s["rules"]) and train.mean(s["base"]["L"]) == round(5 + gain * kept, 2)
 
 
+def test_a_rule_that_does_not_help_is_thrown_out(monkeypatch):
+    monkeypatch.setattr(train, "sit", lambda b, s, exam, book, u, name: [{"id": m["id"], "mark": 5, "like": 5, "us": 5, "them": 8, "won": False, "sheet": None, "faults": 0} for m in exam])
+    s = train.state() | {"exams": [{"what": "new"}] * 3}
+    e = train.examine(None, s, [moment(i) for i in range(4)], {})
+    assert e["what"] == "without" and e["kept"] and e["rule"] not in s["rules"] and len(s["rules"]) == len(train.START) - 1
+
+
 def test_the_hand_stays_within_its_limits_and_changes_only_for_the_better(monkeypatch):
     s = train.state()
     plans = [(moment(i), {"n": i}) for i in range(6)]

@@ -26,7 +26,7 @@ from . import doing, edits, style
 
 log = logging.getLogger(__name__)
 EXAM, EACH = 6, 12       # moments in an exam; moments taken from one video
-BETTER = 0.12            # by how much an exam (0 to 10) has to come out better; less than that is luck
+BETTER = 0.3             # by how much an exam (0 to 10) has to come out better: the judge itself wavers by about that much
 TRIALS = 3               # practice rounds between two exams
 MOST = 12                # rules in the book: more are not followed
 W, H = style.W, style.H
@@ -418,7 +418,7 @@ def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
     L = sit(b, s, exam, book, u, "trial")
     was, now = mean(s["base"]["L"]), mean(L)
     up = sum(a["mark"] > q["mark"] for a, q in zip(L, s["base"]["L"]))
-    kept = now >= was + BETTER and up * 2 >= len(L)
+    kept = now >= was if out else now >= was + BETTER and up * 2 >= len(L)  # a rule that does not help has no place in the book
     e = {"at": time.strftime("%Y-%m-%d %H:%M"), "what": "without" if out else "new", "rule": rule, "mark": now, "was": was, "like": mean(L, "like"), "us": mean(L, "us"), "them": mean(L, "them"), "kept": kept}
     s["exams"].append(e)
     if kept:
