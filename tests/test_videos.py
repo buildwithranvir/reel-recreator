@@ -29,6 +29,7 @@ def talk(app, tmp_path):  # noqa: F811
 
 def fake(gate, fail=False):
     def run(o, work, open_, tell):
+        assert o.subtitles is True and o.extra == [] and 0 < o.beside < 1  # every setting arrives in its own place
         work.mkdir(parents=True, exist_ok=True)
         tell(0.3, "listening")
         while not gate.is_set():

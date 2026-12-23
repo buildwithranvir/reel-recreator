@@ -279,17 +279,40 @@ class Try:
     score: float = 0
     verdict: dict = field(default_factory=dict)
     sheet: Path | None = None
+    against: str = ""  # what in it says the opposite of the words
     small: bool = False  # floats beside the speaker, who explains the rest
 
 
 def rank(q: Try) -> tuple:
     """What was measured counts before what the AI thinks of its own work."""
-    return q.sheet is not None, -q.wrong - len(q.odd) - 0.5 * q.slow, q.score
+    return q.sheet is not None, -q.wrong - len(q.odd) - 2 * bool(q.against) - 0.5 * q.slow, q.score
+
+
+def opposite(b, p: dict, line: str) -> str:
+    """A tick on what the speaker calls worse, or a cross on what is better. The AI only says what the speaker thinks of each thing; the comparing is done here."""
+    names = {x["id"]: (x.get("name") or "").strip() or " ".join(q["text"] for q in x["parts"] if q["text"] and q["kind"] != "draw")[:60] for x in p["blocks"]}
+    names |= {q["id"]: q["text"] for x in p["blocks"] for q in x["parts"] if q["kind"] != "draw"}
+    marks = {names[e["on"]]: e["act"] for e in p["beats"] if e["act"] in ("good", "bad", "strike") and names.get(e["on"])}
+    if not marks:
+        return ""
+    sides = [*dict.fromkeys([*marks, *(names[x["id"]] for x in p["blocks"] if names[x["id"]])]), "none of them"]
+    pick_one = {"type": "string", "enum": sides}
+    form = {"type": "object", "additionalProperties": False, "required": ["meaning", "compares", "better", "worse"], "properties": {
+        "meaning": {"type": "string", "maxLength": 240}, "compares": {"type": "boolean"}, "better": pick_one, "worse": pick_one}}
+    got = b.ask("You read what a speaker says (Hindi in English letters and English mixed) and say which side comes off better.",
+                f'SPOKEN: "{line}"\nmeaning: in simple English, what does the speaker recommend, praise, warn of or call weaker, and why? compares: does the speaker set two things against each other? '
+                f'THINGS: {"; ".join(sides[:-1])}. better: the one that comes off better in this sentence (recommended, faster, safer, enough). worse: the one that comes off worse (slower, risky, not needed). "none of them" when it is only a step or is not judged.', schema=form, heat=0.1, most=350)
+    if got["compares"] and got["better"] != got["worse"]:
+        if marks.get(got["better"], "good") != "good":
+            return f'"{got["better"]}" is crossed out, but the speaker calls it the better one'
+        if marks.get(got["worse"]) == "good":
+            return f'"{got["worse"]}" gets a tick, but the speaker calls it worse'
+    return ""
 
 
 def good(q: Try) -> bool:
-    """May it be shown in a video? Nothing measurably wrong, and the idea comes across at least a little."""
-    return bool(q.plan) and q.sheet is not None and not q.wrong and q.verdict.get("explains", 0) >= (2 if q.small else 3)
+    """May it be shown in a video? Nothing measurably wrong, it does not say the opposite, and a full one comes across at least a little. Beside a small one the speaker explains."""
+    return bool(q.plan) and q.sheet is not None and not q.wrong and not q.against and (q.small or q.verdict.get("explains", 0) >= 3)
 
 
 def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -> dict:
@@ -417,6 +440,11 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             q.odd = [w for w in v.get("wrong", []) if w.strip() and w.strip().lower() in there and w.strip().lower() not in line.lower()]  # only what is really written there
             if q.odd:
                 q.faults.append(f"these words are misspelled or do not belong to this video: {', '.join(q.odd)}")
+                if not r:
+                    q.first = [*q.first, q.faults[-1]]
+            q.against = opposite(b, q.plan, line)
+            if q.against:
+                q.faults.append(f"it says the opposite of the spoken words: {q.against}")
                 if not r:
                     q.first = [*q.first, q.faults[-1]]
             q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * q.wrong - 0.6 * len(q.odd))

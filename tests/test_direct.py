@@ -70,7 +70,7 @@ def test_a_whole_video_without_ai(tmp_path, monkeypatch):
     monkeypatch.setattr(make, "hear", lambda *a: [h])
     monkeypatch.setattr(make, "check_words", lambda *a: [])
     seen = []
-    r = make.make(make.Order([clip], ["wide", "tall"]), tmp_path / "work", None, lambda k, s, **more: seen.append(k))
+    r = make.make(make.Order(clips=[clip], shapes=["wide", "tall"]), tmp_path / "work", None, lambda k, s, **more: seen.append(k))
     assert set(r["files"]) == {"wide", "tall"} and r["seconds"] < 6 and not [n for n in r["notes"] if "length" in n or "black" in n]
     assert seen == sorted(seen) and seen[-1] == 1.0
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", r["files"]["tall"]], capture_output=True, text=True).stdout)["streams"]

@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 STEPS = ("hear", "plan", "graphics", "film", "check")
 
 
-@dataclass
+@dataclass(kw_only=True)  # by name only: a new setting must never push another one out of its place
 class Order:
     clips: list[Path]
     shapes: list[str] = field(default_factory=lambda: ["wide"])

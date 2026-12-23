@@ -211,7 +211,7 @@ class Maker:
                 self.learner.wait()  # it stops practising at the next letter
             free_gpu_memory()
             open_, name = thinker()
-            o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
+            o = make.Order(clips=[Path(c) for c in d["clips"]], shapes=d["shapes"], accent=d["accent"], mode=d["mode"], names=d["words"], music=d["music"], share=d["share"], subtitles=d["subtitles"], extra=[Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             with doing.told(said_):
                 r = make.make(o, p / "work", open_, tell)
                 while edits.Edits(p / "work").read()["v"] != r.get("v", 0):  # something was changed in the last moment

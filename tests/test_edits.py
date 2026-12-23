@@ -85,7 +85,7 @@ def work(tmp_path, monkeypatch):
     monkeypatch.setattr(polish, "join", lambda films, sound, out: out.write_text("video"))
     monkeypatch.setattr(assemble, "inspect", lambda *a: [])
     w = tmp_path / "work"
-    run = lambda: make.make(make.Order([clip], beside=0), w, Gemma)
+    run = lambda: make.make(make.Order(clips=[clip], beside=0), w, Gemma)
     board = lambda: edits.read(w / "board.json")
     E = edits.Edits(w)
     do = lambda **op: E.change(edits.do(op, board()))

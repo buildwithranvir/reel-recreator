@@ -90,6 +90,8 @@ def test_it_corrects_itself_and_the_best_comes_first(tmp_path, weak, asked):
                 return {"meaning": "m", "ideas": ["jar", "tower", "wave"]}
             if schema is invent.VERDICT:
                 return {"see": "", "explains": 2 if any(w in images[0].name for w in weak) else 10 if "idea2" in images[0].name else 8, "clean": 8, "beautiful": 8, "fix": "make the jar bigger"}
+            if "compares" in schema["properties"]:
+                return {"meaning": "m", "compares": False, "better": "none of them", "worse": "none of them"}
             self.asked.append(text)
             return plan()
 
@@ -140,3 +142,17 @@ def test_a_bar_is_filled_and_not_the_line_above_it():
     assert q["beats"][0]["on"] == "a2" and "stays empty" not in " ".join(invent.faults(q, line))
     q["beats"] = []
     assert "stays empty" in " ".join(invent.faults(q, line))
+
+
+def test_a_cross_never_stands_on_what_the_speaker_praises():
+    class Hears:
+        def ask(self, *a, **k):
+            return {"meaning": "local is slower", "compares": True, "better": "Cloud", "worse": "Laptop"}
+    p = {"blocks": [{"id": "a", "name": "Cloud", "parts": []}, {"id": "b", "name": "Laptop", "parts": []}], "beats": [{"word": "x", "act": "bad", "on": "a"}]}
+    assert "Cloud" in invent.opposite(Hears(), p, "x")
+    p["beats"][0]["act"] = "good"
+    assert not invent.opposite(Hears(), p, "x")
+    p["beats"][0]["on"] = "b"
+    assert "Laptop" in invent.opposite(Hears(), p, "x")
+    p["beats"] = []
+    assert not invent.opposite(None, p, "x")  # nothing marked, nothing asked

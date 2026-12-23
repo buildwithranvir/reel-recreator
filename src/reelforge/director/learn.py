@@ -57,6 +57,8 @@ KINDS = [  # what a fault says -> (what kind of mistake, what to do instead)
     ("words to read", "wordy", "At most five words in one part."),
     ("empty box", "empty", "When something leaves a box, something else has to stay in it."),
     ("no value", "novalue", "A label never stands alone: what it announces stands next to it."),
+    ("opposite of the spoken", "opposite", "A red cross or an empty bar goes on what is worse according to the speaker, a tick or a full bar on what is better."),
+    ("stays empty to the end", "unfilled", "A bar that is shown gets filled on its word."),
     ("only stands there", "idle", "Leave out every block that nothing happens to."),
     ("last picture is empty", "end", "The last picture shows the answer."),
     ("mostly empty", "small", "Fill the picture: large blocks with real contents, or one very big thing."),
