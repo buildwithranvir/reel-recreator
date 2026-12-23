@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..errors import ReelForgeError
-from . import assemble, broll, direct, hinglish, invent, listen, motion, roughcut
+from . import assemble, broll, direct, doing, hinglish, invent, listen, motion, roughcut
 from .listen import Heard, Said
 from .roughcut import same, plain
 
@@ -72,6 +72,7 @@ def story_of(b, S: list[direct.Sentence]) -> str:
     text = " ".join(s.text for s in S)
     if b is None:
         return ""
+    doing.say("Reading the whole script to find out what the video is about")
     form = {"type": "object", "additionalProperties": False, "required": ["about"], "properties": {"about": {"type": "string", "maxLength": 300}}}
     return b.ask("You summarise scripts.", f"In one or two short sentences: what is this video about, and what should the viewer take away?\n\n{text[:9000]}", schema=form, heat=0.2, most=200)["about"]
 
@@ -99,6 +100,8 @@ def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: 
             return {"text": m.text, "plan": q.plan if invent.good(q) else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
 
         tell(i / len(M), f"graphic {i + 1} of {len(M)}", {"n": i + 1, "of": len(M), "text": m.text, "stage": "", "idea": ""})
+        if f.is_file():
+            doing.say(f"Graphic {i + 1} was finished before and is used again")
         out.append(_keep(f, make) | {"a": m.a, "b": m.b, "words": words})
     return out
 
@@ -121,6 +124,8 @@ def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
         again = e.hear(out, names)
     want, got = [plain(w.text) for w in words], [plain(w.text) for w in again.words]
     k, _ = same([w for w in want if w], [w for w in got if w])
+    doing.say("Comparing what is heard in the finished video with your script")
+    doing.result(f"{k:.0%} of the words are there")
     return [] if k >= 0.9 else [f"only {k:.0%} of the words were heard again in the finished video"]
 
 
@@ -136,12 +141,15 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
     hearing = lambda k: tell(0.12 * k, "listening", step="hear", clip={"n": min(N, int(k * N) + 1), "of": N, "name": o.clips[min(N - 1, int(k * N))].name})
     hearing(0.0)
     H = hear(o.clips, o.names, work, hearing)
+    doing.say("Cutting out pauses, repeated lines and broken-off sentences")
     cut = roughcut.rough(H)
     if not cut.pieces:
         raise ReelForgeError("Nobody talks in these clips.", "Choose clips in which you speak.")
     words = direct.spoken(cut, H)
     heard = words
     total = sum(p.b - p.a for p in cut.pieces)
+    gone = sum(not x.keep for x in cut.lines)
+    doing.result(f"{sum(h.seconds for h in H):.0f} seconds became {total:.0f}, {gone} of {len(cut.lines)} lines left out")
     (work / "script.json").write_text(json.dumps({"seconds": total, "raw": sum(h.seconds for h in H), "unsure": cut.unsure,
         "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
     notes += [f"check: {u}" for u in cut.unsure]
@@ -166,6 +174,8 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
             tell(0.135, "choosing where graphics help", step="plan")
             plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
             M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
+            doing.say("Planning the graphics")
+            doing.result(f"{len(M)} graphics, {sum(m.b - m.a for m in M):.0f} of {total:.0f} seconds")
             if o.extra:
                 tell(0.14, "looking at your extra clips", step="plan")
                 seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(b, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
@@ -174,6 +184,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
                 made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
                     graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}))
     tell(0.76, "preparing the picture", step="film", raw=round(sum(h.seconds for h in H), 1), cut=round(total, 1))
+    doing.say("Finding your face in every clip, so that you are framed well")
     C = [assemble.look_at(p) for p in o.clips]
     over = [(i.a, i.b, assemble.look_at(o.extra[i.clip]), i.start) for i in shown]
     lines = {}
@@ -189,10 +200,12 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
         films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"), over)
         ass = work / f"subtitles-{shape}.ass"
         lines[shape] = direct.captions(words, shape == "tall") if o.subtitles else []
+        doing.say("Writing the subtitles")
+        doing.result(f"{len(lines[shape])} subtitles")
         assemble.subtitles(lines[shape], [(a, b) for a, b, _ in G], shape, ass)
         step(0.72, "writing the video")
         f = work / f"final-{shape}.mp4"
-        assemble.finish(films, ass, snd, f)
+        assemble.finish(films, ass, snd, f, total)
         step(0.9, "checking the video")
         notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
         out[shape] = str(f)

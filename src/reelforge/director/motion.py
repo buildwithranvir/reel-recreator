@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..ffmpeg import _CREATE_NO_WINDOW
 from ..paths import models_dir
+from . import doing
 
 HERE = Path(__file__).parent / "motion"
 BROWSER = Path(__file__).resolve().parents[3] / "ui" / "node_modules" / "playwright-core"
@@ -230,17 +231,24 @@ def _run(jobs: list[dict], files: dict[str, str], pages: int) -> dict[str, dict]
         f = Path(d) / "jobs.json"
         f.write_text(json.dumps({"jobs": jobs, "files": files, "browser": str(BROWSER), "pages": pages}), encoding="utf-8")
         limit = 60 + sum(20 if j.get("shots") else 30 + j["dur"] * 15 for j in jobs)
-        r = subprocess.run(["node", str(HERE / "render.mjs"), str(f)], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=limit, creationflags=_CREATE_NO_WINDOW)
-    out = {}
-    for line in r.stdout.splitlines():
-        try:
-            q = json.loads(line)
-            out[q["id"]] = q
-        except (ValueError, KeyError):
-            continue
+        out: dict[str, dict] = {}
+        order = [j["id"] for j in jobs]
+
+        def line(x: str) -> None:
+            try:
+                q = json.loads(x)
+            except ValueError:
+                return
+            if "frame" in q:
+                doing.now(f"graphic {order.index(q['job']) + 1} of {len(jobs)}, picture {q['frame']:,} of {q['of']:,}", q["frame"], q["of"])
+            elif "id" in q:
+                out[q["id"]] = q
+                if jobs[0].get("shots"):
+                    doing.now(f"{len(out)} of {len(jobs)} drawn", len(out), len(jobs))
+
+        _, _, wrong = doing.run(["node", str(HERE / "render.mjs"), str(f)], line, limit)
     if not out:
-        raise RuntimeError("graphics could not be drawn: " + r.stderr.strip()[-300:])
+        raise RuntimeError("graphics could not be drawn: " + wrong.strip()[-300:])
     return out
 
 
@@ -268,6 +276,7 @@ def render(shots: list[Shot], folder: Path, pages: int = 4) -> list[Drawn]:
             want.setdefault(j["id"], (j, path, []))[2].append(i)
     if want:
         with tempfile.TemporaryDirectory(prefix="motion-look-") as d:
+            doing.say("Checking every graphic for text that is cut off or too small", by="The drawing engine")
             looks = _run([{**j, "out": str(Path(d) / k), "shots": [round(j["dur"] * q, 3) for q in (0.35, 0.6, 0.82)]} for k, (j, _, _) in want.items()], files, pages)
         good = []
         for k, (j, path, at) in want.items():
@@ -280,6 +289,7 @@ def render(shots: list[Shot], folder: Path, pages: int = 4) -> list[Drawn]:
                 good.append((k, j, path, at))
         # drawn beside its place and moved there when whole: a stopped run never leaves half a video behind
         half = {k: p.with_name(f"{p.stem}.part{p.suffix}") for k, _, p, _ in good}
+        doing.say("Drawing the graphics, picture by picture", by="The drawing engine")
         films = _run([{**j, "out": str(half[k])} for k, j, _, _ in good], files, pages)
         for k, _, path, at in good:
             err = films.get(k, {"error": "nothing came back"}).get("error")

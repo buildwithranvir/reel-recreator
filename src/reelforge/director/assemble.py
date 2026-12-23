@@ -14,6 +14,7 @@ import numpy as np
 from .. import ffmpeg
 from ..errors import ReelForgeError
 from ..paths import models_dir
+from . import doing
 from .roughcut import Piece
 
 log = logging.getLogger(__name__)
@@ -31,11 +32,16 @@ class Clip:
     bright: bool               # filmed in HDR: has to be brought back to normal colours
 
 
-def _run(args: list[str], what: str, wait: float = 1800) -> str:
-    r = subprocess.run([ffmpeg.require("ffmpeg"), "-hide_banner", "-y", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=wait, creationflags=ffmpeg._CREATE_NO_WINDOW)
-    if r.returncode:
-        raise ReelForgeError(f"{what} did not work.", r.stderr.strip()[-300:])
-    return r.stderr
+def _run(args: list[str], what: str, wait: float = 1800, long: float = 0) -> str:
+    """long: how many seconds of video or sound go through, so that the page can show how far it is."""
+    def line(x: str) -> None:
+        if m := re.match(r"out_time_us=(\d+)", x):
+            s = min(long, int(m[1]) / 1e6)
+            doing.now(f"{s:.0f} of {long:.0f} seconds done", round(s, 1), round(long, 1))
+    code, _, err = doing.run([ffmpeg.require("ffmpeg"), "-hide_banner", "-y", *(["-progress", "pipe:1", "-stats_period", "0.7"] if long else []), *args], line, wait)
+    if code:
+        raise ReelForgeError(f"{what} did not work.", err.strip()[-300:])
+    return err
 
 
 @lru_cache(maxsize=1)
@@ -97,7 +103,9 @@ def voice(paths: list[Path], pieces: list[Piece]) -> np.ndarray:
     """The kept pieces one after the other, each with a very short fade so that no cut clicks."""
     out = np.zeros(round(sum(p.b - p.a for p in pieces) * SR) + SR // 10, np.float32)
     t = 0.0
-    for p in pieces:
+    doing.say("Taking your voice out of the clips", by="FFmpeg")
+    for i, p in enumerate(pieces):
+        doing.now(f"piece {i + 1} of {len(pieces)}", i + 1, len(pieces))
         r = subprocess.run([ffmpeg.require("ffmpeg"), "-v", "error", "-ss", f"{p.a:.3f}", "-t", f"{p.b - p.a + 0.05:.3f}", "-i", str(paths[p.clip]), "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
                            capture_output=True, creationflags=ffmpeg._CREATE_NO_WINDOW)
         n = round((t + p.b - p.a) * SR) - round(t * SR)
@@ -147,10 +155,12 @@ def master(v: np.ndarray, fx: np.ndarray, noisy: bool, music: Path | None, out: 
         inputs += ["-stream_loop", "-1", "-i", str(music)]
         mix = (f"[0]{clean},asplit[v][k];[2]loudnorm=I=-31:TP=-6,aresample={SR},aformat=channel_layouts=mono[s];[s][k]sidechaincompress=threshold=0.03:ratio=5:attack=60:release=500[d];"
                f"[v][1][d]amix=3:normalize=0:duration=first,afade=t=out:st={max(0, len(v) / SR - 1.2):.2f}:d=1.2[m]")
-    said = _run([*inputs, "-filter_complex", mix + ";[m]loudnorm=I=-14:TP=-1.2:LRA=9:print_format=json[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-f", "null", "-"], "Measuring the sound")
+    doing.say("Measuring how loud the sound is", by="FFmpeg")
+    said = _run([*inputs, "-filter_complex", mix + ";[m]loudnorm=I=-14:TP=-1.2:LRA=9:print_format=json[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-f", "null", "-"], "Measuring the sound", long=len(v) / SR)
     m = json.loads(said[said.rindex("{"):said.rindex("}") + 1])
     second = f"loudnorm=I=-14:TP=-1.2:LRA=9:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true" if m["input_i"] != "-inf" else "anull"
-    _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]{second},aresample={SR}[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-ac", "2", str(out)], "Mixing the sound")
+    doing.say("Cleaning your voice and setting the loudness" + (" with the music under it" if music else ""), by="FFmpeg")
+    _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]{second},aresample={SR}[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-ac", "2", str(out)], "Mixing the sound", long=len(v) / SR)
 
 
 # ---- subtitles ------------------------------------------------------------------------------------------------------
@@ -202,7 +212,9 @@ def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, flo
     parts.sort(key=lambda q: q[0])
     out = []
     import hashlib
+    doing.say("Cutting the film", f"{len(parts)} pieces: you, and the graphics between", by="FFmpeg")
     for i, (_, n, src, chain) in enumerate(parts):
+        doing.now(f"piece {i + 1} of {len(parts)}, {n / FPS:.1f} seconds long", i + 1, len(parts))
         name = hashlib.sha1(json.dumps([n, src, chain, codec(), Path(src[-1]).stat().st_mtime]).encode()).hexdigest()[:16]
         f = folder / f"{name}.mp4"
         if not f.is_file():
@@ -215,14 +227,15 @@ def film(clips: list[Clip], pieces: list[Piece], graphics: list[tuple[float, flo
     return out
 
 
-def finish(films: list[Path], ass: Path, sound: Path, out: Path) -> None:
+def finish(films: list[Path], ass: Path, sound: Path, out: Path, long: float = 0) -> None:
+    doing.say("Joining picture, sound and subtitles into the finished video", by="FFmpeg")
     lst = out.with_name("films.txt")
     quoted = lambda p: p.resolve().as_posix().replace("'", "'\\''")
     lst.write_text("".join(f"file '{quoted(p)}'\n" for p in films), encoding="utf-8")
     esc = lambda p: str(p).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
     half = out.with_name(out.stem + ".part.mp4")
     _run(["-v", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(sound), "-vf", f"ass='{esc(ass)}':fontsdir='{esc(models_dir() / 'fonts' / 'google')}'", *codec(), *COLOUR,
-          "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", str(half)], "Writing the video", 7200)
+          "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", str(half)], "Writing the video", 7200, long)
     half.replace(out)
 
 
@@ -230,14 +243,16 @@ def finish(films: list[Path], ass: Path, sound: Path, out: Path) -> None:
 def inspect(out: Path, seconds: float) -> list[str]:
     """What a viewer would notice: black pictures, silence, wrong length, wrong loudness."""
     bad = []
+    doing.say("Watching the video for black pictures, silence and wrong loudness", by="FFmpeg")
     info = ffmpeg.ffprobe_json(out)
     got = {s["codec_type"]: float(s.get("duration") or info["format"]["duration"]) for s in info["streams"]}
     if abs(got.get("video", 0) - seconds) > 0.12 or abs(got.get("audio", 0) - got.get("video", 0)) > 0.12:
         bad.append(f"length: picture {got.get('video', 0):.2f} s, sound {got.get('audio', 0):.2f} s, planned {seconds:.2f} s")
-    said = _run(["-i", str(out), "-vf", "blackdetect=d=0.06:pix_th=0.03:pic_th=0.995", "-af", "silencedetect=n=-48dB:d=1.4,ebur128", "-f", "null", "-"], "The last look")
+    said = _run(["-i", str(out), "-vf", "blackdetect=d=0.06:pix_th=0.03:pic_th=0.995", "-af", "silencedetect=n=-48dB:d=1.4,ebur128", "-f", "null", "-"], "The last look", long=seconds)
     bad += [f"black picture at {float(m):.1f} s" for m in re.findall(r"black_start:([\d.]+)", said)]
     bad += [f"silence at {float(m):.1f} s" for m in re.findall(r"silence_start: ([\d.]+)", said) if float(m) < seconds - 1.6]
     loud = re.findall(r"I:\s+(-?[\d.]+) LUFS", said)
     if loud and not -16.5 <= float(loud[-1]) <= -12:
         bad.append(f"loudness {loud[-1]} (should be about -14)")
+    doing.result("; ".join(bad) or "nothing wrong found")
     return bad

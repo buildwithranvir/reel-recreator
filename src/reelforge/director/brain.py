@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import speed
+from . import doing
 from ..ffmpeg import _CREATE_NO_WINDOW
 from ..paths import models_dir
 
@@ -90,6 +91,7 @@ class Brain:
                 "temperature": heat, "top_p": 0.95, "max_tokens": most, "seed": seed, "chat_template_kwargs": {"enable_thinking": think}}
         if schema:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}
+        doing.now("thinking", by="Qwen")
         q = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json", "Authorization": f"Bearer {self.key}"})
         with urllib.request.urlopen(q, timeout=600) as r:
             d = json.load(r)
@@ -105,6 +107,7 @@ class Ollama:
         if "cloud" in model:
             raise RuntimeError("only models on this computer are used")
         self.model, self.room, self.host, self.speed = model, room, host, None
+        self.awake = False
         self.layers = layers  # how much of it the graphics card holds; None: Ollama decides, carefully
         try:
             with urllib.request.urlopen(f"{host}/api/tags", timeout=10) as r:
@@ -142,10 +145,24 @@ class Ollama:
         if self.layers is not None:
             options["num_gpu"] = self.layers
         speed.unslow("ollama.exe", "llama-server.exe")
-        body = {"model": self.model, "messages": [{"role": "system", "content": system}, user], "stream": False, "think": think, "options": options, "keep_alive": "10m"}
+        body = {"model": self.model, "messages": [{"role": "system", "content": system}, user], "stream": True, "think": think, "options": options, "keep_alive": "10m"}
         if schema:
             body["format"] = schema
-        d = self._post("/api/chat", body, 900)
+        who = self.model.split(":")[0].rstrip("0123456789.").capitalize()
+        doing.now(("looking at the picture" if images else "reading the question") if self.awake else "being loaded into memory, which can take a few minutes", by=who)
+        out, d = "", {}
+        q = urllib.request.Request(self.host + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        with urllib.request.urlopen(q, timeout=900) as r:
+            for line in r:  # word by word, so that the page can show it and Stop works at once
+                d = json.loads(line)
+                if d.get("error"):
+                    raise OSError(d["error"])
+                out += d.get("message", {}).get("content") or ""
+                if out:
+                    self.awake = True
+                    doing.now(f"writing its answer, {len(out):,} letters so far")
+        if not d.get("done"):
+            raise OSError("the AI stopped in the middle of its answer")
         self.speed = d.get("eval_count", 0) / max(1, d.get("eval_duration", 0)) * 1e9
-        out = (d["message"].get("content") or "").strip()
+        out = out.strip()
         return json.loads(out) if schema else out

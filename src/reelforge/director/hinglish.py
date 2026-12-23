@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import re
 
+from . import doing
 from .listen import Said, hindi
 
 log = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ def mend(b, words: list[Said]) -> tuple[list[Said], list[str]]:
         "type": "object", "additionalProperties": False, "required": ["heard", "right", "sure"], "properties": {"heard": piece, "right": piece, "sure": {"type": "integer", "minimum": 1, "maximum": 10}}}}}}
     out, told = list(words), []
     for at in range(0, len(words), 400):
+        doing.say("Looking for misheard words", f"words {at + 1} to {min(len(words), at + 400)} of {len(words)}")
         try:
             fixes = b.ask(MEND, " ".join(w.text for w in words[at:at + 400]), schema=form, heat=0.1, most=700)["fixes"]
         except (ValueError, KeyError, OSError) as e:
@@ -88,6 +90,7 @@ def mend(b, words: list[Said]) -> tuple[list[Said], list[str]]:
                 t += d
             out[i:i + len(old)] = fresh
             told.append(f'“{f["heard"]}” was changed to “{f["right"]}” in the subtitles')
+    doing.result("; ".join(told) or "nothing had to be changed")
     return out, told
 
 
@@ -101,6 +104,7 @@ def roman(b, words: list[Said]) -> list[Said]:
     text = " ".join(w.text for w in words)
     for at in range(0, len(need), 50) if b is not None else ():
         part = need[at:at + 50]
+        doing.say("Writing the Hindi words in English letters", f"words {at + 1} to {at + len(part)} of {len(need)}")
         form = {"type": "object", "additionalProperties": False, "required": [str(i + 1) for i in range(len(part))], "properties": {str(i + 1): {"type": "string", "maxLength": 24} for i in range(len(part))}}
         try:
             got = b.ask(ASK, f"{text[:5000]}\n\nWORDS\n" + "\n".join(f"{i + 1}. {w}" for i, w in enumerate(part)), schema=form, heat=0.1, most=16 * len(part) + 100)

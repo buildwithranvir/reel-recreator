@@ -13,7 +13,7 @@ from typing import Callable
 from .. import speed
 from ..device import free_gpu_memory
 from ..errors import ReelForgeError
-from . import brain, make, shelf, style
+from . import brain, doing, make, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
@@ -48,14 +48,22 @@ def folder(vid: str) -> Path:
 
 
 def _load(p: Path) -> dict:
-    return json.loads((p / "video.json").read_text(encoding="utf-8"))
+    with _lock:  # Windows does not let a file be replaced while it is being read
+        return json.loads((p / "video.json").read_text(encoding="utf-8"))
 
 
 def _save(p: Path, d: dict) -> None:
     with _lock:
         t = p / "video.json.tmp"
         t.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-        t.replace(p / "video.json")
+        for k in range(40):
+            try:
+                t.replace(p / "video.json")
+                return
+            except PermissionError:  # another program looks at it for a moment
+                if k == 39:
+                    raise
+                time.sleep(0.05)
 
 
 def _change(p: Path, **kw) -> None:
@@ -76,8 +84,10 @@ class Progress:
     """What the page tells about a video being made: the step, the graphic, the times measured in this very video."""
 
     def __init__(self, before: dict | None = None) -> None:
-        self.d = {"step": "", "took": {}, "each": [], "since": time.time()} | (before or {})
-        self.last = time.time()
+        self.d = {"step": "", "took": {}, "each": [], "since": time.time(), "log": []} | (before or {})
+        self.last = self.start = time.time()
+        for x in self.d["log"]:
+            x.pop("live", None)
         self.d["since"] = self.last  # when the thing being done now began
 
     def add(self, more: dict) -> None:
@@ -93,6 +103,22 @@ class Progress:
             d["since"] = now
         d.update(more)
 
+    def say(self, x: dict) -> bool:
+        """Something said by the part at work (see doing.py). True when it is a new thing. The last forty stay."""
+        now, L = time.time(), self.d["log"]
+        if L and L[-1].get("live"):
+            L[-1]["took"] = round(now - L[-1]["at"], 1)
+        if "what" not in x:
+            if L:
+                L[-1].update(x)
+            return "result" in x
+        if L:
+            L[-1].pop("live", None)
+        g = self.d.get("graphic") if self.d["step"] == "graphics" else None
+        L.append({k: v for k, v in x.items() if v} | {"at": round(now, 1), "took": 0, "live": True} | ({"graphic": g["n"], "shape": g["shape"]} if g else {}))
+        del L[:-40]
+        return True
+
 
 class Maker:
     def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
@@ -100,6 +126,7 @@ class Maker:
         self.now: str | None = None
         self.stop_ = threading.Event()
         self.thread: threading.Thread | None = None
+        self.outside: int | None = None  # connections to other computers, looked up while it works
 
     def busy(self) -> bool:
         return self.now is not None
@@ -141,6 +168,12 @@ class Maker:
             _change(p, state="working", error=None, doing="starting", since=time.time())
             self.thread = threading.Thread(target=self._run, args=(p,), name="reel-editor", daemon=True)
             self.thread.start()
+            threading.Thread(target=self._watch, args=(self.thread,), name="reel-editor-watch", daemon=True).start()
+
+    def _watch(self, t: threading.Thread) -> None:
+        while t.is_alive():
+            self.outside = doing.outside()
+            t.join(15)
 
     def stop(self, vid: str) -> None:
         if self.now == vid:
@@ -149,16 +182,23 @@ class Maker:
 
     def _run(self, p: Path) -> None:
         d = _load(p)
-        said, far, doing = [0.0], [d["done"]], [""]
+        said, far, last = [0.0], [d["done"]], [""]
         P = Progress(d.get("progress"))
+
+        def said_(x: dict) -> None:
+            if self.stop_.is_set():
+                raise Stopped
+            if P.say(x) or time.time() - said[0] > 0.7:
+                said[0] = time.time()
+                _change(p, progress=P.d)
 
         def tell(k: float, what: str, **more) -> None:
             if self.stop_.is_set():
                 raise Stopped
             far[0] = max(far[0], k)  # going on after a stop runs through the finished steps again: the bar does not jump back
             P.add(more)
-            if time.time() - said[0] > 0.7 or k >= 1 or what != doing[0]:  # a new thing is always written: the next word may be minutes away
-                said[0], doing[0] = time.time(), what
+            if time.time() - said[0] > 0.7 or k >= 1 or what != last[0]:  # a new thing is always written: the next word may be minutes away
+                said[0], last[0] = time.time(), what
                 _change(p, done=round(far[0], 3), doing=what, progress=P.d)
 
         try:
@@ -166,7 +206,8 @@ class Maker:
             free_gpu_memory()
             open_, name = thinker()
             o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
-            r = make.make(o, p / "work", open_, tell)
+            with doing.told(said_):
+                r = make.make(o, p / "work", open_, tell)
             if not name:
                 r["notes"].insert(0, "The AI is not installed, so there are no graphics.")
             for k, f in r["files"].items():
@@ -193,7 +234,7 @@ class Maker:
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
+                       | {"outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
         return out
 
     def file(self, vid: str, shape: str) -> Path:

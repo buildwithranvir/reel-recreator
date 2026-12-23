@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import ffmpeg
+from . import doing
 from .direct import FACE_FIRST, Moment, Sentence
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ def seconds(p: Path) -> float:
 
 def describe(b, p: Path, sheet: Path) -> dict:
     """Three moments of the clip on one picture, in the words of the AI."""
+    doing.say("Looking at your extra clip", p.name)
     sec = seconds(p)
     sheet.parent.mkdir(parents=True, exist_ok=True)
     pick = "+".join(f"between(t,{sec * k:.2f},{sec * k + 0.2:.2f})*lt(selected_n,{i + 1})" for i, k in enumerate((0.15, 0.5, 0.85)))
@@ -53,6 +55,7 @@ def choose(b, S: list[Sentence], clips: list[dict]) -> list[tuple[int, int, int]
     form = {"type": "object", "additionalProperties": False, "required": ["places"], "properties": {"places": {"type": "array", "maxItems": len(use), "items": {
         "type": "object", "additionalProperties": False, "required": ["clip", "sentence", "fits"],
         "properties": {"clip": {"enum": [i + 1 for i in use]}, "sentence": {"type": "integer", "minimum": 1, "maximum": len(S)}, "fits": {"type": "integer", "minimum": 1, "maximum": 10}}}}}}
+    doing.say("Finding where your extra clips fit")
     text = "SENTENCES\n" + "\n".join(f"{i + 1}. {s.text}" for i, s in enumerate(S)) + "\n\nCLIPS\n" + "\n".join(f"{i + 1}. {clips[i]['what']}" for i in use)
     try:
         return [(q["clip"] - 1, q["sentence"] - 1, q["fits"]) for q in b.ask(WHERE, text, schema=form, heat=0.2, most=60 * len(use) + 100)["places"]]

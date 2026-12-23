@@ -74,7 +74,7 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
     <div data-testid="working">
       <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
         <h2 id="make-h" className="display min-w-0 text-[34px] [overflow-wrap:anywhere]">Making “{v.name}”</h2>
-        <button type="button" className="font-semibold hover:underline" disabled={v.doing === "stopping"} onClick={() => act(api.videoDo(v.id, "stop"))}>{v.doing === "stopping" ? "Stopping after this step" : "Stop"}</button>
+        <button type="button" className="font-semibold hover:underline" disabled={v.doing === "stopping"} onClick={() => act(api.videoDo(v.id, "stop"))}>{v.doing === "stopping" ? "Stopping" : "Stop"}</button>
       </div>
       <div className="mt-5 flex items-center gap-5">
         <div className="h-4 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
@@ -102,6 +102,8 @@ function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void 
         </ol>
         <Now v={v} now={now} />
       </div>
+      <Log v={v} />
+      <p className="mt-6 text-white/75" data-testid="local">All of this runs on your laptop.{local(v.outside)} You can close this page, it keeps working.</p>
     </div>
   );
 }
@@ -116,32 +118,63 @@ function left(v: MadeVideo, now: number): string {
   return `About ${Math.max(1, Math.round(s / 60))} min until the graphics are done, then the video is put together.`;
 }
 
-/** The step being done, in full: which clip, which graphic, for which words. */
+/** The very thing being done now: for which words, by which program, how far. */
 function Now({ v, now }: { v: MadeVideo; now: number }) {
   const g = v.progress;
-  const big = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   if (!g?.step) return <p>Starting.</p>;
   const q = g.step === "graphics" ? g.graphic : undefined;
+  const x = g.log.at(-1)?.live ? g.log.at(-1) : undefined;
+  const far = x?.of ? Math.min(100, Math.round(((x.n ?? 0) / x.of) * 100)) : null;
+  const shape = q?.shape ?? (g.step === "film" ? g.shape : undefined);
   return (
     <div className="min-w-0 [overflow-wrap:anywhere]" data-testid="now">
-      {q ? (
-        <>
-          <h3 className="title">Graphic {q.n} of {q.of}{v.shapes.length > 1 ? `, for ${q.shape === "wide" ? "YouTube" : "Reels"}` : ""}</h3>
-          <p className="mt-2 max-w-[60ch]">For when you say: “{q.text}”</p>
-          <p className="mt-2 max-w-[60ch] text-white/75">{q.stage ? `${big(q.stage)}${q.idea ? `: ${q.idea}` : ""}` : "Getting ready"}</p>
-          <p className="mt-2 text-white/75">{time(Math.max(0, now - g.since))} on this graphic so far.</p>
-        </>
-      ) : (
-        <>
-          <h3 className="title">{v.doing && v.doing !== "stopping" ? big(v.doing) : "Finishing this step"}</h3>
-          {g.step === "hear" && g.clip && <p className="mt-2">Clip {g.clip.n} of {g.clip.of}: {g.clip.name}</p>}
-          {g.step === "film" && g.shape && v.shapes.length > 1 && <p className="mt-2">For {g.shape === "wide" ? "YouTube" : "Reels"}</p>}
-        </>
+      {q && <p className="max-w-[70ch] text-white/75">Graphic {q.n} of {q.of}, for when you say: “{q.text}”</p>}
+      <h3 className={`title ${q ? "mt-3" : ""}`}>{x?.what ?? (v.doing ? v.doing.charAt(0).toUpperCase() + v.doing.slice(1) : "Working")}</h3>
+      {x?.about && <p className="mt-1.5 max-w-[70ch]">{x.about}</p>}
+      {far !== null && (
+        <div className="mt-3 flex max-w-[560px] items-center gap-4">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={far} aria-valuemin={0} aria-valuemax={100} aria-label="This part">
+            <div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${far}%` }} />
+          </div>
+          <span className="tabular-nums">{far}%</span>
+        </div>
       )}
-      {!!g.raw && !!g.cut && <p className="mt-2 text-white/75">Your {time(g.raw)} of clips became {time(g.cut)} after cutting pauses and mistakes.</p>}
-      <p className="mt-2 text-white/75">You can close this page, it keeps working.</p>
+      {x && <p className="mt-2 max-w-[70ch] text-white/75 tabular-nums">{x.by ? `${x.by}: ` : ""}{x.detail ? `${x.detail}, ` : ""}{time(Math.max(0, now - x.at))}</p>}
+      <p className="mt-4 text-white/75">
+        {q ? `${time(Math.max(0, now - g.since))} on this graphic so far. ` : ""}
+        {shape && v.shapes.length > 1 ? `This is for ${shape === "wide" ? "YouTube" : "Reels"}. ` : ""}
+        {g.raw && g.cut ? `Your ${time(g.raw)} of clips became ${time(g.cut)}.` : ""}
+      </p>
     </div>
   );
+}
+
+/** Everything it did, newest first. */
+function Log({ v }: { v: MadeVideo }) {
+  const L = (v.progress?.log ?? []).filter((x) => !x.live).reverse();
+  if (!L.length) return null;
+  return (
+    <div className="mt-8">
+      <h3 className="title" id="log-h">Done so far</h3>
+      <ol tabIndex={0} aria-labelledby="log-h" data-testid="log" className="mt-3 max-h-[320px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
+        {L.map((x) => (
+          <li key={`${x.at}${x.what}`} className="grid grid-cols-[1fr_auto] gap-x-5 border-t border-white/15 py-2.5 sm:grid-cols-[84px_1fr_auto]">
+            <span className="hidden tabular-nums text-white/75 sm:block">{new Date(x.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+            <span className="min-w-0">
+              {x.graphic ? `Graphic ${x.graphic}: ${x.what.charAt(0).toLowerCase()}${x.what.slice(1)}` : x.what}
+              {(x.result || x.about) && <span className="block max-w-[90ch] text-white/75">{x.result || x.about}</span>}
+            </span>
+            <span className="tabular-nums text-white/75">{x.took >= 1 ? time(x.took) : ""}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function local(n: number | null): string {
+  if (n === null) return "";
+  return n === 0 ? " Checked while it works: no connection to the internet is open." : ` The app has ${n} connection${n > 1 ? "s" : ""} to the internet open right now. Making the video does not need any.`;
 }
 
 function Made({ v, act, busy }: { v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean }) {

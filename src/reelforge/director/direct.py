@@ -5,6 +5,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+from . import doing
 from .listen import Heard, Said
 from .roughcut import Cut
 
@@ -93,6 +94,7 @@ def choose(b, S: list[Sentence], story: str = "") -> list[tuple[int, int, float]
     out: list[tuple[int, int, float]] = []
     for at in range(0, len(S), 40):
         part = S[at:at + 40]
+        doing.say("Choosing the sentences that need a graphic", f"sentences {at + 1} to {at + len(part)} of {len(S)}")
         n = {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}
         form = {"type": "object", "additionalProperties": False, "required": ["moments"], "properties": {"moments": {"type": "array", "maxItems": 20, "items": {
             "type": "object", "additionalProperties": False, "required": ["first", "last", "helps"], "properties": {"first": n, "last": n, "helps": {"type": "integer", "minimum": 1, "maximum": 10}}}}}}

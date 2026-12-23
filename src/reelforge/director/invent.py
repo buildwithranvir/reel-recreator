@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import motion
+from . import doing, motion
 
 log = logging.getLogger(__name__)
 
@@ -307,7 +307,9 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     theme = theme or motion.theme()
     pick = random.Random(f"{seed}{line}")
     tell("thinking of ideas")
+    doing.say("Thinking of three different ideas")
     got = think(b, line, story, used)
+    doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     form = script_schema(line)
     tries = [Try(i) for i in got["ideas"]]
     craft = [SCRIPT + teach(pick) for _ in tries]
@@ -319,6 +321,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
         for i in todo:
             q = tries[i]
             tell(f"{'composing' if not r else 'correcting'} idea {i + 1}: {q.idea[:90]}")
+            doing.say(f"{'Designing' if not r else 'Repairing'} idea {i + 1} of {len(tries)}", q.idea if not r else "wrong with it: " + "; ".join(map(str, q.faults[:3])))
             fix = ""
             if r:
                 raw = {k: v for k, v in q.plan.items()}
@@ -329,9 +332,12 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2200), line)
             except ValueError:  # an answer cut off in the middle
                 q.faults = ["the plan was too long: fewer blocks and parts"]
+                doing.result("the design became too long and is not used")
                 continue
             q.faults = faults(q.plan, line)
         ready = [i for i in todo if tries[i].plan]
+        if ready:
+            doing.say(f"Drawing six test pictures of idea {' and '.join(str(i + 1) for i in ready)}", by="The drawing engine")
         seen = look([(f"idea{i + 1}-{r}", shot(tries[i])) for i in ready], folder) if ready else {}
         for i in ready:
             q = tries[i]
@@ -341,10 +347,12 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             if not q.sheet:
                 continue
             tell(f"looking at idea {i + 1}")
+            doing.say(f"Judging the test pictures of idea {i + 1}", f"measured faults: {'; '.join(map(str, q.faults[:3])) or 'none'}")
             q.verdict = v = b.ask("You are a strict art director. You see six moments of one animation, in reading order. Most animations deserve 4 to 7. Judge only what is visible.",
                                   f'It must explain: "{line}"\nSay what you see, then score: explains (would a viewer get the idea without sound?), clean (nothing cut off, overlapping, lost or empty), beautiful (composition, size, balance). Then the one most important thing to fix.',
                                   schema=VERDICT, images=[q.sheet], heat=0.1, most=400)
             q.score = max(0.0, (v["explains"] * 2 + v["clean"] + v["beautiful"]) / 4 - 0.8 * len(q.faults))
+            doing.result(f"easy to understand {v['explains']}, clean {v['clean']}, beautiful {v['beautiful']} out of 10")
             if q.score < 8 and v["fix"]:
                 q.faults.append(v["fix"])
         # what is measurably wrong is corrected, until there are two sound ones to choose from; the opinion alone is not worth the time
@@ -352,4 +360,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
         todo = [] if sound >= 2 else [i for i in todo if not good(tries[i]) and tries[i].faults]
         if not todo:
             break
-    return sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)
+    best = sorted((max([*older[i], q], key=rank) for i, q in enumerate(tries)), key=rank, reverse=True)
+    doing.say("Choosing the best idea")
+    doing.result(best[0].idea if good(best[0]) else "none was good enough, so you stay in the picture here")
+    return best

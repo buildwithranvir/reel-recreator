@@ -105,6 +105,7 @@ async function run(job) {
           while (i - sent > 40) await new Promise((r) => setTimeout(r, 4)); // never many pictures in memory
           done.set(i, await v.shot(i / job.fps));
           line = line.then(flush);
+          if (i % 15 === 0 || i === N - 1) console.log(JSON.stringify({ job: job.id, frame: i + 1, of: N }));
         }
       }));
       await line;

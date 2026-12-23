@@ -53,7 +53,9 @@ def test_from_the_button_to_the_file(talk, monkeypatch):
     assert v["id"] == vid and v["files"] == []
     assert talk.post("/api/director/videos", json={"shapes": ["wide"]}).status_code == 400  # one at a time
     assert talk.delete(f"/api/director/videos/{vid}").status_code == 400
-    while not talk.get("/api/director").json()["videos"][0]["done"]:
+    for _ in range(100):
+        if talk.get("/api/director").json()["videos"][0]["done"]:
+            break
         time.sleep(0.05)
     talk.post(f"/api/director/videos/{vid}/stop")
     assert wait(talk, "stopped")["done"] >= 0.3
@@ -129,3 +131,75 @@ def test_every_new_thing_is_written_at_once(talk, monkeypatch):
     gate.set()
     assert v["doing"] == "graphic 1 of 2" and v["progress"]["step"] == "graphics" and v["progress"]["graphic"]["text"] == "hello"
     wait(talk, "failed")
+
+
+def test_the_list_of_what_was_done(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(videos.time, "time", lambda: clock[0])
+    P = videos.Progress()
+    P.add({"step": "graphics", "graphic": {"at": 1, "n": 2, "shape": "wide"}})
+    assert P.say({"what": "Designing", "about": "a line", "by": ""})
+    clock[0] += 9
+    assert not P.say({"detail": "writing", "n": 1, "of": 4}) and P.say({"result": "fine"})
+    clock[0] += 1
+    P.say({"what": "Drawing"})
+    a, b = P.d["log"]
+    assert a["took"] == 10 and a["result"] == "fine" and a["graphic"] == 2 and "live" not in a and b["live"]
+    clock[0] += 500  # stopped here, and gone on much later: the pause belongs to nothing
+    P = videos.Progress(P.d)
+    P.say({"what": "Drawing again"})
+    assert P.d["log"][1]["took"] == 0 and len(P.d["log"]) == 3
+    for i in range(60):
+        P.say({"what": str(i)})
+    assert len(P.d["log"]) == 40
+
+
+def test_programs_report_while_they_run():
+    import subprocess
+    import sys
+    from reelforge.director import doing
+    got = []
+    with doing.told(got.append):
+        code, out, err = doing.run([sys.executable, "-c", "import sys;print(1);print(2);print('bad',file=sys.stderr);sys.exit(3)"], lambda x: doing.now(x.strip()), 20)
+    assert (code, out.split(), err.strip()) == (3, ["1", "2"], "bad") and [g["detail"] for g in got] == ["1", "2"]
+    with pytest.raises(subprocess.TimeoutExpired):
+        doing.run([sys.executable, "-c", "import time;time.sleep(30)"], lambda x: None, 0.5)
+
+    def stop(x):
+        raise videos.Stopped
+    t = time.time()
+    with pytest.raises(videos.Stopped), doing.told(stop):
+        doing.run([sys.executable, "-u", "-c", "import time;print(1);time.sleep(30)"], lambda x: doing.now("x"), 60)
+    assert time.time() - t < 10
+    doing.say("nobody listens")  # and nothing happens
+
+
+def test_only_connections_of_this_app_and_the_ai_count():
+    from reelforge.director import doing
+    row = "  TCP    {}    {}    {}    {}".format
+    rows = [row("127.0.0.1:11434", "0.0.0.0:0", "LISTENING", 7), row("127.0.0.1:500", "0.0.0.0:0", "LISTENING", 8), row("127.0.0.1:900", "127.0.0.1:500", "ESTABLISHED", 7),
+            row("127.0.0.1:901", "127.0.0.1:11434", "ESTABLISHED", 1), row("192.168.1.5:902", "20.1.1.1:443", "ESTABLISHED", 99)]
+    assert doing.outside("\n".join(rows), me=1) == 0  # 99 is somebody else's browser
+    assert doing.outside("\n".join([*rows, row("192.168.1.5:903", "20.1.1.1:443", "ESTABLISHED", 8)]), me=1) == 1
+    assert doing.outside("", me=1) is None
+
+
+def test_reading_the_progress_never_breaks_the_work(tmp_path):
+    videos._save(tmp_path, {"n": 0})
+    over = threading.Event()
+
+    def read():  # another program, that knows nothing of our lock
+        while not over.is_set():
+            with open(tmp_path / "video.json", "rb") as f:
+                f.read()
+                time.sleep(0.002)
+            time.sleep(0.004)
+    t = threading.Thread(target=read)
+    t.start()
+    try:
+        for i in range(60):
+            videos._change(tmp_path, n=i)
+    finally:
+        over.set()
+        t.join()
+    assert videos._load(tmp_path)["n"] == 59

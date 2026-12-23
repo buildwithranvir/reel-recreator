@@ -13,6 +13,7 @@ import numpy as np
 from .. import ffmpeg
 from ..device import detect_device, free_gpu_memory
 from ..errors import ReelForgeError
+from . import doing
 
 log = logging.getLogger(__name__)
 RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seconds
@@ -85,6 +86,7 @@ class Ears:
 
     def __init__(self, mode: str = "full") -> None:
         from ..analyzers.speech import load_whisper
+        doing.say("Loading the speech model", by="Whisper")
         self.model, self.name, self.device = load_whisper(mode, detect_device())
 
     def __enter__(self) -> "Ears":
@@ -96,9 +98,12 @@ class Ears:
 
     def hear(self, p: Path, names: list[str] = (), tell=lambda k: None) -> Heard:
         """names: words that must be spelled right (tools, brands)."""
+        doing.say("Listening", p.name, by="Whisper")
+        doing.now("taking the sound out of the video")
         a = sound(p)
         sec = len(a) / RATE
         listen = lambda **k: self.model.transcribe(a, word_timestamps=True, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250}, beam_size=5, condition_on_previous_text=False, **k)
+        doing.now("finding out where you talk and in which language", 0, round(sec))
         parts, info = listen(initial_prompt=UNTIDY)  # nothing is worked out before the parts are read
         if info.language in ("hi", "ur", "pa"):
             parts, info = listen(initial_prompt=MIXED, language="hi")
@@ -111,7 +116,9 @@ class Ears:
                     words[-1] = Said(words[-1].text + w.word.strip(), words[-1].a, round(w.end, 3), min(words[-1].sure, round(w.probability, 3)))
                 else:
                     words.append(Said(w.word.strip(), round(w.start, 3), round(w.end, 3), round(w.probability, 3)))
+            doing.now(f"heard: “{s.text.strip()[-110:]}”", round(min(s.end, sec)), round(sec))
             tell(min(1.0, s.end / sec))
+        doing.result(f"{len(words)} words heard")
         return settle(Heard(spell(words, list(names)), loudness(a), info.language, sec))
 
 

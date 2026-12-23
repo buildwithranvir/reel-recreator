@@ -211,10 +211,28 @@ export interface MadeVideo {
   graphics: number;
   broll: number | null;
   progress: Progress | null;
+  /** connections to other computers open right now; null: not known */
+  outside: number | null;
   shapes: VideoShape[];
   files: VideoShape[];
 }
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
+/** One thing the tool did or is doing (live). */
+export interface Doing {
+  what: string;
+  about?: string;
+  detail?: string;
+  result?: string;
+  /** which program does it */
+  by?: string;
+  n?: number;
+  of?: number;
+  at: number;
+  took: number;
+  live?: boolean;
+  graphic?: number;
+  shape?: VideoShape;
+}
 /** What is being done for a video right now. Times in seconds. */
 export interface Progress {
   step: Step | "";
@@ -222,6 +240,7 @@ export interface Progress {
   took: Partial<Record<Step, number>>;
   /** how long each finished graphic of this video took */
   each: number[];
+  log: Doing[];
   raw?: number;
   cut?: number;
   shape?: VideoShape;
