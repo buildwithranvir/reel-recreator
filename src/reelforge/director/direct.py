@@ -45,7 +45,7 @@ def spoken(cut: Cut, clips: list[Heard]) -> list[Said]:
     kept = {id(w) for x in cut.lines if x.keep for w in x.words}
     out, t = [], 0.0
     for p in cut.pieces:
-        out += [Said(w.text, round(max(0.0, w.a - p.a) + t, 3), round(min(w.b, p.b) - p.a + t, 3), w.sure) for w in clips[p.clip].words
+        out += [Said(w.text, round(max(0.0, w.a - p.a) + t, 3), round(min(w.b, p.b) - p.a + t, 3), w.sure, f"{p.clip}:{w.a}") for w in clips[p.clip].words
                 if id(w) in kept and (w.a + w.b) / 2 >= p.a and (w.a + w.b) / 2 < p.b]
         t += p.b - p.a
     return out
@@ -105,6 +105,14 @@ def choose(b, S: list[Sentence], story: str = "") -> list[tuple[int, int, float]
             log.warning("the AI could not choose the moments (%s); using rules", e)
             out += [(i + at, j + at, h) for i, j, h in rules(part)]
     return out
+
+
+def span(W: list[Said], i: int, j: int, total: float) -> Moment:
+    """From just before word i to just after word j."""
+    a, b = max(0.0, W[i].a - 0.12), W[j].b + 0.25
+    if j + 1 < len(W):
+        b = min(b, W[j + 1].a - 0.02) if W[j + 1].a > W[j].b + 0.04 else W[j].b
+    return Moment(round(a, 3), round(min(b, total), 3), " ".join(w.text for w in W[i:j + 1]), W[i:j + 1])
 
 
 def moments(S: list[Sentence], wanted: list[tuple[int, int, float]], share: float, total: float) -> list[Moment]:

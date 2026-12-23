@@ -13,11 +13,13 @@ from typing import Callable
 from .. import speed
 from ..device import free_gpu_memory
 from ..errors import ReelForgeError
-from . import brain, doing, make, shelf, style
+from .. import ffmpeg
+from . import brain, doing, edits, make, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
 _lock = threading.RLock()
+_frames = threading.Lock()
 
 
 class Stopped(Exception):
@@ -165,7 +167,8 @@ class Maker:
                 raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
             self.now = vid
             self.stop_.clear()
-            _change(p, state="working", error=None, doing="starting", since=time.time())
+            again = {"done": 0} if _load(p)["state"] == "done" else {}  # made before: the bar begins anew
+            _change(p, state="working", error=None, doing="starting", since=time.time(), **again)
             self.thread = threading.Thread(target=self._run, args=(p,), name="reel-editor", daemon=True)
             self.thread.start()
             threading.Thread(target=self._watch, args=(self.thread,), name="reel-editor-watch", daemon=True).start()
@@ -208,11 +211,19 @@ class Maker:
             o = make.Order([Path(c) for c in d["clips"]], d["shapes"], d["accent"], d["mode"], d["words"], d["music"], d["share"], d["subtitles"], [Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             with doing.told(said_):
                 r = make.make(o, p / "work", open_, tell)
+                while edits.Edits(p / "work").read()["v"] != r.get("v", 0):  # something was changed in the last moment
+                    r = make.make(o, p / "work", open_, tell)
             if not name:
                 r["notes"].insert(0, "The AI is not installed, so there are no graphics.")
-            for k, f in r["files"].items():
-                Path(f).replace(p / f"{k}.mp4")
-            _change(p, state="done", done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])))
+            files = {k: f"{k}-{int(time.time())}.mp4" for k in r["files"]}
+            for k, f in r["files"].items():  # a new name: the one before may be playing right now
+                Path(f).replace(p / files[k])
+            for f in [f for k in files for f in p.glob(f"{k}*.mp4") if f.name != files[k]]:
+                try:
+                    f.unlink()
+                except OSError:
+                    log.info("%s is still being watched", f.name)
+            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])))
         except Stopped:
             _change(p, state="stopped", doing="", done=round(far[0], 3))
         except ReelForgeError as e:
@@ -234,11 +245,75 @@ class Maker:
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if (p / f"{s}.mp4").is_file()], "shapes": d["shapes"]})
+                       | {"outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
+    @staticmethod
+    def _film(p: Path, d: dict, shape: str) -> Path:
+        return p / (d.get("files") or {}).get(shape, f"{shape}.mp4")
+
+    # ---- the timeline, and what the user changes in it
+    def board(self, vid: str) -> dict:
+        """Everything the timeline shows. Empty while there is nothing yet."""
+        p = folder(vid)
+        b = edits.read(p / "work" / "board.json")
+        if not b:
+            return {}
+        e = edits.Edits(p / "work").read()
+        off = e["graphics"]
+        for g in b.get("graphics", []):
+            g["files"] = {k: Path(f).stem for k, f in g.get("files", {}).items() if Path(f).is_file()}  # not where it lies; the name changes when it does
+            g["leaving"] = bool(off.get(g["id"], {}).get("gone"))
+        for x in b.get("lines", []):
+            x["wanted"] = e["lines"].get(x["id"], x["keep"])
+        return b | {"requests": e["requests"], "v": e["v"], "made": _load(p).get("v", 0), "undo": bool(e["past"])}
+
+    def edit(self, vid: str, op: dict) -> None:
+        """A change made by hand. While the video is being made it is taken in at the next step; else it waits for start()."""
+        w = folder(vid) / "work"
+        E = edits.Edits(w)
+        if op.get("do") == "undo":
+            E.undo()
+        else:
+            E.change(edits.do(op, edits.read(w / "board.json") or {}))
+
+    def ask(self, vid: str, text: str) -> None:
+        """A change in the user's own words. The AI reads it as soon as it is free."""
+        w = folder(vid) / "work"
+        if self.now not in (None, vid):
+            raise ReelForgeError("Another video is being made right now.", "Ask again when it is done.")
+        if self.now is None and self.other():
+            raise ReelForgeError("The app is working on a reel right now.", "Ask again when it is done.")
+        if not (w / "board.json").is_file():
+            raise ReelForgeError("There is no timeline yet.", "Wait until your clips were listened to.")
+        edits.Edits(w).ask(text)
+        if self.now is None:
+            self.start(vid)
+
+    def graphic(self, vid: str, gid: str, shape: str) -> Path:
+        w = folder(vid) / "work"
+        f = next((g["files"].get(shape) for g in (edits.read(w / "board.json") or {}).get("graphics", []) if g["id"] == gid), None)
+        if not f or not Path(f).is_file():
+            raise ReelForgeError("This graphic is not drawn yet.", "")
+        return Path(f)
+
+    def frame(self, vid: str, clip: int, at: float) -> Path:
+        """A small picture from one of the clips, for the timeline."""
+        p = folder(vid)
+        clips = _load(p)["clips"]
+        if not 0 <= clip < len(clips) or not 0 <= at < 36000:
+            raise ReelForgeError("There is no such picture.", "")
+        f = p / "work" / "frames" / f"{clip}-{round(at * 10)}.jpg"
+        with _frames:  # one after the other: the laptop has a video to make
+            if not f.is_file():
+                f.parent.mkdir(parents=True, exist_ok=True)
+                half = f.with_name(f.stem + ".part.jpg")
+                ffmpeg.ffmpeg(["-ss", f"{at:.2f}", "-i", clips[clip], "-frames:v", "1", "-vf", "scale=-2:270", "-q:v", "4", str(half)], what="picture for the timeline")
+                half.replace(f)
+        return f
+
     def file(self, vid: str, shape: str) -> Path:
-        p = folder(vid) / f"{shape}.mp4"
+        p = self._film(folder(vid), _load(folder(vid)), shape)
         if shape not in ("wide", "tall") or not p.is_file():
             raise ReelForgeError("This video is not finished.", "Wait until it is done.")
         return p

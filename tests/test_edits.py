@@ -1,0 +1,195 @@
+"""Changes after the first cut: by hand and in the user's own words. Only what they touch is made again."""
+import json
+
+import numpy as np
+import pytest
+
+from reelforge.director import assemble, edits, invent, make, motion
+from reelforge.director.listen import Heard, Said
+from reelforge.errors import ReelForgeError
+from tests.test_direct import words
+
+PLAN = {"see": "a chat", "title": "It *forgets*", "layout": "center", "links": [], "blocks": [{"id": "a", "look": "card", "name": "Chat", "parts": [{"id": "a1", "kind": "row", "text": "Hello there"}]}],
+        "beats": [{"word": "one", "act": "change", "on": "a1", "text": "Bye"}]}
+
+
+def talk():
+    W = words("This is the opening line of it. ", 1.0) + words("Here a model has two parts and one of them forgets a lot. ", 5.0) + words("And here is the last line of all. ", 12.0) + words("बस इतना ही था आज के लिए. ", 17.0)
+    h = Heard(W, np.full(2200, -65.0), "en", 22)
+    for w in W:
+        h.loud[int(w.a * 100):int(w.b * 100)] = -15
+    return h
+
+
+class Gemma:
+    """Answers like the real one, and counts what it was asked."""
+    asked, opened = [], 0
+    ops: list = []
+
+    def __enter__(self):
+        Gemma.opened += 1
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def ask(self, system, text, schema=None, **k):
+        P = schema["properties"]
+        Gemma.asked.append(next(iter(P)))
+        if "about" in P:
+            return {"about": "models"}
+        if "fixes" in P:
+            return {"fixes": []}
+        if "moments" in P:
+            return {"moments": [{"first": 2, "last": 2, "helps": 9}]}
+        if "instructions" in P:
+            return {"instructions": Gemma.ops}
+        return {i: "bas" for i in P}
+
+
+@pytest.fixture()
+def work(tmp_path, monkeypatch):
+    clip = tmp_path / "a.mp4"
+    clip.write_text("x")
+    Gemma.asked, Gemma.opened, Gemma.ops = [], 0, []
+    made = {"new": 0, "changed": [], "film": 0}
+    monkeypatch.setattr(make, "hear", lambda *a: [talk()])
+    monkeypatch.setattr(make, "check_words", lambda *a: [])
+
+    def fake_invent(*a, **k):
+        made["new"] += 1
+        return [invent.Try("x", json.loads(json.dumps(PLAN)), sheet=tmp_path, verdict={"explains": 8})]
+
+    def fake_change(b, line, dur, folder, plan, wish, **k):
+        made["changed"].append((bool(plan), wish))
+        return ({}, ["it broke"]) if "impossible" in wish else ({**PLAN, "title": wish}, [])
+    monkeypatch.setattr(invent, "invent", fake_invent)
+    monkeypatch.setattr(invent, "change", fake_change)
+
+    def fake_draw(G, o, shape, work, look=None):
+        out = []
+        for g in G:
+            if g["plan"]:
+                f = work / f"{make._stamp(g['plan'], look)}.mp4"
+                f.write_text("x")
+                out.append((g["a"], g["b"], f))
+        return out
+    monkeypatch.setattr(make, "draw", fake_draw)
+    monkeypatch.setattr(assemble, "look_at", lambda p: assemble.Clip(p, 1920, 1080, (0.5, 0.4), False))
+    monkeypatch.setattr(assemble, "voice", lambda *a: np.zeros(100, np.float32))
+    monkeypatch.setattr(assemble, "master", lambda *a: None)
+    monkeypatch.setattr(assemble, "film", lambda *a: made.__setitem__("film", made["film"] + 1) or [])
+    monkeypatch.setattr(assemble, "finish", lambda a, b, c, out, long=0: out.write_text("video"))
+    monkeypatch.setattr(assemble, "inspect", lambda *a: [])
+    w = tmp_path / "work"
+    run = lambda: make.make(make.Order([clip]), w, Gemma)
+    board = lambda: edits.read(w / "board.json")
+    E = edits.Edits(w)
+    do = lambda **op: E.change(edits.do(op, board()))
+    return run, board, do, E, made
+
+
+def test_the_board_shows_the_whole_video(work):
+    run, board, do, E, made = work
+    r = run()
+    b = board()
+    assert r["v"] == 0 and len(b["lines"]) == 4 and all(x["keep"] and x["at"] is not None for x in b["lines"])
+    assert [g["state"] for g in b["graphics"]] == ["done"] and b["graphics"][0]["words"] == {"title": "It *forgets*", "a": "Chat", "a1": "Hello there", "beat0": "Bye"}
+    assert abs(b["film"][-1]["b"] - b["seconds"]) < 0.01 and abs(len(b["wave"]) - b["seconds"] * 10) < 5
+    got = [i for s in b["subtitles"]["wide"] for i in s["ids"]]
+    assert got == [w[0] for w in b["words"]]  # every word belongs to exactly one subtitle
+    assert all(ord(c) < 0x900 for w in b["words"] for c in w[1])
+
+
+def test_only_what_was_changed_is_made_again(work):
+    run, board, do, E, made = work
+    run()
+    before, asked = board(), len(Gemma.asked)
+    opened = Gemma.opened
+    do(do="line", id=before["lines"][0]["id"], keep=False)  # an earlier line goes: everything after it moves
+    run()
+    b = board()
+    assert len(Gemma.asked) == asked and Gemma.opened == opened and made["new"] == 1  # no thinking at all
+    assert b["seconds"] < before["seconds"] - 1 and b["graphics"][0]["a"] < before["graphics"][0]["a"] - 1 and b["graphics"][0]["state"] == "done"
+    assert not b["lines"][0]["keep"] and b["lines"][0]["why"] == "you took it out"
+    s = b["subtitles"]["wide"][0]
+    do(do="words", ids=s["ids"], text="Completely other words stand here now")
+    run()
+    assert board()["subtitles"]["wide"][0]["text"].startswith("Completely other words") and made["new"] == 1  # also when it is said during a graphic
+    E.undo()
+    E.undo()
+    run()
+    assert board()["lines"] == before["lines"] and board()["subtitles"] == before["subtitles"] and len(Gemma.asked) == asked
+    with pytest.raises(ReelForgeError):
+        E.undo()
+
+
+def test_graphics_by_hand(work):
+    run, board, do, E, made = work
+    run()
+    g = board()["graphics"][0]
+    first = g["files"]["wide"]
+    do(do="graphic_words", id=g["id"], words={"a1": "Good morning", "nonsense": "x"})
+    run()
+    g = board()["graphics"][0]
+    assert g["words"]["a1"] == "Good morning" and g["files"]["wide"] != first and made["changed"] == []
+    do(do="graphic_ask", id=g["id"], text="make it a phone")
+    run()
+    assert made["changed"] == [(True, "make it a phone")] and board()["graphics"][0]["words"]["title"] == "make it a phone" and board()["graphics"][0]["asked"] == ["make it a phone"]
+    do(do="graphic_ask", id=g["id"], text="something impossible")
+    run()
+    assert board()["graphics"][0]["words"]["title"] == "make it a phone" and "did not work out" in board()["graphics"][0]["note"]
+    do(do="graphic_gone", id=g["id"], gone=True)
+    r = run()
+    assert board()["graphics"][0]["state"] == "gone" and r["graphics"]["wide"] == []
+    do(do="graphic_gone", id=g["id"], gone=False)
+    r = run()
+    assert len(made["changed"]) == 2 and r["graphics"]["wide"][0]["used"]  # it was kept
+    do(do="add", id=board()["lines"][2]["id"], text="a door that closes")
+    run()
+    assert made["changed"][-1] == (False, "a door that closes") and [q["state"] for q in board()["graphics"]] == ["done", "done"] and made["new"] == 1
+    do(do="look", accent="#FF5500")
+    run()
+    assert made["new"] == 1 and len(made["changed"]) == 3  # a new colour is drawn, not thought of again
+    with pytest.raises(ReelForgeError):
+        do(do="graphic_ask", id="9:9", text="x")
+    with pytest.raises(ReelForgeError):
+        do(do="format_the_disk")
+
+
+def test_in_the_users_own_words(work):
+    run, board, do, E, made = work
+    run()
+    op = lambda do, number=0, text="", to="": {"do": do, "number": number, "text": text, "to": to}
+    Gemma.ops = [op("cut_line", 3), op("change_graphic", 1, "bigger phone"), op("fix_words", 0, "opening line", "first line"), op("cannot", 0, "louder music"), op("cut_line", 99)]
+    E.ask("take out the last line, make the phone bigger, it is called first line, and louder music")
+    run()
+    b, q = board(), E.read()["requests"][0]
+    assert q["state"] == "done" and "Cut out" in q["answer"] and "Not possible here yet: louder music" in q["answer"]
+    assert not b["lines"][2]["keep"] and made["changed"] == [(True, "bigger phone")] and "first line" in b["subtitles"]["wide"][0]["text"]
+    Gemma.ops = [op("cannot", 0, "a zoom")]
+    E.ask("zoom in")
+    run()
+    assert E.read()["requests"][1]["state"] == "failed" and Gemma.asked.count("instructions") == 2
+
+
+def test_a_change_while_it_works_is_taken_in(work, monkeypatch):
+    run, board, do, E, made = work
+    think = invent.invent
+
+    def meanwhile(*a, **k):
+        monkeypatch.setattr(invent, "invent", think)
+        do(do="line", id=board()["lines"][3]["id"], keep=False)  # the user, while the graphic is being made
+        return think(*a, **k)
+    monkeypatch.setattr(invent, "invent", meanwhile)
+    r = run()
+    assert r["v"] == 1 and not board()["lines"][3]["keep"] and made["new"] == 1 and made["film"] == 1  # one film, with the change in it
+
+
+def test_words_in_the_time_of_others():
+    W = [Said("answer", 1.0, 1.4, 1, "0:1"), Said("them", 1.4, 1.6, 1, "0:2"), Said("now", 1.7, 2.0, 1, "0:3")]
+    out = make.reword(W, ["0:1", "0:2"], "please download them all")
+    assert [w.text for w in out] == ["please", "download", "them", "all", "now"] and len({w.id for w in out}) == 5
+    assert out[0].a == 1.0 and out[3].b <= 1.6 and all(p.b <= q.a + 0.001 for p, q in zip(out, out[1:]))
+    assert [w.text for w in make.reword(out, [w.id for w in out[:4]], "download")] == ["download", "now"]
+    assert [w.text for w in make.reword(W, ["0:1", "0:2"], "")] == ["now"] and make.reword(W, ["7:7"], "x") == W

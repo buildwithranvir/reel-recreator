@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Callable
 
 from ..errors import ReelForgeError
-from . import assemble, broll, direct, doing, hinglish, invent, listen, motion, roughcut
+from . import assemble, broll, direct, doing, edits, hinglish, invent, listen, motion, roughcut
 from .listen import Heard, Said
 from .roughcut import same, plain
 
@@ -77,15 +77,106 @@ def story_of(b, S: list[direct.Sentence]) -> str:
     return b.ask("You summarise scripts.", f"In one or two short sentences: what is this video about, and what should the viewer take away?\n\n{text[:9000]}", schema=form, heat=0.2, most=200)["about"]
 
 
-def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: Path, tell) -> list[dict]:
-    """One invented graphic per moment. Each remembers what was shown before it, so that they do not look alike."""
+class Again(Exception):
+    """The user changed something: begin again with it. What is finished is kept, so this is quick."""
+
+
+class Mind:
+    """The AI, opened at the first question and not before: a change that needs no thinking does not wait for it."""
+
+    def __init__(self, open_: Callable) -> None:
+        self.open_, self.b = open_, None
+
+    def ask(self, *a, **k):
+        if self.b is None:
+            self.b = self.open_().__enter__()
+        return self.b.ask(*a, **k)
+
+    def close(self) -> None:
+        if self.b is not None:
+            self.b.__exit__(None, None, None)
+            self.b = None
+
+
+class Board:
+    """What the timeline on the page shows: everything there is of the video so far."""
+
+    def __init__(self, work: Path) -> None:
+        self.f = work / "board.json"
+        self.d = edits.read(self.f) or {}
+
+    def put(self, **kw) -> None:
+        self.d.update(kw)
+        edits.write(self.f, self.d)
+
+    def graphic(self, gid: str, **kw) -> None:
+        for g in self.d.get("graphics", []):
+            if g["id"] == gid:
+                g.update(kw)
+        self.put()
+
+
+root = lambda w: w.id.split("/")[0]
+
+
+def spread(texts: list[str], over: list[Said]) -> list[Said]:
+    """New words in the time of the old ones, each at the old word it stands for."""
+    out: list[Said] = []
+    at: dict[int, list[str]] = {}
+    for k, t in enumerate(texts):
+        at.setdefault(k * len(over) // len(texts), []).append(t)
+    for i, T in sorted(at.items()):
+        w, t = over[i], over[i].a
+        for j, x in enumerate(T):
+            d = (w.b - w.a) * len(x) / max(1, sum(map(len, T)))
+            out.append(Said(x, round(t, 3), round(t + d, 3), w.sure, f"{w.id}/{j}" if j else w.id))
+            t += d
+    return out
+
+
+def reword(W: list[Said], ids: list[str], text: str) -> list[Said]:
+    """What the user wrote in the place of these words."""
+    at = [i for i, w in enumerate(W) if w.id in set(ids)]
+    if not at:
+        return W
+    new = spread(text.split(), [W[i] for i in at])
+    return sorted([w for i, w in enumerate(W) if i not in set(at)] + new, key=lambda w: w.a)
+
+
+def place(L: list[dict], W: list[Said], total: float) -> list[dict]:
+    """The moments that were chosen, at their times in the video as it is cut now. One that lost most of its words is gone."""
     out: list[dict] = []
-    look = motion.theme(o.accent, o.mode)
-    for i, m in enumerate(M):
+    for q in sorted(L, key=lambda q: not q.get("mine")):  # what the user asked for has the first right to its place
+        ids = set(q["ids"])
+        at = [i for i, w in enumerate(W) if root(w) in ids]
+        if not at or len({root(W[i]) for i in at}) < 0.5 * len(ids):
+            continue
+        m = direct.span(W, at[0], at[-1], total)
+        if not 1.2 <= m.b - m.a <= direct.LONG + 4 or any(m.a < x["m"].b - 0.2 and m.b > x["m"].a + 0.2 for x in out):
+            continue
+        out.append({"id": q["ids"][0], "m": m, "mine": q.get("mine", False)})
+    out.sort(key=lambda q: q["m"].a)
+    for p, q in zip(out, out[1:]):  # one right after the other
+        p["m"].b = min(p["m"].b, q["m"].a)
+    return out
+
+
+def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tell, e: dict | None = None, board: Board | None = None, fresh: Callable[[], None] = lambda: None) -> list[dict]:
+    """One invented graphic per moment, then what the user wants changed about it. Each remembers what was shown before it, so that they do not look alike."""
+    out: list[dict] = []
+    e = e or {"graphics": {}, "look": {}}
+    look = motion.theme(o.accent, o.mode)  # as it was ordered: a new colour is no reason to think again
+    now = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
+    on = lambda gid, **kw: board and board.graphic(gid, **kw)
+    for i, q in enumerate(M):
+        fresh()
+        m, mine = q["m"], e["graphics"].get(q["id"], {"gone": False, "steps": []})
+        if mine["gone"]:
+            on(q["id"], state="gone")
+            continue
         words = [[w.text, round(max(0.05, w.a - m.a), 3)] for w in m.words]
         dur = round(m.b - m.a, 3)
-        f = work / "graphics" / f"{_stamp(m.text, dur, shape, look, invent.SCRIPT)}.json"
-
+        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT)}.json"
         calls = 0
 
         def at(s: str) -> None:
@@ -94,21 +185,48 @@ def graphics(b, M: list[direct.Moment], story: str, o: Order, shape: str, work: 
             tell((i + min(0.95, calls / 9)) / len(M), f"graphic {i + 1} of {len(M)}: {s}", {"n": i + 1, "of": len(M), "text": m.text, "stage": stage, "idea": idea})
             calls += 1  # a graphic takes about nine turns of the AI: three ideas written and looked at, some corrected
 
-        def make() -> dict:
-            T = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[q["see"] for q in out if q["plan"]], shape=shape, theme=look, seed=i, tell=at)
-            q = T[0]
-            return {"text": m.text, "plan": q.plan if invent.good(q) else {}, "score": q.score, "see": q.plan.get("see", q.idea), "faults": q.faults}
+        def think(f: Path, seed: int, used: list[str]) -> dict:
+            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, theme=now, seed=seed, tell=at)[0]
+            return {"text": m.text, "plan": t.plan if invent.good(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
+
+        def step(x: dict, f: Path, was: dict) -> dict:
+            if "words" in x:
+                return was | {"plan": invent.reword(was["plan"], x["words"], m.text) if was["plan"] else {}, "note": ""}
+            if "new" in x:
+                got = think(f, i + 100 * x["new"], [*used, was["see"]])
+                return got | {"note": "" if got["plan"] else "None of the new ideas was good enough, so the one from before stays."} if got["plan"] or not was["plan"] else was | {"note": "None of the new ideas was good enough, so the one from before stays."}
+            plan, wrong = invent.change(b, m.text, dur, f.with_suffix(""), was["plan"], x["ask"], words=words, shape=shape, theme=now, seed=i)
+            if not plan:
+                return was | {"note": f"“{x['ask']}” did not work out: {'; '.join(map(str, wrong[:2]))}." + (" The one from before stays." if was["plan"] else "")}
+            return was | {"plan": plan, "see": plan.get("see", x["ask"]), "faults": wrong, "note": ""}
 
         tell(i / len(M), f"graphic {i + 1} of {len(M)}", {"n": i + 1, "of": len(M), "text": m.text, "stage": "", "idea": ""})
-        if f.is_file():
-            doing.say(f"Graphic {i + 1} was finished before and is used again")
-        out.append(_keep(f, make) | {"a": m.a, "b": m.b, "words": words})
+        on(q["id"], state="making")
+        used = [x["see"] for x in out if x["plan"]]
+        if mine.get("fresh"):
+            got = {"text": m.text, "plan": {}, "score": 0, "see": "", "faults": []}
+        else:
+            if f.is_file():
+                doing.say(f"Graphic {i + 1} was finished before and is used again")
+            got = _keep(f, lambda: think(f, i, used))
+        for x in mine["steps"]:
+            f = f.with_name(f"{_stamp(f.stem, x, shape)}.json")
+            got = _keep(f, lambda x=x, f=f, got=got: step(x, f, got))
+        got = got | {"id": q["id"], "a": m.a, "b": m.b, "words": words}
+        note = got.get("note", "")
+        film = draw([got], o, shape, work, now) if got["plan"] else []
+        if got["plan"] and not film:
+            got["plan"], note = {}, "It could not be drawn cleanly, so you are seen here."
+        out.append(got)
+        files = next((g.get("files", {}) for g in board.d["graphics"] if g["id"] == q["id"]), {}) if board else {}
+        on(q["id"], state="done" if film else "empty", see=got["see"], words=invent.texts(got["plan"]), note=note or ("" if film else "None of the ideas was good enough, so you are seen here."),
+           files=files | ({shape: str(film[0][2])} if film else {}))
     return out
 
 
-def draw(G: list[dict], o: Order, shape: str, work: Path) -> list[tuple[float, float, Path]]:
+def draw(G: list[dict], o: Order, shape: str, work: Path, look: dict | None = None) -> list[tuple[float, float, Path]]:
     L = [q for q in G if q["plan"]]
-    shots = [motion.Shot("studio", {"plan": q["plan"], "words": q["words"]}, round(q["b"] - q["a"], 3), shape, theme=motion.theme(o.accent, o.mode), fps=assemble.FPS) for q in L]
+    shots = [motion.Shot("studio", {"plan": q["plan"], "words": q["words"]}, round(q["b"] - q["a"], 3), shape, theme=look or motion.theme(o.accent, o.mode), fps=assemble.FPS) for q in L]
     out = []
     for q, d in zip(L, motion.render(shots, work / "drawn", pages=3) if shots else []):
         if d.path:
@@ -129,90 +247,189 @@ def check_words(out: Path, words: list[Said], names: list[str]) -> list[str]:
     return [] if k >= 0.9 else [f"only {k:.0%} of the words were heard again in the finished video"]
 
 
+def _tag(W: list[Said], heard: list[Said]) -> list[Said]:
+    """Words written down before they had ids get the one of the word heard at that time."""
+    for w in W:
+        if not w.id and heard:
+            w.id = min(heard, key=lambda h: abs(h.a - w.a)).id
+    return W
+
+
 def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k, s, **more: None) -> dict:
     """tell(how far, what, step=one of STEPS, more facts for the page).
-    brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics."""
-    t0, notes, work = time.time(), [], work.resolve()
+    brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics.
+    Made a second time in the same folder, only what the user changed (edits.py) is new work."""
+    work = work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     for p in o.clips:
         if not p.is_file():
             raise ReelForgeError(f"{p.name} is not where it was.", "Add the clip again.")
+    mind = Mind(brain) if brain else None
+    t0 = time.time()
+    try:
+        while True:
+            try:
+                return _once(o, work, mind, tell) | {"took": round(time.time() - t0)}
+            except Again:
+                doing.say("Taking in your changes")
+    finally:
+        if mind:
+            mind.close()
+
+
+def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
+    notes: list[str] = []
     N = len(o.clips)
     hearing = lambda k: tell(0.12 * k, "listening", step="hear", clip={"n": min(N, int(k * N) + 1), "of": N, "name": o.clips[min(N - 1, int(k * N))].name})
     hearing(0.0)
     H = hear(o.clips, o.names, work, hearing)
+    E, board = edits.Edits(work), Board(work)
+    e = E.read()
+
+    def fresh() -> None:
+        if E.read()["v"] != e["v"]:
+            raise Again
+
+    # ---- what stays
     doing.say("Cutting out pauses, repeated lines and broken-off sentences")
-    cut = roughcut.rough(H)
+    cut = roughcut.rough(H, e["lines"])
     if not cut.pieces:
         raise ReelForgeError("Nobody talks in these clips.", "Choose clips in which you speak.")
-    words = direct.spoken(cut, H)
-    heard = words
+    heard = direct.spoken(cut, H)
     total = sum(p.b - p.a for p in cut.pieces)
+    raw = sum(h.seconds for h in H)
     gone = sum(not x.keep for x in cut.lines)
-    doing.result(f"{sum(h.seconds for h in H):.0f} seconds became {total:.0f}, {gone} of {len(cut.lines)} lines left out")
-    (work / "script.json").write_text(json.dumps({"seconds": total, "raw": sum(h.seconds for h in H), "unsure": cut.unsure,
+    doing.result(f"{raw:.0f} seconds became {total:.0f}, {gone} of {len(cut.lines)} lines left out")
+    (work / "script.json").write_text(json.dumps({"seconds": total, "raw": raw, "unsure": cut.unsure,
         "lines": [dict(text=x.text, clip=x.clip, a=x.a, b=x.b, keep=x.keep, why=x.why, score=x.score) for x in cut.lines]}, ensure_ascii=False, indent=1), encoding="utf-8")
     notes += [f"check: {u}" for u in cut.unsure]
-    shown: list[broll.Insert] = []
-    made: dict[str, list[dict]] = {s: [] for s in o.shapes}
+    film, wave, t = [], [], 0.0
+    for p in cut.pieces:
+        film.append({"clip": p.clip, "from": p.a, "a": round(t, 3), "b": round(t + p.b - p.a, 3), "text": p.text})
+        wave += [round(min(100.0, max(0.0, (float(L.max()) + 60) * 1.9))) for k in range(max(1, round((p.b - p.a) * 10))) if len(L := H[p.clip].level(p.a + k / 10, p.a + k / 10 + 0.1))]
+        t += p.b - p.a
+
+    def script(W: list[Said]) -> list[dict]:
+        """All lines, also the ones left out, as they are read."""
+        read: dict[str, list[str]] = {}
+        for w in W:
+            read.setdefault(root(w), []).append(w.text)
+        when = {w.id: w.a for w in heard}
+        out = []
+        for x in cut.lines:
+            ids = [f"{x.clip}:{w.a}" for w in x.words]
+            text = " ".join(q for i in ids for q in read.get(i, [])) if x.keep else " ".join(w.text for w in hinglish.roman(None, x.words))
+            out.append({"id": x.id, "ids": ids, "text": text or x.text, "clip": x.clip, "from": x.a, "keep": x.keep, "why": x.why, "score": x.score, "at": next((when[i] for i in ids if i in when), None)})
+        return out
+
+    board.put(seconds=round(total, 3), raw=round(raw, 1), clips=[p.name for p in o.clips], film=film, wave=wave, lines=script(heard) if "lines" not in board.d else board.d["lines"], shapes=o.shapes)
+    if any(r["state"] == "waiting" for r in E.read()["requests"]):
+        tell(0.125, "reading your request", step="plan", raw=round(raw, 1), cut=round(total, 1))
+        edits.settle(mind, E, board.d)
+        raise Again
+
+    # ---- how it is written, and where graphics come. Decided once; later only what is new is asked
+    tell(0.13, "reading your script", step="plan", raw=round(raw, 1), cut=round(total, 1))
     key = _stamp([w.text for w in heard], [round(w.a, 2) for w in heard], o.share, hinglish.ASK, hinglish.MEND, direct.CHOOSE)
-
-    def write(b) -> list[direct.Sentence]:
-        """The words as they are read: Hindi in English letters, misheard ones put right."""
-        nonlocal words
-        d = _keep(work / f"words-{key}-{b is not None}.json", lambda: (lambda W, told: {"words": [asdict(w) for w in W], "told": told})(*hinglish.mend(b, hinglish.roman(b, heard))))
-        words = [Said(**w) for w in d["words"]]
-        notes.extend(f"check: {t}" for t in d["told"])
-        return direct.sentences(words)
-
-    if brain is None:
-        write(None)
-    else:
-        tell(0.13, "reading your script", step="plan", raw=round(sum(h.seconds for h in H), 1), cut=round(total, 1))
-        with brain() as b:
-            S = write(b)
+    first = work / f"base-{mind is not None}.json"
+    base = edits.read(first)
+    if base is None:
+        d = _keep(work / f"words-{key}-{mind is not None}.json", lambda: (lambda W, told: {"words": [asdict(w) for w in W], "told": told})(*hinglish.mend(mind, hinglish.roman(mind, heard))))
+        W = _tag([Said(**w) for w in d["words"]], heard)
+        read: dict[str, list[str]] = {w.id: [] for w in heard}
+        for w in W:
+            read[w.id].append(w.text)
+        base = {"words": read, "told": d["told"], "story": "", "moments": []}
+        if mind:
             tell(0.135, "choosing where graphics help", step="plan")
-            plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(b, S, st), o.share, total)]})(story_of(b, S)))
-            M = [direct.Moment(m["a"], m["b"], m["text"], [Said(**w) for w in m["words"]]) for m in plan["moments"]]
-            doing.say("Planning the graphics")
-            doing.result(f"{len(M)} graphics, {sum(m.b - m.a for m in M):.0f} of {total:.0f} seconds")
-            if o.extra:
-                tell(0.14, "looking at your extra clips", step="plan")
-                seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(b, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
-                shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(b, S, seen), M, seen)])]
-            for n, shape in enumerate(o.shapes):
-                made[shape] = graphics(b, M, plan["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
-                    graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}))
-    tell(0.76, "preparing the picture", step="film", raw=round(sum(h.seconds for h in H), 1), cut=round(total, 1))
+            S = direct.sentences(W)
+            plan = _keep(work / f"moments-{key}.json", lambda: (lambda st: {"story": st, "moments": [asdict(m) for m in direct.moments(S, direct.choose(mind, S, st), o.share, total)]})(story_of(mind, S)))
+            for m in plan["moments"]:
+                ids = [w["id"] for w in m["words"]] if m["words"] and m["words"][0].get("id") else [w.id for w in W if m["words"][0]["a"] - 0.001 <= w.a <= m["words"][-1]["a"] + 0.001]
+                base["moments"].append({"ids": list(dict.fromkeys(ids))})
+            base["story"] = plan["story"]
+        edits.write(first, base)
+    elif new := [w for w in heard if w.id not in base["words"]]:  # a line that was brought back
+        for w in hinglish.roman(mind, new):
+            base["words"].setdefault(w.id, []).append(w.text)
+        edits.write(first, base)
+    notes += [f"check: {t}" for t in base["told"]]
+    plainly = [x for w in heard for x in (spread(base["words"][w.id], [w]) if base["words"][w.id] else [])]
+    words = plainly
+    for q in e["words"]:
+        words = reword(words, q["ids"], q["text"])
+    M = place([*({"ids": q["ids"], "mine": True} for q in e["added"]), *base["moments"]], plainly, total) if mind else []
+    for q in M:  # a cut elsewhere moves a graphic by a hair: that is no reason to think it up again
+        now = round(q["m"].b - q["m"].a, 3)
+        q["long"] = was if (was := base.setdefault("long", {}).get(q["id"])) and abs(was - now) < 0.15 else base["long"].setdefault(q["id"], now) if not was else now
+    edits.write(first, base)
+    old = {g["id"]: g for g in board.d.get("graphics", [])}
+    subs = o.subtitles if e["subtitles"] is None else e["subtitles"]
+
+    def subtitles(shape: str) -> list[dict]:
+        L = direct.captions(words, shape == "tall")
+        return [{"a": round(a, 2), "b": round(b, 2), "text": t, "ids": [w.id for w in words if a - 0.001 <= w.a < (L[i + 1][0] if i + 1 < len(L) else 1e9) - 0.001]} for i, (a, b, t) in enumerate(L)]
+
+    board.put(lines=script(words), words=[[w.id, w.text] for w in words], subtitles={s: subtitles(s) for s in o.shapes}, subtitles_on=subs, look={"accent": o.accent, "mode": o.mode} | e["look"], story=base["story"],
+              graphics=[old.get(q["id"], {"files": {}, "see": "", "words": {}, "note": ""}) | {"id": q["id"], "a": q["m"].a, "b": q["m"].b, "text": q["m"].text, "state": "waiting", "mine": q["mine"],
+                        "asked": [x["ask"] for x in e["graphics"].get(q["id"], {}).get("steps", []) if "ask" in x]} for q in M])
+    if mind:
+        doing.say("Planning the graphics")
+        doing.result(f"{len(M)} graphics, {sum(q['m'].b - q['m'].a for q in M):.0f} of {total:.0f} seconds")
+
+    # ---- your extra clips
+    shown: list[broll.Insert] = []
+    if mind and o.extra:
+        tell(0.14, "looking at your extra clips", step="plan")
+        S = direct.sentences(plainly)
+        seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(mind, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
+        shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen], [q['id'] for q in M])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(mind, S, seen), [q["m"] for q in M], seen)])]
+    board.put(broll=[{"a": i.a, "b": i.b, "name": o.extra[i.clip].name} for i in shown])
+
+    # ---- the graphics
+    made: dict[str, list[dict]] = {s: [] for s in o.shapes}
+    if mind:
+        for n, shape in enumerate(o.shapes):
+            made[shape] = graphics(mind, M, base["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
+                graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}), e, board, fresh)
+        fresh()
+    notes += [f"check: {g['note']}" for g in board.d["graphics"] if g.get("note") and g["state"] != "gone"]
+
+    # ---- the film
+    tell(0.76, "preparing the picture", step="film", raw=round(raw, 1), cut=round(total, 1))
+    look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
     doing.say("Finding your face in every clip, so that you are framed well")
     C = [assemble.look_at(p) for p in o.clips]
     over = [(i.a, i.b, assemble.look_at(o.extra[i.clip]), i.start) for i in shown]
-    lines = {}
     v = assemble.voice(o.clips, cut.pieces)
     out = {}
     for n, shape in enumerate(o.shapes):
         step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s, step="film", shape=o.shapes[n])
         step(0.0, "drawing the graphics")
-        G = draw(made[shape], o, shape, work)
+        G = draw(made[shape], o, shape, work, look)
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"
         assemble.master(v, assemble.sounds(len(v), [g[0] for g in G]), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
         films = assemble.film(C, cut.pieces, G, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.35 * k, "cutting the film"), over)
         ass = work / f"subtitles-{shape}.ass"
-        lines[shape] = direct.captions(words, shape == "tall") if o.subtitles else []
+        lines = direct.captions(words, shape == "tall") if subs else []
         doing.say("Writing the subtitles")
-        doing.result(f"{len(lines[shape])} subtitles")
-        assemble.subtitles(lines[shape], [(a, b) for a, b, _ in G], shape, ass)
+        doing.result(f"{len(lines)} subtitles")
+        assemble.subtitles(lines, [(a, b) for a, b, _ in G], shape, ass)
         step(0.72, "writing the video")
         f = work / f"final-{shape}.mp4"
         assemble.finish(films, ass, snd, f, total)
         step(0.9, "checking the video")
         notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
         out[shape] = str(f)
+        fresh()
     tell(0.98, "listening to the result", step="check")
-    notes += check_words(Path(next(iter(out.values()))), heard, o.names)
-    r = {"files": out, "seconds": round(total, 2), "raw": round(sum(h.seconds for h in H), 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
-         "broll": [asdict(i) for i in shown], "notes": notes, "took": round(time.time() - t0)}
+    if mind:
+        mind.close()  # both do not fit on the graphics card
+    notes += _keep(work / f"checked-{_stamp([asdict(p) for p in cut.pieces], [w.text for w in heard])}.json", lambda: check_words(Path(next(iter(out.values()))), heard, o.names))
+    fresh()
+    r = {"files": out, "seconds": round(total, 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
+         "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
     tell(1.0, "done", step="check")
     return r

@@ -39,6 +39,10 @@ class Line:
         return " ".join(w.text for w in self.words)
 
     @property
+    def id(self) -> str:
+        return f"{self.clip}:{self.words[0].a}"
+
+    @property
     def keys(self) -> list[str]:
         return [k for k in (plain(w.text) for w in self.words) if k]
 
@@ -192,7 +196,8 @@ def edges(h: Heard, first: Said, last: Said, before: float, after: float) -> tup
     return max(a0, a - 0.06), min(b0, b + 0.1)
 
 
-def rough(clips: list[Heard]) -> Cut:
+def rough(clips: list[Heard], keep: dict[str, bool] | None = None) -> Cut:
+    """keep: what the user decided about a line, by its id. It counts more than anything found out here."""
     L = [x for i, h in enumerate(clips) for x in lines_of(i, h)]
     unsure: list[str] = []
     for x in L:
@@ -250,6 +255,9 @@ def rough(clips: list[Heard]) -> Cut:
                 x.keep, x.why = False, "broke off"
                 unsure.append(f'Left out, because it breaks off: "{x.text}"')
     L.sort(key=lambda x: (min(L_.clip * 1e6 + L_.a for L_ in groups[x.take]), x.clip, x.a))
+    for x in L:
+        if (mine := (keep or {}).get(x.id)) is not None and mine != x.keep:
+            x.keep, x.why = mine, "" if mine else "you took it out"
     # ---- the pieces of film
     pieces: list[Piece] = []
     for x in L:

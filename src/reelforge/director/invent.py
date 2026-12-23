@@ -102,10 +102,10 @@ def script_schema(line: str) -> dict:
     })
 
 
-def tidy(plan: dict, line: str) -> dict:
+def tidy(plan: dict, line: str, also: str = "") -> dict:
     """Puts right what can be put right without asking again: ids, dead references, the order of the words, numbers nobody said."""
     p = json.loads(json.dumps(plan))
-    said = motion.numbers(line)
+    said = motion.numbers(f"{line} {also}")  # also: words of the user, who may bring in a number
     p["blocks"] = [{**b, "id": BLOCKS[i], "was": b["id"]} for i, b in enumerate(p["blocks"][:5])]
     new = {}
     for b in p["blocks"]:
@@ -174,11 +174,11 @@ def tidy(plan: dict, line: str) -> dict:
     return p
 
 
-def faults(p: dict, line: str) -> list[str]:
+def faults(p: dict, line: str, also: str = "") -> list[str]:
     """What is weak about a plan, in words the AI can act on."""
     out = []
     shown = [p["title"], *(b.get("name", "") for b in p["blocks"]), *(x["text"] for b in p["blocks"] for x in b["parts"]), *(e.get("text", "") for e in p["beats"])]
-    new = sorted({s for s in shown if motion.numbers(s) - motion.numbers(line) - {1.0}})
+    new = sorted({s for s in shown if motion.numbers(s) - motion.numbers(f"{line} {also}") - {1.0}})
     if new:
         out.append(f"numbers nobody said: {'; '.join(new)[:120]}")
     if len(p["title"].replace("*", "").split()) > 8:
@@ -364,3 +364,61 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     doing.say("Choosing the best idea")
     doing.result(best[0].idea if good(best[0]) else "none was good enough, so you stay in the picture here")
     return best
+
+
+# ---- changes the user asks for --------------------------------------------------------------------------------------
+def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, words: list = (), shape: str = "wide", theme: dict | None = None, seed: int = 0, rounds: int = 3) -> tuple[dict, list[str]]:
+    """The plan with the user's wish carried out, or a new one from the wish alone: (plan, what is still wrong). Empty when it did not work."""
+    theme = theme or motion.theme()
+    craft = SCRIPT + teach(random.Random(f"{seed}{wish}"))
+    show = lambda p: json.dumps({k: v for k, v in p.items()}, ensure_ascii=False, separators=(",", ":"))
+    start = f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\n'
+    start += (f"\nTHE PLAN AS IT IS:\n{show(plan)}\n\nTHE USER WANTS THIS CHANGED: {wish}\nWrite the whole plan again. Do exactly what the user wants, and leave everything else as it is."
+              if plan else f"\nTHE USER WANTS TO SEE: {wish}")
+    best: tuple[int, dict, list[str]] | None = None
+    fix = ""
+    for r in range(rounds):
+        doing.say("Changing the graphic as you asked" if plan and not r else "Making the graphic you asked for" if not r else "Repairing the changed graphic", f"“{wish}”" if not r else "wrong with it: " + "; ".join(best[2][:3] if best else ["the answer was cut off"]))
+        try:
+            new = tidy(b.ask(craft, start + fix, schema=script_schema(line), heat=0.5, most=2200), line, wish)
+        except ValueError:
+            fix = "\n\nYour last answer was too long. Use fewer blocks and parts."
+            continue
+        doing.say("Drawing six test pictures of it", by="The drawing engine")
+        seen, sheet = look([(f"change{r}", motion.Shot("studio", {"plan": new, "words": [list(w) for w in words]}, dur, shape, theme=theme))], folder)[f"change{r}"]
+        wrong = faults(new, line, wish) + seen
+        doing.result("; ".join(map(str, wrong[:3])) or "nothing wrong found")
+        hard = len(seen) + (100 if sheet is None else 0)  # what is wrong in the picture itself counts; matters of taste are the user's
+        if best is None or (hard, len(wrong)) < (best[0], len(best[2])):
+            best = hard, new, wrong
+        if not wrong:
+            break
+        fix = f"\n\nYOUR LAST TRY:\n{show(new)}\n\nWHAT IS WRONG WITH IT:\n- " + "\n- ".join(map(str, wrong)) + "\nWrite the whole plan again with this corrected."
+    if best is None or best[0]:
+        return {}, best[2] if best else ["the answer was cut off"]
+    return best[1], best[2]
+
+
+def texts(plan: dict) -> dict[str, str]:
+    """Everything that is written in a graphic, by its place."""
+    out = {"title": plan.get("title", "")}
+    for b in plan.get("blocks", []):
+        if b.get("name"):
+            out[b["id"]] = b["name"]
+        out |= {x["id"]: x["text"] for x in b.get("parts", []) if x.get("text") and x["kind"] != "icons"}
+    return out | {f"beat{i}": e["text"] for i, e in enumerate(plan.get("beats", [])) if e["act"] == "change" and e.get("text")}
+
+
+def reword(plan: dict, new: dict[str, str], line: str) -> dict:
+    """The same graphic with other words in it."""
+    p = json.loads(json.dumps(plan))
+    p["title"] = new.get("title", p.get("title", ""))
+    for b in p["blocks"]:
+        if b["id"] in new:
+            b["name"] = new[b["id"]]
+        for x in b["parts"]:
+            x["text"] = new.get(x["id"], x.get("text", ""))
+    for i, e in enumerate(p["beats"]):
+        if f"beat{i}" in new:
+            e["text"] = new[f"beat{i}"]
+    return tidy(p, line, " ".join(new.values()))

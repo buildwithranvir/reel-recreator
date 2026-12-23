@@ -34,6 +34,7 @@ class Said:
     a: float
     b: float
     sure: float = 1.0
+    id: str = ""  # where in the recording it was said, "clip:second"; given when the video is cut
 
 
 @dataclass

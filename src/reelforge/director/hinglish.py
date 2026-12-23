@@ -86,7 +86,7 @@ def mend(b, words: list[Said]) -> tuple[list[Said], list[str]]:
             fresh, t = [], a
             for k, w in enumerate(new):  # their time is shared out by length
                 d = (z - a) * len(w) / n
-                fresh.append(Said(re.sub(r"\W+$", "", w) + end if k == len(new) - 1 else w, round(t, 3), round(t + d, 3), min(x.sure for x in span)))
+                fresh.append(Said(re.sub(r"\W+$", "", w) + end if k == len(new) - 1 else w, round(t, 3), round(t + d, 3), min(x.sure for x in span), span[min(k, len(span) - 1)].id))
                 t += d
             out[i:i + len(old)] = fresh
             told.append(f'“{f["heard"]}” was changed to “{f["right"]}” in the subtitles')
@@ -117,5 +117,5 @@ def roman(b, words: list[Said]) -> list[Said]:
     out = []
     for w in words:
         a, m, z = split(w.text)
-        out.append(Said(a + say[m] + z.replace("।", "."), w.a, w.b, w.sure) if m in say else w)
+        out.append(Said(a + say[m] + z.replace("।", "."), w.a, w.b, w.sure, w.id) if m in say else w)
     return out

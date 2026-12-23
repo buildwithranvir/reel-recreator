@@ -45,6 +45,28 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         b = await request.json()
         return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)))}
 
+    @app.get("/api/director/videos/{vid}/board")
+    def board(vid: str) -> dict[str, Any]:
+        return maker.board(vid)
+
+    @app.post("/api/director/videos/{vid}/edit")
+    async def edit(vid: str, request: Request) -> dict[str, Any]:
+        await run_in_threadpool(maker.edit, vid, await request.json())
+        return await run_in_threadpool(maker.board, vid)
+
+    @app.post("/api/director/videos/{vid}/ask")
+    async def ask(vid: str, request: Request) -> dict[str, Any]:
+        await run_in_threadpool(maker.ask, vid, str((await request.json()).get("text") or ""))
+        return await run_in_threadpool(maker.board, vid)
+
+    @app.get("/api/director/videos/{vid}/graphic")
+    def graphic(vid: str, id: str, shape: str = "wide") -> FileResponse:
+        return FileResponse(maker.graphic(vid, id, shape), media_type="video/mp4")
+
+    @app.get("/api/director/videos/{vid}/frame")
+    def frame(vid: str, clip: int, at: float) -> FileResponse:
+        return FileResponse(maker.frame(vid, clip, at), media_type="image/jpeg", headers={"cache-control": "max-age=86400"})
+
     @app.post("/api/director/videos/{vid}/{what}")
     def go(vid: str, what: str) -> dict[str, bool]:
         if what not in ("start", "stop"):
