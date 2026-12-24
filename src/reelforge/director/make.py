@@ -63,6 +63,8 @@ def _file(p: Path) -> str:
 
 def hear(clips: list[Path], names: list[str], work: Path, tell) -> list[Heard]:
     files = [work / "heard" / f"{_file(p)}-{_stamp(names, listen.VERSION)}.json" for p in clips]
+    if next(work.glob("base-*.json"), None):  # its words and changes belong to what was heard then: hearing it anew would mix them up
+        files = [max((work / "heard").glob(f"{_file(p)}-*.json"), key=lambda q: q.stat().st_mtime, default=f) for p, f in zip(clips, files)]
     if any(listen.load(f) is None for f in files):
         with listen.Ears() as e:
             for i, (p, f) in enumerate(zip(clips, files)):
