@@ -11,7 +11,7 @@ from reelforge.director.listen import Said
 draws = pytest.mark.skipif(bool(motion.ready()), reason=motion.ready() or "ready")
 END = {"see": "s", "title": "More *AI* for you", "layout": "column", "links": [], "blocks": [
     {"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "swarm", "text": "", "icon": "laptop"}]}, {"id": "b", "look": "bare", "parts": [{"id": "b1", "kind": "button", "text": "Subscribe", "icon": "bell"}]}],
-    "beats": [{"word": "more", "act": "change", "on": "a1", "text": "brain"}, {"word": "your", "act": "press", "on": "b1"}, {"word": "laptop", "act": "shock", "on": "a1"}]}
+    "beats": [{"word": "more", "act": "change", "on": "a1", "text": "brain"}, {"word": "runs", "act": "focus", "on": "b1"}, {"word": "your", "act": "press", "on": "b1"}, {"word": "laptop", "act": "shock", "on": "a1"}]}
 LINE = "Subscribe for more AI that runs on your own laptop"
 
 
@@ -42,7 +42,7 @@ def test_a_screen_lies_outside_the_speech_and_leaves_time_to_read(which, n):
 def test_the_subscribe_button_has_to_be_there_pressed_and_whole():
     assert screens.faults(END, "end") == [] and screens.faults(END, "start") == [] and screens.faults(END, "") == []
     p = copy.deepcopy(END)
-    p["beats"].pop(1)
+    p["beats"].pop(2)
     assert "nobody presses" in screens.faults(p, "end")[0]
     p["beats"].append({"word": "laptop", "act": "burst", "on": "b"})
     assert any("stay whole" in f for f in screens.faults(p, "end"))
@@ -57,7 +57,7 @@ def test_the_notes_under_a_screen_are_soft_and_fade_out():
 
 
 def test_what_happens_is_found_by_its_word():
-    assert screens.hits({"plan": END, "words": [[w, i / 2] for i, w in enumerate(LINE.split())]}) == [1.0, 3.5, 4.5]
+    assert screens.hits({"plan": END, "words": [[w, i / 2] for i, w in enumerate(LINE.split())]}) == [1.0, 2.5, 3.5, 4.5]
 
 
 @draws
@@ -78,6 +78,26 @@ def test_the_director_orders_only_what_can_be_drawn():
     assert set(brief.DOES.values()) <= set(invent.ACTS) and set(brief.MADE) - {"cards", "bars"} <= set(invent.HEROES)
     one, two = brief.ideas(order())
     assert "icon wifi" in one and "notes flies into AI (act move_into)" in one and "leftover" not in one and one != two
+
+
+@draws
+def test_the_designer_builds_what_the_director_orders(tmp_path):
+    """No ideas of its own, both pictures are built, and the end screen gets its button."""
+    asked = []
+
+    class B:
+        def ask(self, system, text, *, schema=None, **kw):
+            P = schema["properties"]
+            assert "ideas" not in P
+            if "explains" in P:
+                return {"see": "", "explains": 8, "clean": 8, "beautiful": 8, "fix": "", "wrong": []}
+            if "blocks" in P:
+                asked.append((system, text))
+                return copy.deepcopy(END)
+            return {k: {"is": "said", "instead": ""} if k != "means" else "" for k in P}
+    q = json.loads(json.dumps(order()).replace('"off"', '"more"').replace('"test"', '"your"'))
+    got = invent.invent(B(), LINE, 7, tmp_path, words=[[w, 0.3 + i * 0.45] for i, w in enumerate(LINE.split())], orders=q, screen="end")
+    assert invent.good(got[0]) and len(got) == 2 and "END SCREEN" in asked[0][0] and "THE DIRECTOR ORDERS" in asked[0][1] and "Subscribe button" in asked[0][1]
 
 
 def test_two_pictures_are_never_made_the_same_way():

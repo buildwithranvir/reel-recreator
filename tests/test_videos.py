@@ -28,7 +28,7 @@ def talk(app, tmp_path):  # noqa: F811
 
 
 def fake(gate, fail=False):
-    def run(o, work, open_, tell):
+    def run(o, work, open_, tell, director=None):
         assert o.subtitles is True and o.extra == [] and 0 < o.beside < 1  # every setting arrives in its own place
         work.mkdir(parents=True, exist_ok=True)
         tell(0.3, "listening")
@@ -117,7 +117,7 @@ def test_the_page_is_told_what_is_being_done(monkeypatch):
 def test_every_new_thing_is_written_at_once(talk, monkeypatch):
     gate = threading.Event()
 
-    def run(o, work, open_, tell):
+    def run(o, work, open_, tell, director=None):
         tell(0.1, "listening", step="hear")
         tell(0.2, "graphic 1 of 2", step="graphics", graphic={"at": 0, "n": 1, "of": 2, "total": 2, "text": "hello"})
         gate.wait(10)
@@ -212,7 +212,7 @@ def test_the_timeline_and_changes_from_the_page(talk, tmp_path, monkeypatch):
     from reelforge.director import edits
     ran = []
 
-    def run(o, work, open_, tell):
+    def run(o, work, open_, tell, director=None):
         ran.append(edits.Edits(work).read()["v"])
         g = work / "g.mp4"
         work.mkdir(parents=True, exist_ok=True)
@@ -257,3 +257,19 @@ def test_the_timeline_and_changes_from_the_page(talk, tmp_path, monkeypatch):
             break
         time.sleep(0.05)
     assert ran == [0, 1, 4] and len(list((videos.root() / vid).glob("*.mp4"))) == 1  # a request starts by itself, old versions go
+
+
+@pytest.mark.parametrize("start,end", [(False, False), (True, False), (False, True)])
+def test_the_two_screens_are_ordered_one_by_one(talk, monkeypatch, start, end):
+    got = []
+
+    def run(o, work, open_, tell, director=None):
+        got.append((o.start, o.end, set(o.brand)))
+        return fake(gate)(o, work, open_, tell)
+    gate = threading.Event()
+    gate.set()
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (None, ""))
+    talk.post("/api/director/videos", json={"shapes": ["wide"]} | ({"start": True} if start else {}) | ({"end": True} if end else {}))
+    v = wait(talk, "done")
+    assert got == [(start, end, {"name", "handle", "ending"})] and (v["start"], v["end"]) == (start, end)

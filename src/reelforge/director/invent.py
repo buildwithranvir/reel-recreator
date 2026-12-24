@@ -689,7 +689,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
-    brief = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small or world else f'\nGROUND: {room[0] if room else free[tries.index(q) % len(free)] if q in tries else free[0]}')
+    task = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small or world else f'\nGROUND: {room[0] if room else free[tries.index(q) % len(free)] if q in tries else free[0]}')
     shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words], "corner": corner(place, shape)}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
     older: dict[int, list[Try]] = {i: [] for i in todo}  # a correction can also make it worse: the best version is kept
@@ -705,7 +705,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 older[i].append(q)
                 q = tries[i] = Try(q.idea, small=small)
             try:
-                q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=forms[i], heat=0.7 if not r else 0.5, most=2400), line)
+                q.plan = tidy(b.ask(craft[i], task(q) + fix, schema=forms[i], heat=0.7 if not r else 0.5, most=2400), line)
                 q.plan, q.free = literal(b, q.plan, line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
