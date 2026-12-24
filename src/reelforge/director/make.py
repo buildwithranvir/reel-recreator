@@ -287,10 +287,18 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             if pins.get(pin) != stem:
                 pins[pin] = stem
                 edits.write(work / f"base-{b is not None}.json", (edits.read(work / f"base-{b is not None}.json") or {}) | {"pins": pins})
+        here = {"id": q["id"], "a": m.a, "b": m.b, "words": words, "place": place}
+        second = f.with_name(f"{f.stem}-again.json")
+        if mine["steps"] and got["plan"] and second.is_file() and not draw([got | here], o, shape, work, now):  # a change is about the graphic that is seen in the video, and that was the second one
+            more = edits.read(second) or {}
+            if more.get("plan"):
+                got, f = got | more, second
+        were = [got]
         for x in mine["steps"]:
             f = f.with_name(f"{_stamp(f.stem, x, shape)}.json")
             got = _keep(f, lambda x=x, f=f, got=got: step(x, f, got))
-        got = got | {"id": q["id"], "a": m.a, "b": m.b, "words": words, "place": place}
+            were.append(got)
+        got = got | here
         note = got.get("note", "")
         film = draw([got], o, shape, work, now) if got["plan"] else []
         if got["plan"] and not film and not mine["steps"]:  # it looked right in the test pictures, but not as a film: one more time with other ideas
@@ -298,6 +306,11 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             more = _keep(f, lambda: think(f, i + 1000 * o.version + 5000, [*used, got["see"]]))
             if more["plan"] and (film := draw([x := got | more], o, shape, work, now)):
                 got = x
+        if got["plan"] and not film:
+            for old in reversed(were[:-1]):
+                if old["plan"] and old["plan"] != got["plan"] and (film := draw([old | here], o, shape, work, now)):
+                    got, note = old | here, "Your change could not be drawn cleanly. The one from before stays."
+                    break
         if got["plan"] and not film:
             got["plan"], note = {}, "It could not be drawn cleanly, so " + ("this screen was left out." if screen else "you are seen here.")
         out.append(got)

@@ -156,7 +156,7 @@ def do(op: dict, board: dict) -> Callable[[dict], None]:
 
 # ---- in the user's own words ----------------------------------------------------------------------------------------
 UNDERSTAND = """You are the assistant of a video editor. The user says in their own words, in English or Hindi or both, what should change in their video. You turn it into instructions the editor can carry out. Only what the user asked for, nothing more.
-You see the lines of the video with their numbers (OUT means it was cut out), and the motion graphics with their numbers.
+You see the lines of the video with their numbers (OUT means it was cut out), and the motion graphics with their numbers (REMOVED means it is not in the video now; changing it brings it back). The start screen and the end screen are in that list too, after the others: take one of them only when the user speaks of the start, the opening or the end screen.
 do:
   cut_line: takes line "number" out of the video.  bring_back_line: puts a line marked OUT back in.
   change_graphic: changes graphic "number"; "text" says exactly what should be different, as an instruction to the motion designer, with everything the user said about it.
@@ -169,18 +169,21 @@ do:
   cannot: everything else (music, zoom, speed, filters, transitions, voice, new footage, ...); "text" names it in a few words.
 "All graphics" means one instruction for each graphic. Never drop anything the user described. "Make graphic 2 again with a phone that rings" is other_graphic with the text "a phone that rings".
 Take a line only when it really has the words or the meaning the user speaks of. When no line fits, use cannot with the text "no line about ..."."""
+SCREENS = {"start": "Start screen", "end": "End screen"}
 DO = ["cut_line", "bring_back_line", "change_graphic", "other_graphic", "remove_graphic", "add_graphic", "fix_words", "subtitles_off", "subtitles_on", "colour", "dark", "light", "cannot"]
 
 
 def understand(b, text: str, board: dict) -> tuple[list[dict], list[str]]:
     """(instructions for do(), what is told to the user about each)"""
-    L, G = board.get("lines", []), [g for g in board.get("graphics", []) if g["state"] != "gone"]
+    L, G = board.get("lines", []), board.get("graphics", [])
+    G = [*(g for g in G if g["id"] not in SCREENS), *(g for g in G if g["id"] in SCREENS)]  # the numbers the page shows: a removed one keeps its number, the two screens have names
+    name = lambda n: SCREENS.get(G[n]["id"]) or f"Graphic {n + 1}"
     piece = lambda n: {"type": "string", "maxLength": n}
     form = {"type": "object", "additionalProperties": False, "required": ["instructions"], "properties": {"instructions": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
         "type": "object", "additionalProperties": False, "required": ["do", "number", "text", "to"],
         "properties": {"do": {"enum": DO}, "number": {"type": "integer", "minimum": 0, "maximum": max(len(L), len(G), 1)}, "text": piece(400), "to": piece(80)}}}}}
     seen = "LINES\n" + "\n".join(f"{i + 1}. {'' if x['keep'] else 'OUT: '}{x['text']}" for i, x in enumerate(L))[:9000]
-    seen += "\n\nGRAPHICS\n" + ("\n".join(f"{i + 1}. while they say \"{g['text'][:120]}\": {g.get('see') or 'not made yet'}" for i, g in enumerate(G)) or "none")
+    seen += "\n\nGRAPHICS\n" + ("\n".join(f"{i + 1}. {'REMOVED, ' if g['state'] == 'gone' else ''}{SCREENS[g['id']].upper() if g['id'] in SCREENS else 'while they say'} \"{g['text'][:120]}\": {g.get('see') or 'not made yet'}" for i, g in enumerate(G)) or "none")
     got = b.ask(UNDERSTAND, f"{seen}\n\nTHE USER SAYS: {text}", schema=form, heat=0.1, most=900)["instructions"]
     ops, told = [], []
     for q in got:
@@ -198,7 +201,7 @@ def understand(b, text: str, board: dict) -> tuple[list[dict], list[str]]:
             if k == "change_graphic" and not t:
                 continue
             ops.append({"do": {"change_graphic": "graphic_ask", "other_graphic": "graphic_make" if t else "graphic_new", "remove_graphic": "graphic_gone"}[k], "id": g["id"], "text": t})
-            told.append({"change_graphic": f"Graphic {n + 1}: {t}", "other_graphic": f"Graphic {n + 1} made anew" + (f": {t}" if t else ""), "remove_graphic": f"Graphic {n + 1} removed"}[k])
+            told.append({"change_graphic": f"{name(n)}: {t}", "other_graphic": f"{name(n)} made anew" + (f": {t}" if t else ""), "remove_graphic": f"{name(n)} removed"}[k])
         elif k == "add_graphic" and line and line["keep"]:
             ops.append({"do": "add", "line": line["id"], "text": t})
             told.append(f"New graphic for “{short(line['text'])}”")

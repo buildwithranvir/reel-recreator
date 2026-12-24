@@ -284,3 +284,36 @@ def test_what_is_wanted_is_the_same_again_after_an_undo(work):
     assert board()["wanted"] != edits.wanted(E.read())
     E.undo()
     assert board()["wanted"] == edits.wanted(E.read()) and E.read()["v"] == 2
+
+
+def test_a_number_means_the_same_graphic_for_the_ai_as_on_the_page():
+    G = [{"id": "start", "text": "Hello", "state": "done"}, {"id": "0:1", "text": "one", "state": "gone"}, {"id": "0:5", "text": "two", "state": "done"}, {"id": "end", "text": "Bye", "state": "done"}]
+    seen = []
+
+    class B:
+        def ask(self, system, text, schema=None, **k):
+            seen.append(text)
+            return {"instructions": [{"do": "change_graphic", "number": n, "text": "simpler", "to": ""} for n in (2, 3, 1)]}
+    ops, told = edits.understand(B(), "x", {"lines": [], "graphics": G})
+    assert [q["id"] for q in ops] == ["0:5", "start", "0:1"] and told == ["Graphic 2: simpler", "Start screen: simpler", "Graphic 1: simpler"]
+    assert '1. REMOVED, while they say "one"' in seen[0] and '3. START SCREEN "Hello"' in seen[0]
+
+
+def test_a_change_builds_on_what_is_seen_and_never_loses_the_graphic(work, tmp_path, monkeypatch):
+    run, board, do, E, made = work
+    fine, base = make.draw, []
+    monkeypatch.setattr(make, "draw", lambda G, *a: [] if any(g["plan"] and g["plan"]["title"] in ("first idea", "too much") for g in G) else fine(G, *a))
+    ideas = iter(["first idea", "second idea"])
+    monkeypatch.setattr(invent, "invent", lambda *a, **k: [invent.Try("x", {**json.loads(json.dumps(PLAN)), "title": next(ideas)}, sheet=tmp_path, verdict={"explains": 8})])
+    monkeypatch.setattr(invent, "headline", lambda b, title, *a: title)
+    monkeypatch.setattr(invent, "change", lambda b, line, dur, folder, plan, wish, **k: (base.append(plan["title"]), ({**plan, "title": wish}, []))[1])
+    run()
+    g = board()["graphics"][0]
+    assert g["words"]["title"] == "second idea"
+    do(do="graphic_ask", id=g["id"], text="too much")
+    run()
+    g = board()["graphics"][0]
+    assert base == ["second idea"] and g["state"] == "done" and g["words"]["title"] == "second idea" and "from before stays" in g["note"]
+    do(do="graphic_ask", id=g["id"], text="calmer")
+    run()
+    assert board()["graphics"][0]["words"]["title"] == "calmer" and not board()["graphics"][0]["note"]
