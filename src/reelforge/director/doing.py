@@ -8,6 +8,7 @@ import os
 import subprocess
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
@@ -45,6 +46,27 @@ def now(detail: str = "", n: float | None = None, of: float | None = None, by: s
 def result(text: str) -> None:
     """What came out of the thing being done."""
     _tell({"result": text})
+
+
+def note(L: list[dict], x: dict, most: int = 40, **more) -> bool:
+    """Keeps what was said in a list, the latest last. True when it is a new thing, or something came out of one."""
+    now = time.time()
+    if L and L[-1].get("live"):
+        L[-1]["took"] = round(now - L[-1]["at"], 1)
+    if "what" not in x:
+        if L:
+            L[-1].update(x)
+        return "result" in x
+    over(L)
+    L.append({k: v for k, v in x.items() if v} | {"at": round(now, 1), "took": 0, "live": True} | more)
+    del L[:-most]
+    return True
+
+
+def over(L: list[dict]) -> None:
+    """The last thing in the list is not being done any more."""
+    if L:
+        L[-1].pop("live", None)
 
 
 def _end(p: subprocess.Popen) -> None:

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, type Director, type Helpers, type Learning, type Schooling } from "../api";
 import type { Act } from "./bits";
+import Live from "./Live";
 
-/** Who does what in a video, and how the designer gets better. */
+/** What goes on right now, who does what in a video, and how the designer gets better. */
 export default function TheAI({ d, act }: { d: Director; act: Act }) {
   return (
     <>
+      <Live />
       <Team d={d} />
       {d.learning && <Learned l={d.learning} act={act} />}
     </>

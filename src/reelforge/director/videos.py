@@ -130,19 +130,8 @@ class Progress:
 
     def say(self, x: dict) -> bool:
         """Something said by the part at work (see doing.py). True when it is a new thing. The last forty stay."""
-        now, L = time.time(), self.d["log"]
-        if L and L[-1].get("live"):
-            L[-1]["took"] = round(now - L[-1]["at"], 1)
-        if "what" not in x:
-            if L:
-                L[-1].update(x)
-            return "result" in x
-        if L:
-            L[-1].pop("live", None)
         g = self.d.get("graphic") if self.d["step"] == "graphics" else None
-        L.append({k: v for k, v in x.items() if v} | {"at": round(now, 1), "took": 0, "live": True} | ({"graphic": g["n"], "shape": g["shape"]} if g else {}))
-        del L[:-40]
-        return True
+        return doing.note(self.d["log"], x, **({"graphic": g["n"], "shape": g["shape"]} if g else {}))
 
 
 class Maker:

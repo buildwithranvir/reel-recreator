@@ -1,0 +1,86 @@
+"""What runs right now, as the page is told every second."""
+import threading
+import time
+
+from reelforge.director import doing, live, make, shelf, videos
+from tests.test_shelf import app  # noqa: F401
+from tests.test_videos import talk, wait  # noqa: F401
+
+
+def quiet(monkeypatch):
+    live._kept.clear()
+    monkeypatch.setattr(live, "_models", lambda: [{"name": "Gemma", "gb": 7.2, "card": 0.6}])
+    monkeypatch.setattr(live, "_card", lambda: None)
+
+
+def test_nothing_runs(app, monkeypatch):  # noqa: F811
+    quiet(monkeypatch)
+    d = app.get("/api/director/live").json()
+    assert d["jobs"] == [] and d["feed"] == [] and d["practice"] == "off" and d["card"] is None
+    assert d["models"][0]["name"] == "Gemma"
+
+
+def test_a_video_is_told_step_by_step(talk, monkeypatch):  # noqa: F811
+    quiet(monkeypatch)
+    gate = threading.Event()
+
+    def run(o, work, open_, tell, director=None):
+        work.mkdir(parents=True, exist_ok=True)
+        tell(0.4, "graphic 1 of 2", step="graphics", graphic={"n": 1, "of": 2, "at": 0, "total": 2, "text": "", "stage": "", "idea": "", "shape": "wide"})
+        doing.say("Thinking of three different ideas")
+        doing.result("1. a door")
+        doing.say("Designing idea 1 of 3", "a door", by="Gemma")
+        while not gate.is_set():
+            time.sleep(0.02)
+        f = work / "final-wide.mp4"
+        f.write_bytes(b"video")
+        return {"files": {"wide": str(f)}, "seconds": 5, "raw": 9, "notes": [], "graphics": {"wide": []}}
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (None, "Gemma"))
+    talk.post("/api/director/videos", json={"shapes": ["wide"]})
+    for _ in range(100):
+        d = talk.get("/api/director/live").json()
+        if d["jobs"] and d["jobs"][0]["by"]:
+            break
+        time.sleep(0.05)
+    j = d["jobs"][0]
+    assert (j["what"], j["about"], j["by"], j["part"], j["done"], j["outside"]) == ("Designing idea 1 of 3", "a door", "Gemma", "Graphic 1 of 2", 0.4, False)
+    assert [(x["what"], x["result"]) for x in d["feed"]] == [("Thinking of three different ideas", "1. a door")]  # what runs is not among what is done
+    gate.set()
+    wait(talk, "done")
+    d = talk.get("/api/director/live").json()
+    assert d["jobs"] == [] and d["feed"]  # what it did stays
+
+
+def test_work_outside_the_app(app, monkeypatch):  # noqa: F811
+    quiet(monkeypatch)
+    with live.Outside("Test video") as o, doing.told(o.heard):
+        doing.say("Planning")
+        doing.say("Drawing", "a door", by="Gemma")
+        o._write()
+        d = app.get("/api/director/live").json()
+        assert [(j["title"], j["what"], j["outside"]) for j in d["jobs"]] == [("Test video", "Drawing", True)]
+        monkeypatch.setattr(live, "QUIET", -1)  # it was closed without a word
+        assert app.get("/api/director/live").json()["jobs"] == []
+        monkeypatch.setattr(live, "QUIET", 12.0)
+    d = app.get("/api/director/live").json()
+    assert d["jobs"] == [] and [x["what"] for x in d["feed"]] == ["Drawing", "Planning"] and d["feed"][0]["from"] == "Test video"
+
+
+def test_a_broken_report_does_not_break_the_page(app, monkeypatch):  # noqa: F811
+    quiet(monkeypatch)
+    (live.folder() / "half.json").write_text('{"title": "x', encoding="utf-8")
+    assert app.get("/api/director/live").json()["jobs"] == []
+
+
+def test_a_clip_being_looked_at(app, monkeypatch):  # noqa: F811
+    quiet(monkeypatch)
+    monkeypatch.setattr(shelf.CLIPS, "at", ("Looking at it", "me.mp4", time.time()))
+    assert [(j["title"], j["what"]) for j in app.get("/api/director/live").json()["jobs"]] == [("Your clip me.mp4", "Looking at it")]
+
+
+def test_the_graphics_of_a_video(tmp_path):
+    f = tmp_path / "board.json"
+    assert live.pieces(f) == []
+    f.write_text('{"graphics": [{"state": "done", "text": "a"}, {"state": "gone", "text": "b"}, {"state": "making", "text": "c"}]}', encoding="utf-8")
+    assert live.pieces(f) == [{"state": "done", "text": "a"}, {"state": "making", "text": "c"}]

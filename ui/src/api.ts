@@ -192,6 +192,38 @@ export interface Helpers {
   whisper: number | null;
 }
 
+/** One piece of work that runs at this moment. Times are seconds since 1970. */
+export interface LiveJob {
+  id: string;
+  title: string;
+  since: number | null;
+  what: string;
+  about: string;
+  detail: string;
+  /** which AI or program does it */
+  by: string;
+  at: number | null;
+  n: number | null;
+  of: number | null;
+  /** 0 to 1; null: it cannot be told */
+  done: number | null;
+  part: string;
+  /** every graphic of the video and how far it is */
+  pieces: { state: "waiting" | "making" | "done" | "empty"; text: string }[];
+  video: string | null;
+  /** started outside the app */
+  outside: boolean;
+}
+export interface Going {
+  at: number;
+  jobs: LiveJob[];
+  feed: { what: string; about: string | null; result: string | null; at: number; took: number; by: string | null; graphic: number | null; from: string }[];
+  practice: "on" | "off" | "waits" | "starts";
+  /** null: the program that runs the AI does not answer */
+  models: { name: string; gb: number; card: number }[] | null;
+  card: { busy: number; used: number; room: number; heat: number } | null;
+}
+
 export type Shelf = "clips" | "creators";
 export interface Director {
   clips: ShelfItem[];
@@ -200,6 +232,8 @@ export interface Director {
   brand: Brand;
   videos: MadeVideo[];
   learning: Learning;
+  /** work that was started outside the app and runs now */
+  outside?: string[];
 }
 
 /** What the tool has learned so far, and what it practises right now. */
@@ -449,6 +483,7 @@ export const api = {
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
   trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
+  live: () => rf("/api/director/live").then((r) => handle<Going>(r)),
   helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),
   beatUrl: (clips: string) => u(`/api/director/beat.wav?c=${encodeURIComponent(clips)}`),
   learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),

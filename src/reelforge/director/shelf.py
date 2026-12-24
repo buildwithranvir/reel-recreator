@@ -54,6 +54,7 @@ class Shelf:
         self.wake = threading.Event()
         self.started = False
         self.learn = learn  # measure how it is edited, while nothing else runs
+        self.at: tuple[str, str, float] | None = None  # what it does right now, with which video, since when
         self.rest = lambda: False  # is something more important running?
 
     @property
@@ -150,22 +151,26 @@ class Shelf:
             if q is None and self.learn and not self.rest():
                 q = next((x for x in self.items() if x["state"] == "seen" and "style" not in x and not x.get("problem") and Path(x["path"]).is_file()), None)
                 if q:
+                    self.at = ("Measuring how it is edited", q["name"], time.time())
                     try:
                         from . import style
                         self._change(q["id"], style=style.measure(Path(q["path"]), seconds=q.get("seconds") or 0))
                     except Exception as exc:
                         log.warning("could not measure %s: %s", q["name"], exc)
                         self._change(q["id"], style=None)
+                    self.at = None
                     continue
             if q is None:
                 self.wake.wait(30)
                 self.wake.clear()
                 continue
+            self.at = ("Looking at its length, shape and sound", q["name"], time.time())
             try:
                 self._change(q["id"], **self.see(q), state="seen")
             except Exception as exc:
                 log.warning("could not look at %s: %s", q["name"], exc)
                 self._change(q["id"], state="seen", problem="This video could not be read all the way.")
+            self.at = None
 
     def see(self, q: dict) -> dict:
         p = Path(q["path"])

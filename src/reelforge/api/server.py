@@ -812,7 +812,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     from ..director import routes as director
 
-    director.add(app, keep, maker)
+    director.add(app, keep, maker, worker, coach)
 
     # ------------------------------------------------------------------ static UI
     if (WEBUI / "index.html").is_file():

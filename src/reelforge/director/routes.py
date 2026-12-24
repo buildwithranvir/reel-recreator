@@ -12,13 +12,13 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import shelf, videos
+from . import live, shelf, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
 SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS}
 
 
-def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker: videos.Maker) -> None:
+def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker: videos.Maker, worker: Any = None, coach: Any = None) -> None:
     shelf.CREATORS.rest = lambda: maker.busy() or maker.other()
     links = fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(p), longest=LONGEST, most=1280)
     window = threading.Lock()
@@ -39,11 +39,20 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         for s in SHELVES.values():
             if any(x["state"] == "new" or s.learn and "style" not in x for x in s.items()):
                 s.look()
-        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public()}
+        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
 
     @app.get("/api/director/helpers")
     def helpers() -> dict[str, Any]:
         return videos.helpers()
+
+    @app.get("/api/director/live")
+    def going_on() -> dict[str, Any]:
+        """What runs at this moment, for the page to ask every second."""
+        d = live.public(maker, worker, coach)
+        for i, it in enumerate(links.public()):
+            if it["state"] == "getting":
+                d["jobs"].append(live._job(f"link-{i}", "Creator’s video from a link", None, what="Downloading it", detail=it.get("name") or it["url"], by="This app"))
+        return d
 
     @app.get("/api/director/beat.wav")
     def beat() -> FileResponse:

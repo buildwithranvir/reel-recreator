@@ -182,7 +182,7 @@ export default function ReelEditor() {
 function State({ d, now, show }: { d: Director; now: MadeVideo | undefined; show: () => void }) {
   const l = d.learning;
   if (now) return <button type="button" className="quiet py-1.5 tabular-nums" onClick={show}>Making “{now.name}”, {Math.floor(now.done * 100)}%</button>;
-  return <a href="#/editor/ai" className="py-1.5 text-soft underline-offset-4 hover:underline">{l?.working ? "Ready. It practises until you start a video." : "Ready. Nothing is running."}</a>;
+  return <a href="#/editor/ai" className="py-1.5 text-soft underline-offset-4 hover:underline">{d.outside?.length ? `Running in the background: ${d.outside[0]}` : l?.working ? "Ready. It practises until you start a video." : "Ready. Nothing is running."}</a>;
 }
 
 /** The four parts of this page, as its headline. The line slides under the one you are in. */

@@ -360,6 +360,7 @@ class Learner:
         self.taken, self.open_ = taken, open_  # taken: is the computer needed for the user right now?
         self.thread: threading.Thread | None = None
         self.now: dict = {}
+        self.log: list[dict] = []  # the latest things it did
         self.working = False
         self.wake = threading.Event()
 
@@ -385,6 +386,7 @@ class Learner:
     def _heard(self, x: dict) -> None:
         if self.taken() or not self.on():
             raise Busy
+        doing.note(self.log, x)
         self.now = {**({} if "what" in x else self.now), **{k: v for k, v in x.items() if v or v == 0}}
 
     def _run(self) -> None:
@@ -428,6 +430,7 @@ class Learner:
                 self.wake.wait(120)
             finally:
                 self.working, self.now = False, {}
+                doing.over(self.log)
                 train._run.clear()
 
     def public(self) -> dict:
