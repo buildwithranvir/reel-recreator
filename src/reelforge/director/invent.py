@@ -194,6 +194,11 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
             e["to"] = to
         if e["on"] not in there or e["act"] in ("send", "move_into") and (not to or to[0] == e["on"][0]) or e["act"] == "change" and not e.get("text"):
             continue
+        if e["act"] in ("strike", "bad"):  # crossing out "No internet" would say that there is internet
+            q = there[e["on"]]
+            inside = " ".join(x["text"] for x in q["parts"]) if "parts" in q else q["text"]
+            if re.match(r"(no|not|without|zero|never)\b", inside.strip(), re.I):
+                e["act"] = "focus"
         if e["act"] in ("fill", "empty") and there[e["on"]].get("kind", "meter") not in FILLS:  # it means the bar next to it
             e["on"] = next((x["id"] for x in there[e["on"][0]]["parts"] if x["kind"] in FILLS), e["on"])
         L = [i for i, w in enumerate(words) if w == plain(e["word"])]
@@ -334,19 +339,19 @@ def opposite(b, p: dict, line: str) -> str:
 
 HEADLINE = """You are the editor of a YouTube channel and check one headline that is shown while a sentence is spoken (Hindi in English letters and English mixed).
 point: what the speaker says in THIS sentence, in simple English, one short sentence.
-fits: is it a whole phrase that makes sense by itself ("Request a custom" is broken off), and does it say exactly that point? A headline about something else in the video does not fit, nor one that leaves out what the sentence is mainly about.
+fits: is it a whole phrase that makes sense by itself ("Request a custom" is broken off), and does it say exactly that point? A headline about something else in the video does not fit, nor one that leaves out what the sentence is mainly about, nor one that contradicts the things SHOWN below it ("It is free" above a paid plan).
 again: does one of the EARLIER headlines already say the same thing in other words?
 better: a headline of 2 to 5 English words for the point, simple words as a person would say them, a whole thought, different from the earlier ones, no numbers that were not said, with *stars* around the one word that matters."""
 
 
-def headline(b, title: str, line: str, before: list[str] = ()) -> str:
+def headline(b, title: str, line: str, before: list[str] = (), shown: str = "") -> str:
     """The headline, or a better one when it misses the point of the sentence or repeats an earlier one."""
     flat = lambda t: re.sub(r"[^\w ]", "", t).lower().split()
     form = {"type": "object", "additionalProperties": False, "required": ["point", "fits", "again", "better"], "properties": {
         "point": {"type": "string", "maxLength": 200}, "fits": {"type": "boolean"}, "again": {"type": "boolean"}, "better": {"type": "string", "maxLength": 48}}}
     doing.say("Checking that the headline fits the sentence", title.replace("*", ""))
     try:
-        got = b.ask(HEADLINE, f'SPOKEN: "{line}"\nHEADLINE: "{title.replace("*", "")}"\nEARLIER: {"; ".join(t.replace("*", "") for t in before) or "none"}', schema=form, heat=0.1, most=260)
+        got = b.ask(HEADLINE, f'SPOKEN: "{line}"\nHEADLINE: "{title.replace("*", "")}"\nSHOWN below it: {shown or "nothing"}\nEARLIER: {"; ".join(t.replace("*", "") for t in before) or "none"}', schema=form, heat=0.1, most=260)
     except ValueError:
         return title
     new = " ".join(got["better"].strip(' ."').split())
