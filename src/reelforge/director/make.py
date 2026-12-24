@@ -577,6 +577,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         wide = polish.across_when(K, L, [*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs)]) if shape == "wide" and polish.can_cut_out() else []
         for w, *_ in wide:  # it stands huge behind you: the line below stays calm
             sizes.pop(w.id, None)
+        doing.say("Choosing the place of every word and graphic", by="This app")
         text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big(), design=design, busy=[*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs), *((a, b) for _, a, b in wide)])
         heads = []
         for w, a, b in wide:

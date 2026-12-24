@@ -402,7 +402,7 @@ class Learner:
                 with doing.told(self._heard):
                     for c in shelf.CREATORS.items():
                         if Path(c["path"]).is_file():
-                            train.gather(Path(c["path"]), c["id"])
+                            train.gather(Path(c["path"]), c["id"], title=c.get("title") or c["name"])
                     open_, name = self.open_()
                     if not open_:
                         return

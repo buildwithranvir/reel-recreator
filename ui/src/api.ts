@@ -165,6 +165,8 @@ export interface WordChange {
 export interface ShelfItem {
   id: string;
   name: string;
+  /** what it is called on the website it came from */
+  title?: string | null;
   kind: "talking" | "extra" | null;
   seconds: number | null;
   shape: "wide" | "tall" | "square" | null;

@@ -10,6 +10,7 @@ from .errors import ReelForgeError
 
 log = logging.getLogger(__name__)
 LONGEST = 240  # seconds: a reel, not a film
+TITLES: dict[str, str] = {}  # file name -> what the video is called on the website
 
 
 def check_link(url: str) -> str:
@@ -91,6 +92,8 @@ def download(url: str, folder: Path, cookies_from: str | None = None, longest: i
         path = next((Path(p) for p in got[::-1] if Path(p).is_file()), path)
     if not path.is_file():
         raise ReelForgeError("The reel could not be downloaded.", "Check the link, or download it and drop the file in.")
+    if title := " ".join(str(info.get("title") or "").split())[:120]:
+        TITLES[path.name] = title
     return path
 
 
@@ -178,7 +181,7 @@ class Queue:
                 continue
             try:
                 p = get(it["url"], self.folder, **self.kw)
-                it.update(state="done", name=p.name)
+                it.update(state="done", name=TITLES.get(p.name) or p.name)
                 self.then(p)
             except ReelForgeError as exc:
                 it.update(state="failed", error=exc.message)

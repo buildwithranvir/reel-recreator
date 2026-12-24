@@ -69,9 +69,9 @@ function Creator({ c, act }: { c: ShelfItem; act: Act }) {
       </span>
       {c.style && <Mix s={c.style} />}
       <div className="mt-2.5 flex items-baseline justify-between gap-4">
-        <h3 className="min-w-0 truncate font-semibold" title={c.name}>{plain(c.name)}</h3>
-        <button type="button" className="quiet shrink-0" aria-label={`Remove ${c.name}`}
-          onClick={() => confirm(c.copied ? `Remove “${c.name}”? The copy in this app is deleted.` : `Remove “${c.name}” from the list? Your file stays where it is.`) && act(api.directorRemove("creators", c.id))}>
+        <h3 className="min-w-0 truncate font-semibold" title={c.title ?? c.name}>{c.title ?? plain(c.name)}</h3>
+        <button type="button" className="quiet shrink-0" aria-label={`Remove ${c.title ?? c.name}`}
+          onClick={() => confirm(c.copied ? `Remove “${c.title ?? plain(c.name)}”? The copy in this app is deleted.` : `Remove “${c.title ?? plain(c.name)}” from the list? Your file stays where it is.`) && act(api.directorRemove("creators", c.id))}>
           Remove
         </button>
       </div>

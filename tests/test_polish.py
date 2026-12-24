@@ -39,6 +39,24 @@ def test_words_stay_in_the_picture_and_never_touch_each_other(shape):
                     assert a["x"] + w(a) < b["x"]
         if aside and shape == "wide":
             assert max(t["x"] + w(t) for t in T) < 0.62 * 1920  # clear of the graphic
+        if aside and shape == "tall":
+            H = polish.SIZES[shape][1]
+            assert len({t["y"] for t in T}) == 1 and all(t["y"] - 0.8 * t["size"] > polish.UNDER * H and t["y"] < 0.84 * H for t in T)  # one line, below the graphic, above the buttons
+
+
+def test_an_upright_graphic_ends_where_the_subtitles_begin(tmp_path):
+    import numpy as np
+    W, H = polish.SIZES["tall"]
+    f = tmp_path / "card.mov"
+    polish.ffmpeg.ffmpeg(["-f", "lavfi", "-i", f"color=black@0:size={W}x{H}:rate=10,format=rgba,drawbox=x=36:y=1000:w={W - 72}:h=560:color=0x20C040@1:t=fill:replace=1", "-t", "1", "-c:v", "qtrle", str(f)], what="card")
+    to = polish.lowered(f, 1)
+    top = np.zeros((H, W, 4), np.uint8)
+    top[1000:1560, 36:W - 36] = (64, 192, 32, 255)
+    got = polish.moved(top, to)
+    ys, xs = np.flatnonzero(got[..., 3].max(1) > 128), np.flatnonzero(got[..., 3].max(0) > 128)
+    assert abs(ys[-1] + 1 - polish.UNDER * H) <= 2 and abs((xs[0] + xs[-1]) / 2 - W / 2) <= 2 and abs(len(ys) - 560 * polish.SHRUNK) <= 2
+    rim = got[(got[..., 3] > 20)][:, :3].astype(int)
+    assert abs(rim - (64, 192, 32)).max() <= 12  # no dark rim
 
 
 def test_the_camera_glides_and_never_shows_an_edge():

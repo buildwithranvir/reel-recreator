@@ -81,7 +81,7 @@ class Shelf:
                     x.update(kw)
             _write(self.file, L)
 
-    def add(self, path: Path) -> dict | None:
+    def add(self, path: Path, title: str = "") -> dict | None:
         """Puts a video at the end of the list. None: it is there already."""
         path = Path(path).resolve()
         if path.suffix.lower() not in VIDEO_EXTS:
@@ -99,7 +99,7 @@ class Shelf:
                 elif self.folder in path.parents and Path(old["path"]) != path:
                     path.unlink(missing_ok=True)  # the copy just made is not needed
                 return None
-            q = {"id": vid, "path": str(path), "name": path.name, "added": time.time(), "state": "new", "kind": None}
+            q = {"id": vid, "path": str(path), "name": path.name, "added": time.time(), "state": "new", "kind": None} | ({"title": title} if title else {})
             _write(self.file, [*L, q])
         self.look()
         return q
@@ -132,7 +132,7 @@ class Shelf:
         out = []
         for x in self.items():
             p = Path(x["path"])
-            out.append({k: x.get(k) for k in ("id", "name", "kind", "seconds", "shape", "sound", "problem", "style")}
+            out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style")}
                        | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents})
         return out
 
@@ -151,7 +151,7 @@ class Shelf:
             if q is None and self.learn and not self.rest():
                 q = next((x for x in self.items() if x["state"] == "seen" and "style" not in x and not x.get("problem") and Path(x["path"]).is_file()), None)
                 if q:
-                    self.at = ("Measuring how it is edited", q["name"], time.time())
+                    self.at = ("Measuring how it is edited", q.get("title") or q["name"], time.time())
                     try:
                         from . import style
                         self._change(q["id"], style=style.measure(Path(q["path"]), seconds=q.get("seconds") or 0))
@@ -164,7 +164,7 @@ class Shelf:
                 self.wake.wait(30)
                 self.wake.clear()
                 continue
-            self.at = ("Looking at its length, shape and sound", q["name"], time.time())
+            self.at = ("Looking at its length, shape and sound", q.get("title") or q["name"], time.time())
             try:
                 self._change(q["id"], **self.see(q), state="seen")
             except Exception as exc:

@@ -160,7 +160,7 @@ def public(maker, worker=None, coach=None) -> dict:
 
     for s, name in ((shelf.CLIPS, "Your clip"), (shelf.CREATORS, "Creator’s video")):
         if at := s.at:
-            jobs.append(_job(f"shelf-{s.name}", f"{name} {at[1]}", at[2], what=at[0], at=at[2], by="This app"))
+            jobs.append(_job(f"shelf-{s.name}", f"{name} “{at[1]}”", at[2], what=at[0], at=at[2], by="This app"))
 
     if worker and (jid := worker.current) and (j := worker.store.get(jid)):
         k = next((k for k, v in j["stages"].items() if v.get("status") == "running"), None)

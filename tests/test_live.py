@@ -76,7 +76,7 @@ def test_a_broken_report_does_not_break_the_page(app, monkeypatch):  # noqa: F81
 def test_a_clip_being_looked_at(app, monkeypatch):  # noqa: F811
     quiet(monkeypatch)
     monkeypatch.setattr(shelf.CLIPS, "at", ("Looking at it", "me.mp4", time.time()))
-    assert [(j["title"], j["what"]) for j in app.get("/api/director/live").json()["jobs"]] == [("Your clip me.mp4", "Looking at it")]
+    assert [(j["title"], j["what"]) for j in app.get("/api/director/live").json()["jobs"]] == [("Your clip “me.mp4”", "Looking at it")]
 
 
 def test_the_graphics_of_a_video(tmp_path):

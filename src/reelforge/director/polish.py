@@ -39,6 +39,10 @@ SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
 ASIDE = 1.15           # how close the camera is while a graphic floats beside the speaker, who moves over to make room
 
 
+UNDER = 0.79           # upright: a floating graphic ends here, and the subtitles stand on one line below it, still above the buttons of the app
+SHRUNK = 0.9           # upright: it is a little smaller, so that the mouth stays free
+
+
 # ---- words ----------------------------------------------------------------------------------------------------------
 @lru_cache(maxsize=64)
 def _font(name: str, size: int) -> ImageFont.FreeTypeFont:
@@ -85,6 +89,9 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
         cx, room = W / 2, wide
         if side and shape == "wide":
             cx, room = (0.335 * W, 0.50 * W) if side == "right" else (0.665 * W, 0.50 * W)
+        low_ = bool(side) and shape == "tall"  # there is one line of room below the graphic
+        if low_:
+            room = 0.9 * W
         row: list[dict] = []
         for w in words:
             k = keys.get(w.id, 0)
@@ -115,22 +122,25 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
                     r.setdefault("look", "clear")
                     out.append(_word(r, a))
                 continue
+        if low_:
+            for r in row:
+                r["size"] = min(72, r["size"]) if not r["key"] else 78
         gap = lambda p, q: 0.25 * min(p["size"], q["size"]) + (0.03 * size if p["key"] != q["key"] else 0)
         for r in row:
             r["w"] = width(r["t"], r["font"], r["size"], r["track"])
         # rows: as few as possible, evenly filled
         total = sum(r["w"] for r in row) + sum(gap(p, q) for p, q in zip(row, row[1:]))
-        want = max(1, int(np.ceil(total / room)))
+        want = 1 if low_ else max(1, int(np.ceil(total / room)))
         rows: list[list[dict]] = [[]]
         run = 0.0
         for r in row:
             g = gap(rows[-1][-1], r) if rows[-1] else 0
-            if rows[-1] and (run + g + r["w"] > room or (want > 1 and run >= total / want * 0.93 and len(rows) < want)):
+            if not low_ and rows[-1] and (run + g + r["w"] > room or (want > 1 and run >= total / want * 0.93 and len(rows) < want)):
                 rows.append([])
                 run, g = 0.0, 0
             rows[-1].append(r)
             run += g + r["w"]
-        y = low if not (side and shape == "tall") else 0.535 * H
+        y = low if not low_ else round(UNDER * H + 78)
         for R in rows[::-1]:
             long = sum(r["w"] for r in R) + sum(gap(p, q) for p, q in zip(R, R[1:]))
             k = min(1.0, room / long)
@@ -462,6 +472,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
     cuts = [(fr(x), near) for x, near in turns(list(starts), sorted([(a, b) for a, b, *_ in [*full, *aside, *broll]] + [(a, b) for a, b, _ in accents] + [(q["a"] / FPS, q["b"] / FPS) for q in behind]), total)]
     tint = {fr(k): v for k, v in (tints or {}).items()}
     hidden = set()
+    lower = {str(p): lowered(p, (y - x) / FPS) for x, y, p, _ in A} if shape == "tall" else {}
     if A and shape == "wide" and can_cut_out():
         doing.say("Looking whether your hands would cover a floating graphic", by="This app")
         for x, y, _, side in A:  # behind the shoulder looks best, but it has to be readable
@@ -494,7 +505,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             d = min(0.085, (ASIDE - 1) * ((1 - face[0]) if side == "right" else face[0]) - 0.002) * (-1 if side == "right" else 1)
             if shape == "tall":
                 d = 0.0
-            marks += [(x - 3, ASIDE if shape == "wide" else was(x), d, 0.26), (y - 6, was(y), 0.0, 0.26)]
+            marks += [(x - 3, ASIDE if shape == "wide" else 1.0, d, 0.26), (y - 6, was(y), 0.0, 0.26)]
         for x, y, _ in accents:  # a push in on what matters, and out again
             if not any(fr(x) < q + 8 and fr(y) > p - 8 for p, q, *_ in A):
                 marks += [(fr(x), was(fr(x)) + 0.10, 0.0, 0.14), (fr(y), was(fr(y)), 0.0, 0.30)]
@@ -507,7 +518,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             else:
                 keys.append([f - a, q, d, slow])
         s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": keys, "words": rel(words), "behind": rel(behind),
-              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or (x, y) in hidden} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
+              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or (x, y) in hidden, "to": lower.get(str(p))} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
     return seg
 
 
@@ -573,6 +584,37 @@ class Reel:
             self.p.kill()
         self.p.wait()
         self.p.stdout.close()  # type: ignore[union-attr]
+
+
+def lowered(film: Path, seconds: float) -> tuple[float, float, float] | None:
+    """How a floating graphic is made smaller and moved (scale, x, y) so that it ends where the subtitles begin."""
+    W, H = SIZES["tall"]
+    r = Reel(["-ss", f"{seconds * 0.6:.2f}", "-i", str(film)], W, H, 4)
+    try:
+        top = r.next()
+    finally:
+        r.close()
+    ys = np.flatnonzero((top[..., 3] > 128).sum(1) > W * 0.2) if top is not None else ()
+    return (SHRUNK, W * (1 - SHRUNK) / 2, UNDER * H - (int(ys[-1]) + 1) * SHRUNK) if len(ys) else None
+
+
+def moved(top: np.ndarray, to: tuple[float, float, float]) -> np.ndarray:
+    """The see-through picture, smaller and in its new place. Colour is weighed by how solid it is, so no dark rim appears."""
+    k, x, y = to
+    ys, xs = np.flatnonzero(top[..., 3].max(1)), np.flatnonzero(top[..., 3].max(0))
+    if not len(ys):
+        return top
+    y0, y1, x0, x1 = ys[0], ys[-1] + 1, xs[0], xs[-1] + 1
+    part = top[y0:y1, x0:x1].astype(np.float32)
+    part[..., :3] *= part[..., 3:] / 255
+    H, W = top.shape[:2]
+    a, b = max(0, int(k * y0 + y) - 1), min(H, int(k * y1 + y) + 2)
+    c, d = max(0, int(k * x0 + x) - 1), min(W, int(k * x1 + x) + 2)
+    got = cv2.warpAffine(part, np.float32([[k, 0, k * x0 + x - c], [0, k, k * y0 + y - a]]), (d - c, b - a), flags=cv2.INTER_LINEAR)
+    got[..., :3] *= 255 / np.maximum(got[..., 3:], 1)
+    out = np.zeros_like(top)
+    out[a:b, c:d] = np.clip(got, 0, 255)
+    return out
 
 
 def _lay(pic: np.ndarray, top: np.ndarray) -> np.ndarray:
@@ -799,6 +841,8 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
             for o, film in over:
                 if o["from"] <= i < o["from"] + o["n"]:
                     top = film.next()
+                    if top is not None and o.get("to"):
+                        top = moved(top, o["to"])
                     if top is not None and o.get("front"):
                         front.append(top)
                     elif top is not None:

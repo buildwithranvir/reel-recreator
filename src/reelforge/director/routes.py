@@ -27,7 +27,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     def _arrived(p: Path) -> None:
         dst = shelf.CREATORS.folder / p.name
         p.replace(dst)
-        shelf.CREATORS.add(dst)
+        shelf.CREATORS.add(dst, fetch.TITLES.pop(p.name, ""))
 
     def which(name: str) -> shelf.Shelf:
         if name not in SHELVES:

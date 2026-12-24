@@ -212,12 +212,12 @@ def pictures(video: Path, a: float, b: float, n: int = 24) -> list[np.ndarray]:
     return list(np.frombuffer(r[:k * W * H * 3], np.uint8).reshape(k, H, W, 3)[:n])
 
 
-def gather(video: Path, name: str, tell=lambda k: None) -> list[dict]:
+def gather(video: Path, name: str, tell=lambda k: None, title: str = "") -> list[dict]:
     """The moments of a video in which a graphic explains a spoken sentence, spread over its length. Worked out once."""
     f = home() / f"{name}.json"
     if (L := edits.read(f)) is not None:
         return L
-    doing.say("Taking moments out of a video you like", name)
+    doing.say("Taking moments out of a video you like", title)
     K = kinds(video)
     S = [q for w in words_of(video, stretches(K), tell) for q in lines(w)]
     drawn = lambda a, b: np.mean([k in ("graphic", "screen") for k in K[int(a):int(b) + 1]] or [0])
