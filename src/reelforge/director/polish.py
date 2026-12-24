@@ -356,7 +356,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         for x, y, _, side in A:  # behind the shoulder looks best, but it has to be readable
             for s in seg:
                 u, v = max(x, s["a"]), min(y, s["a"] + s["n"])
-                if s["kind"] == "you" and v - u > 5 and in_the_way(clips[s["clip"]], s["ss"] + (u - s["a"]) / FPS, (v - u) / FPS, side) > 0.13:
+                if s["kind"] == "you" and v - u > 5 and in_the_way(clips[s["clip"]], s["ss"] + (u - s["a"]) / FPS, (v - u) / FPS, side) > 0.05:
                     hidden.add((x, y))
     for i, s in enumerate(seg):
         a, n = s["a"], s["n"]
