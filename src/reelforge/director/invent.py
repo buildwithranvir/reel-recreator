@@ -147,9 +147,10 @@ def honest(text: str, said: set[float]) -> str:
 HEROES = ["huge", "number", "icon", "ring", "draw", "swarm", "core", "layers", "field", "coins", "globe"]
 
 
-def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bool | str = False) -> dict:
+def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bool | str = False, screen: str = "") -> dict:
     """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there.
-    hero: the first block is one huge thing without a box, of this kind when it is named. small: beside the speaker one block with up to four parts fits, or two with up to two."""
+    hero: the first block is one huge thing without a box, of this kind when it is named. small: beside the speaker one block with up to four parts fits, or two with up to two.
+    screen: a start screen is one huge thing and at most one small block, never a list."""
     heard = list(dict.fromkeys(w for w in map(plain, line.split()) if w))
     obj = lambda p, need=None: {"type": "object", "additionalProperties": False, "required": list(p) if need is None else need, "properties": p}
     text = lambda n: {"type": "string", "maxLength": n}
@@ -164,7 +165,7 @@ def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bo
         return {"type": "array", "minItems": 2, "maxItems": most, "prefixItems": [block(1, True), *[block(parts)] * (most - 1)]}
     return obj({
         "see": text(260), "form": {"enum": FORMS}, "title": text(48), **({"world": {"enum": list(motion.WORLDS)}} if worlds else {"ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}}), "layout": {"enum": ["row", "column", "center"] if small else ["row", "column", "split", "hub", "steps", "grid", "center", "orbit", "poster"]}, **({} if small else {"space": {"enum": SPACES}, "behind": text(14)}),
-        "blocks": led(2, 2) if small and hero else led(3, 4) if hero else {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
+        "blocks": {"type": "array", "minItems": 1, "maxItems": 2, "prefixItems": [block(1, True), block(1)]} if screen == "start" and hero else led(2, 2) if small and hero else led(3, 4) if hero else {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
         "links": {"type": "array", "maxItems": 5, "items": obj({"from": {"enum": ids}, "to": {"enum": ids}, "look": {"enum": ["line", "flow"]}})},
         "beats": {"type": "array", "minItems": 5, "maxItems": 12, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
     })
@@ -690,9 +691,11 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     led = lambda p: bool(p.get("blocks")) and p["blocks"][0]["look"] == "bare" and [x["kind"] for x in p["blocks"][0]["parts"]][:1] and p["blocks"][0]["parts"][0]["kind"] in HEROES
     first = bool(before) and bool(led(before[-1]))  # by turns: one of the ideas is built around one huge thing, the others are free
     forms = []
-    made = [False, True, orders["one"]["made"] if orders and orders["one"]["made"] in HEROES else False]  # what the director orders is not up for choice
+    made = [False, True, orders["one"]["made"] if orders and orders["one"]["made"] in HEROES else screen == "start"]  # what the director orders is not up for choice
+    if screen == "start":
+        made[0] = True
     for h in made:
-        form = script_schema(line, small, bool(world), h)
+        form = script_schema(line, small, bool(world), h, screen)
         form["properties"].pop("world", None)  # it is chosen for the whole video at once
         form["required"] = [k for k in form["required"] if k != "world"]
         forms.append(form)
@@ -713,7 +716,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
             doing.say(f"{'Designing' if not r else 'Repairing'} idea {i + 1} of {len(tries)}", q.idea if not r else "wrong with it: " + "; ".join(map(str, q.faults[:3])))
             fix = ""
             if r:
-                raw = {k: v for k, v in q.plan.items() if k not in ("hand", "world", "enter")}
+                raw = {k: v for k, v in q.plan.items() if k not in ("hand", "world", "enter", "screen")}
                 fix = f"\n\nYOUR PLAN:\n{json.dumps(raw, ensure_ascii=False, separators=(',', ':'))}\n\nWHAT IS WRONG WITH IT:\n- " + "\n- ".join(q.faults) + "\nWrite the whole plan again with this corrected. Keep what was good."
                 older[i].append(q)
                 q = tries[i] = Try(q.idea, small=small)
@@ -723,6 +726,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                     q.plan = one_light(q.plan)
                 q.plan, q.free = literal(b, q.plan, line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
+                if screen:
+                    q.plan["screen"] = screen  # its title is drawn far larger
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
                 q.plan["letters"] = room[1] if room else hands[i % len(hands)]
                 if world:
@@ -732,7 +737,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 doing.result("the design became too long and is not used")
                 continue
             q.plan["enter"] = pick.choice([k for k in ENTER if k not in [x.get("enter") for x in before]]) if not r else older[i][0].plan.get("enter", "rise")
-            q.faults = faults(q.plan, line, place=place) + screens.faults(q.plan, screen)
+            q.faults = faults(q.plan, line, place=place) + screens.faults(q.plan, screen, line)
             q.alike = max((alike(q.plan, x) for x in before), default=0) >= 3
             if copied(q.plan):
                 q.alike = True
@@ -798,7 +803,7 @@ def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, wor
     """The plan with the user's wish carried out, or a new one from the wish alone: (plan, what is still wrong). Empty when it did not work."""
     theme = theme or motion.theme()
     craft = SCRIPT + around(place) + teach(random.Random(f"{seed}{wish}"))
-    own = {k: plan[k] for k in ("hand", "world", "ground", "letters", "enter") if k in plan}
+    own = {k: plan[k] for k in ("hand", "world", "ground", "letters", "enter", "screen") if k in plan}
     if plan.get("world"):
         craft += "\n\n\"world\": the colours of the whole graphic. Keep it, unless the user asks for other colours.\n" + "\n".join(f"{k}: {v[0]} ({v[1]})" for k, v in motion.WORLDS.items())
     show = lambda p: json.dumps({k: v for k, v in p.items() if k not in ("hand", "enter")}, ensure_ascii=False, separators=(",", ":"))

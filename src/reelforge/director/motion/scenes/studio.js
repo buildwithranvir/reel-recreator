@@ -275,7 +275,8 @@ export default ({ plan, words = [], corner = false }, c) => {
     inner.classList.remove("strict");
     return ok;
   };
-  const edge = 316, head = title ? 150 : 0;
+  const loud = place === "full" && { start: 190, end: 128 }[P.screen]; // the title of a start or an end screen is what the screen is about
+  const edge = 316, head = title ? (loud ? loud * 1.6 : 150) : 0;
   const rooms = corner && !tall && place === "full"
     ? [{ ...box, h: c.h - edge - box.y, k: 1 }, { ...box, w: c.w - edge - 20 - box.x, k: 0.97 }, { ...box, x: edge + 20, w: c.w - 2 * edge - 40, k: 1.06 }]
     : [{ ...box, k: 1 }];
@@ -295,9 +296,9 @@ export default ({ plan, words = [], corner = false }, c) => {
   const th = title ? T.offsetHeight : 0;
   css(T, { left: box.x + "px", top: box.y + "px", width: box.w + "px" });
   if (title) {
-    let f = Math.round((tall ? 92 : place === "full" ? 92 : 68) * (document.documentElement.dataset.letters === "condensed" ? 1.2 : 1));
+    let f = Math.round((loud ? loud * (tall ? 0.8 : 1) : tall ? 92 : place === "full" ? 92 : 68) * (document.documentElement.dataset.letters === "condensed" ? 1.2 : 1));
     T.style.fontSize = f + "px";
-    while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
+    while (f > 40 && (T.offsetHeight > (loud ? Math.min(f * 2.3, box.h * 0.38) : f * 2.3) || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
   }
   const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
   const most = (tall ? 2.4 : 2.3) * hand.size; // nothing is blown up further than this
@@ -724,6 +725,7 @@ export default ({ plan, words = [], corner = false }, c) => {
       if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose") || q.of?.e.classList.contains("st-loose")) continue;
       if (life.some((x) => x.q === q && x.z <= t)) continue; // an unboxed group whose contents have all left
       for (const e of [q.text, q.num, q.name]) if (e && e.scrollWidth > e.clientWidth + 3 && getComputedStyle(e).display !== "inline") bad.push(`the text "${e.textContent.slice(0, 30)}" in ${id} is too long for its place`);
+      if (Math.abs(q.v.r % 180) > 1) continue; // while it turns, the corners of its invisible box stick out, not what is seen
       const r = q.e.getBoundingClientRect();
       if (q.v.x === 0 && q.v.s <= 1.001 && (r.left < 0 || r.top < 0 || r.right > W || r.bottom > H)) bad.push(`${id} leaves the picture`);
       if (head && q.kind === "block" && q.v.y < 1 && r.top < head.bottom - 6 && r.bottom > head.top && r.left < head.right && r.right > head.left) bad.push(`${id} covers the title`);

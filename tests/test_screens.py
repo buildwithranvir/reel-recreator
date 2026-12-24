@@ -163,3 +163,14 @@ def test_a_huge_word_stands_behind_the_head_now_and_then():
     q = polish.across(*got[0], (0.5, 0.35), {"look": "chrome", "font": "Anton-400"})[0]
     W, H = polish.SIZES["wide"]
     assert q["t"] == "INTERNET" and q["x"] >= 0.03 * W and q["x"] + polish.width(q["t"], q["font"], q["size"], q["track"]) <= 0.97 * W and q["y"] - 0.8 * q["size"] > 0
+
+
+def test_a_start_screen_is_a_huge_title_and_one_thing_and_moves_until_the_end():
+    line = "Setup a free offline AI to quiz your notes"
+    good = {"title": "Your *private* AI", "blocks": [{"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "swarm", "text": ""}]}], "beats": [{"word": "notes", "act": "burst", "on": "a1"}]}
+    assert screens.faults(good, "start", line) == []
+    window = good | {"blocks": [{"id": "a", "look": "window", "parts": [{"id": f"a{i}", "kind": "row", "text": "x"} for i in range(4)]}]}
+    assert any("no list" in f for f in screens.faults(window, "start", line))
+    assert any("nothing happens at the end" in f for f in screens.faults(good | {"beats": [{"word": "free", "act": "burst", "on": "a1"}]}, "start", line))
+    form = invent.script_schema(line, hero=True, screen="start")["properties"]["blocks"]
+    assert form["maxItems"] == 2 and form["minItems"] == 1

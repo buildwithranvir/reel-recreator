@@ -27,7 +27,7 @@ WRITE = {
 DESIGN = {
     "start": """
 
-THIS ONE IS THE START SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves, one after the other, and the title carries the promise. Make it an opening people remember: ONE huge hero that belongs to the topic, a "space" behind it, and a big change in the middle (the hero turns into something else, bursts, lights up, shocks the picture). At most 8 words besides the title. No list, no chat, no explanation.""",
+THIS ONE IS THE START SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves, one after the other, and the title carries the promise. Make it an opening people remember: ONE huge hero that belongs to the topic, a "space" behind it, and a big change in the middle (the hero turns into something else, bursts, lights up, shocks the picture). The title is drawn enormous, so 3 to 5 words, the strongest of the line. At most 4 words besides the title. No list, no window, no chat, no explanation. Something happens from the first word to the LAST one: the strongest change comes near the end, never a finished picture that only stands there.""",
     "end": """
 
 THIS ONE IS THE END SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves. It has one job: the viewer subscribes. There is a part of the kind "button" with the text "Subscribe" and the icon bell, large, and on a later word the act "press" on it: a hand clicks it. After the press something celebrates it (shock, burst, change, grow, good). Around it one hero that belongs to THIS video's topic, moving, and what more the viewer gets. If the line has a channel name, it stands there clearly. At most 14 words besides the title. The last picture still shows the button.""",
@@ -65,8 +65,24 @@ def moment(which: str, line: str, total: float) -> Moment:
     return Moment(round(a, 3), round(a + long, 3), line, [Said(t, round(a + 0.35 + i * step, 3), round(a + 0.35 + (i + 0.8) * step, 3), 1.0, f"{which}/{i}" if i else which) for i, t in enumerate(T)])
 
 
-def faults(p: dict, which: str) -> list[str]:
+def opening(p: dict, line: str) -> list[str]:
+    """A start screen is a title and one huge thing, and it moves until its end."""
+    out, T = [], [re.sub(r"[^\w']", "", w).lower() for w in line.split()]
+    n = len(p["title"].replace("*", "").split())
+    if not 2 <= n <= 6:
+        out.append("the title must have 3 to 5 words: it is drawn enormous")
+    if len(p["blocks"]) > 2 or sum(len(b["parts"]) for b in p["blocks"]) > 2 or any(x["kind"] in ("row", "input", "msg", "page") for b in p["blocks"] for x in b["parts"]):
+        out.append("a start screen is no list and no window: only the title, one huge thing and at most one small part")
+    late = set(T[-max(2, len(T) // 3):])
+    if late and not any(re.sub(r"[^\w']", "", e["word"]).lower() in late and e["act"] in ("fill", "change", "burst", "shock", "good", "grow", "copies", "drop", "send") for e in p["beats"]):
+        out.append(f'nothing happens at the end: the strongest beat (burst, change, shock, copies) belongs on one of the last words: {", ".join(sorted(late))}')
+    return out
+
+
+def faults(p: dict, which: str, line: str = "") -> list[str]:
     """What this screen cannot do without."""
+    if which == "start":
+        return opening(p, line)
     if which != "end":
         return []
     buttons = {x["id"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "button" and "subscribe" in x["text"].lower()}
