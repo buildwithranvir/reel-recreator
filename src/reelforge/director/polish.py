@@ -32,7 +32,7 @@ from .assemble import COLOUR, FPS, SIZES, Clip
 from .listen import Said
 
 log = logging.getLogger(__name__)
-VERSION = 4
+VERSION = 5
 SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
 SMALL = (1152, 648)    # what the person is cut out at
 SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
@@ -96,7 +96,11 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
             row.append({"t": t, "font": font, "size": s, "track": track, "key": k, "a": w.a, "b": b})
             if design and k:  # two strong words next to each other belong together: the same letters, the same material
                 near = row[-2] if len(row) > 1 and row[-2]["key"] else None
-                row[-1] |= {q: near[q] for q in ("look", "font", "tone")} | {"size": near["size"]} if near else design.strong(w.id, num) | {"tone": design.accent}
+                row[-1] |= {q: near[q] for q in ("look", "font", "tone")} | {"size": near["size"]} if near else design.strong(w.id, num, t) | {"tone": design.accent}
+                if near and not captions.spells(near["font"], t):
+                    row[-1]["font"] = HEAVY
+                elif not near:
+                    row[-1]["size"] = captions.even(row[-1]["font"], s, t, width)
         if design:  # what was said steps back a little, the word that is spoken now is the brightest
             for r, q in zip(row, row[1:]):
                 if not r["key"]:
@@ -239,6 +243,32 @@ def beside_head(a: float, b: float, L: Said, R: Said, face: tuple[float, float],
     y = face[1] * H + size * 0.38
     x = (lx + (rl - width(T[0], HEAVY, size, -0.05)) / 2, ir + (rr - width(T[1], HEAVY, size, -0.05)) / 2)
     return [{"t": t, "font": HEAVY, "size": size, "track": -0.05, "key": 3, "x": round(q, 1), "y": round(y, 1), "a": round(w.a * FPS), "b": round(b * FPS), "colour": c, "dim": 0.45} for t, q, w, c in zip(T, x, (L, R), ([255, 255, 255], light(accent)))]
+
+
+def across_when(K: list[dict], L: list[tuple[float, float, list[Said]]], taken: list[tuple[float, float]]) -> list[tuple[Said, float, float]]:
+    """The strong single words that stand huge behind the head, across the whole picture: the strongest first, at least eleven seconds apart, only where nothing else is."""
+    where = {w.id: (w, b) for _, b, q in L for w in q}
+    out: list[tuple[Said, float, float]] = []
+    for k in sorted(K, key=lambda k: -k["power"]):
+        for w, b in (where[i] for i in k["ids"][:1] if i in where):
+            t, end = clean(w.text), max(b, w.a + 1.3)
+            if k["power"] >= 2 and 4 <= len(t) <= 10 and not any(w.a < y + 0.25 and end > x - 0.25 for x, y in taken) and all(abs(w.a - q[1]) > 11 for q in out):
+                out.append((w, w.a, end))
+    return sorted(out, key=lambda q: q[1])
+
+
+def across(w: Said, a: float, b: float, face: tuple[float, float], look: dict) -> list[dict]:
+    """One huge word behind the person, as in the reels. It stands so high that the head covers only the feet of the letters in the middle."""
+    W, H = SIZES["wide"]
+    t, font = clean(w.text).upper(), look["font"]
+    if not captions.spells(font, t):
+        font = HEAVY
+    size = 460
+    while size > 120 and width(t, font, size, -0.02) > 0.9 * W:
+        size -= 8
+    x = min(max(face[0] * W - width(t, font, size, -0.02) / 2, 0.04 * W), 0.96 * W - width(t, font, size, -0.02))
+    y = max(size * 0.86, face[1] * H + size * 0.02)
+    return [{"t": t, "font": font, "size": size, "track": -0.02, "key": 3, "x": round(x, 1), "y": round(y, 1), "a": round(a * FPS), "b": round(b * FPS), "dim": 0.3, "come": "blur"} | {k: look[k] for k in ("look", "tone") if k in look}]
 
 
 # ---- the person -----------------------------------------------------------------------------------------------------

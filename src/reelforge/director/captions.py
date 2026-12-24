@@ -17,10 +17,37 @@ import numpy as np
 # measured in 13 reels, 322 lines; used until the user's own ones have been measured
 MEASURED = {"come": {"cut": 0.64, "pop": 0.23, "slide": 0.06, "type": 0.04, "fade": 0.03}, "letters": {"serif": 0.40, "sans": 0.34, "tall": 0.08}, "through": 0.30, "group": 0.26}
 FONTS = {"serif": ["DMSerifDisplay-400"], "sans": ["InterTight-800"], "tall": ["Anton-400"]}  # upright ones only
+# The letters follow what a word says, as in the reels of the Reel Recreator. From its font collection, upright ones only (the user wants nothing slanted or handwritten).
+# One of each row is taken for a whole video, so that a video has a hand of its own and does not jump about.
+CAST = {"win": ["PlayfairDisplay-900", "AbrilFatface-400", "Fraunces-700"], "money": ["Unbounded-800", "Rubik-900", "LeagueSpartan-800"], "warning": ["Anton-400", "BebasNeue-400", "Oswald-600"],
+        "calm": ["Gloock-400", "DMSerifDisplay-400", "YoungSerif-400"], "tech": ["SpaceGrotesk-700", "Syne-800", "BricolageGrotesque-800"], "plain": ["DMSerifDisplay-400", "InterTight-800", "Fraunces-700"]}
 FEELS = ["win", "money", "warning", "calm", "tech", "plain"]
 # what a strong word is made of, by what it says
-LOOKS = {"win": ["chrome", "satin"], "money": ["gold"], "warning": ["ember"], "calm": ["glass"], "tech": ["neon", "chrome"], "plain": ["satin", "glass", "accent"]}
+LOOKS = {"win": ["chrome", "satin"], "money": ["gold"], "warning": ["ember"], "calm": ["glass", "satin"], "tech": ["neon", "chrome"], "plain": ["satin", "glass", "accent"]}
 STEPS = 7  # pictures a word needs to arrive
+
+
+@lru_cache(maxsize=64)
+def _letters(font: str) -> frozenset[int]:
+    from fontTools.ttLib import TTFont
+
+    from ..modelstore import models_dir
+    try:
+        with TTFont(str(models_dir() / "fonts" / "google" / f"{font}.ttf"), lazy=True) as f:
+            return frozenset(f.getBestCmap() or {})
+    except (OSError, KeyError):
+        return frozenset()
+
+
+def spells(font: str, text: str) -> bool:
+    """Has it every letter of this text? Many have no ₹ and would show an empty box. Also no when the font is not there."""
+    have = _letters(font)
+    return bool(have) and all(ord(c) in have for c in text if not c.isspace())
+
+
+def even(font: str, size: int, text: str, width) -> int:
+    """Wide letters a little smaller and narrow ones a little larger, so that all strong words weigh about the same."""
+    return round(size * min(1.22, max(0.74, (width(text, FONTS["sans"][0], size, -0.03) / max(1.0, width(text, font, size, -0.03))) ** 0.6)))
 
 
 @dataclass
@@ -34,6 +61,8 @@ class Design:
     def __post_init__(self) -> None:
         self.l = MEASURED | {k: v for k, v in self.learned.items() if k in MEASURED and v}
         self.pick, self.was, self.move, self.groups, self.lines, self.last = random.Random(self.seed), "", "", 0, 0, -9.0
+        cast = random.Random(self.seed + 41)
+        self.cast = {k: cast.choice(L) for k, L in CAST.items()}
 
     def _one(self, of: dict[str, float], not_: str = "") -> str:
         L = {k: v for k, v in of.items() if k != not_ and v > 0} or of
@@ -48,7 +77,7 @@ class Design:
         self.move = self._one(c, self.move)
         return self.move
 
-    def strong(self, word_id: str, number: bool) -> dict:
+    def strong(self, word_id: str, number: bool, text: str = "") -> dict:
         """Letters and material of a word that matters."""
         feel = self.feels.get(word_id, "plain")
         L = list(LOOKS.get(feel, LOOKS["plain"]))
@@ -56,8 +85,8 @@ class Design:
             L = ["glass"]
         look = self.pick.choice([x for x in L if x != self.was] or [x for x in ("satin", "glass", "accent") if x != self.was])
         self.was = look
-        kind = "sans" if number or look not in ("satin", "accent") else self._one({k: v for k, v in self.l["letters"].items() if k in FONTS})
-        return {"look": look, "font": self.pick.choice(FONTS[kind])}
+        font = self.cast.get(feel, self.cast["plain"])
+        return {"look": look, "font": font if spells(font, text) else FONTS["sans"][0]}
 
     def group(self, a: float, words: int, power: int) -> bool:
         """Is this line built as a group beside the head? As often as in the reels, the strongest lines first, never two close together."""

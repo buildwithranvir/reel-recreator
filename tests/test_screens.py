@@ -143,3 +143,23 @@ def test_yellow_light_is_taken_back_only_as_far_as_it_was_measured():
 def test_beside_the_speaker_only_one_thing_is_made_of_light():
     p = {"blocks": [{"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "core", "text": "AI"}]}, {"id": "b", "look": "bare", "name": "Notes", "parts": [{"id": "b1", "kind": "core", "text": ""}]}]}
     assert [(b["look"], b["parts"][0]["kind"], b["parts"][0]["text"]) for b in invent.one_light(p)["blocks"]] == [("bare", "core", "AI"), ("card", "row", "Notes")]
+
+
+def test_a_font_is_only_used_when_it_has_every_letter():
+    assert captions.spells("PlayfairDisplay-900", "₹500") and not captions.spells("DMSerifDisplay-400", "₹500") and not captions.spells("NoSuchFont-400", "a")
+    d = captions.Design({}, seed=1, feels={"a": "calm"})
+    d.cast["calm"] = "DMSerifDisplay-400"
+    assert d.strong("a", False, "free")["font"] == "DMSerifDisplay-400" and d.strong("a", False, "₹500")["font"] == "InterTight-800"
+    assert all(not f.endswith("i") and captions.spells(f, "Khata hai 500?") for L in captions.CAST.values() for f in L)  # upright ones, all there
+
+
+def test_a_huge_word_stands_behind_the_head_now_and_then():
+    from reelforge.director import polish
+    words = [Said(t, a, a + 0.5, 1.0, t) for t, a in (("internet", 1.0), ("private", 5.0), ("computer", 14.0), ("AI", 30.0), ("locally", 50.0))]
+    L = [(w.a, w.a + 2, [w]) for w in words]
+    K = [{"ids": [w.id], "power": 2} for w in words]
+    got = polish.across_when(K, L, [(49.0, 55.0)])
+    assert [w.text for w, *_ in got] == ["internet", "computer"]  # not too close, not too short, not over a graphic
+    q = polish.across(*got[0], (0.5, 0.35), {"look": "chrome", "font": "Anton-400"})[0]
+    W, H = polish.SIZES["wide"]
+    assert q["t"] == "INTERNET" and q["x"] >= 0.03 * W and q["x"] + polish.width(q["t"], q["font"], q["size"], q["track"]) <= 0.97 * W and q["y"] - 0.8 * q["size"] > 0

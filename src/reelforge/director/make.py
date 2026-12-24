@@ -574,8 +574,14 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
             sizes.pop(w.id, None)
         accent = e["look"].get("accent", o.accent)
         design = captions.Design(learn.captions(), tuple(int(accent.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)), seed=len(words), feels={i: k["feel"] for k in K for i in k["ids"]})
-        text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big(), design=design, busy=[*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs)])
+        wide = polish.across_when(K, L, [*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs)]) if shape == "wide" and polish.can_cut_out() else []
+        for w, *_ in wide:  # it stands huge behind you: the line below stays calm
+            sizes.pop(w.id, None)
+        text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big(), design=design, busy=[*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs), *((a, b) for _, a, b in wide)])
         heads = []
+        for w, a, b in wide:
+            c = C[next(p for p in reversed(film) if p["a"] <= a)["clip"]]
+            heads += polish.across(w, a, b, polish.framed(c, *assemble.SIZES["wide"]), design.strong(w.id, False, polish.clean(w.text).upper()) | {"tone": design.accent})
         for l, r, a, b in pairs:
             p = next(p for p in reversed(film) if p["a"] <= a)
             c = C[p["clip"]]
