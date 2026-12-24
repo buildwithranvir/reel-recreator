@@ -20,7 +20,7 @@ RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seco
 # Whisper tidies speech by itself. Shown an untidy start, it writes down what was really said.
 UNTIDY = "Umm, so, uh, I was, I was thinking, like, hmm... let me, let me say that again. Uh, okay."
 
-VERSION = 8  # a clip heard by an older version is heard again
+VERSION = 9  # a clip heard by an older version is heard again
 # the same for speech that goes from Hindi to English and back: without it half of the Hindi is translated instead of written down
 MIXED = "Umm, so, तो मैं, मैं basically ये model run करता हूँ, uh, let me say that again. ठीक है, okay, so इसको download करो."
 # names every video about AI is full of, put right after listening. Told to the ears beforehand they do harm: whole sentences were made up
@@ -120,7 +120,12 @@ class Ears:
             doing.now(f"heard: “{s.text.strip()[-110:]}”", round(min(s.end, sec)), round(sec))
             tell(min(1.0, s.end / sec))
         doing.result(f"{len(words)} words heard")
-        return settle(Heard(spell(words, list(names)), loudness(a), info.language, sec))
+        h = Heard(spell(words, list(names)), loudness(a), info.language, sec)
+        for _ in range(4):  # a word that was cut shorter may turn out to be nothing but the room
+            was = [(w.text, w.a, w.b) for w in h.words]
+            if [(w.text, w.a, w.b) for w in settle(h).words] == was:
+                break
+        return h
 
 
 def hindi(w: str) -> bool:
