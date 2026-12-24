@@ -297,7 +297,7 @@ def draw(name: str, plan: dict, m: dict, folder: Path, hand_: dict | None = None
 
 
 def everything() -> list[dict]:
-    return [m for f in sorted(home().glob("*.json")) if f.name not in ("state.json", "plans.json") for m in edits.read(f) or []]
+    return [m for f in sorted(home().glob("*.json")) if f.name not in ("state.json", "plans.json", "took.json") for m in edits.read(f) or []]
 
 
 def near(folder: Path, name: str, sec: float) -> float | None:

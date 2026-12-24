@@ -127,3 +127,10 @@ def test_an_interrupted_exam_is_done_again(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         train.step(None, [{"id": "x"}])
     assert train.state()["turn"] == 3
+
+
+def test_what_the_bar_remembers_is_not_taken_for_moments():
+    train.edits.write(train.home() / "x.json", [moment(1)])
+    train.begin("practice")
+    train.finish()
+    assert (train.home() / "took.json").is_file() and [m["id"] for m in train.everything()] == [moment(1)["id"]]
