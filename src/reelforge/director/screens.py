@@ -82,7 +82,16 @@ def opening(p: dict, line: str) -> list[str]:
 def settle(p: dict, which: str) -> dict:
     """What needs no asking: on a screen nothing carries a small label, and the channel name is large plain text."""
     if which:
+        flat = lambda s: set(re.findall(r"[\w@']+", s.lower()))
+        title = flat(p["title"])
+        twice = {b["id"] for b in p["blocks"] if b["parts"] and all(x["kind"] in ("text", "huge") and flat(x.get("text", "")) and flat(x["text"]) <= title for x in b["parts"])}
+        if twice and len(twice) < len(p["blocks"]):  # what only says the title again
+            p["blocks"] = [b for b in p["blocks"] if b["id"] not in twice]
+            p["beats"] = [e for e in p["beats"] if e["on"][0] not in twice and (e.get("to") or "-")[0] not in twice]
+        p["links"] = []
         for b in p["blocks"]:
+            if any(x["kind"] == "button" for x in b["parts"]):
+                b["look"] = "bare"  # a box around it would stand half empty
             if b["look"] != "window":
                 b["name"] = ""
                 b.pop("icon", None)

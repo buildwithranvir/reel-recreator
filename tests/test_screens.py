@@ -196,3 +196,23 @@ def test_the_huge_word_leaves_before_the_next_graphic():
     [(got, a, b)] = polish.across_when(K, L, [(34.03, 36.9)])
     assert got is w and a == 33.2 and 33.95 <= b < 34.03
     assert polish.across_when(K, L, [(33.6, 36.9)]) == [] and polish.across_when(K, L, [(30, 33.5)]) == []
+
+
+def test_the_head_hides_only_the_edge_of_the_huge_word():
+    from reelforge.director import polish
+    W = polish.SIZES["wide"][0]
+    for face in (0.3, 0.45, 0.6):
+        [q] = polish.across(Said("first", 1, 1.4, 1.0, "x"), 1.0, 2.5, (face, 0.4), {"look": "chrome", "font": "Anton-400"})
+        a, z = q["x"], q["x"] + polish.width(q["t"], q["font"], q["size"], q["track"])
+        hidden = min(z, (face + 0.115) * W) - max(a, (face - 0.115) * W)
+        assert hidden <= 0.4 * (z - a) / 5 and a >= 0.02 * W and z <= 0.98 * W and q["size"] >= 170
+
+
+def test_a_screen_says_nothing_twice_and_has_no_empty_box():
+    p = {"title": "Get *MORE* here", "links": [{"from": "a", "to": "b", "look": "line"}], "blocks": [
+        {"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "swarm", "text": "@"}]},
+        {"id": "b", "look": "card", "parts": [{"id": "b1", "kind": "button", "text": "Subscribe"}]},
+        {"id": "c", "look": "bare", "parts": [{"id": "c1", "kind": "huge", "text": "MORE"}]}],
+        "beats": [{"word": "more", "act": "press", "on": "b1"}, {"word": "more", "act": "show", "on": "c"}]}
+    q = screens.settle(p, "end")
+    assert [b["id"] for b in q["blocks"]] == ["a", "b"] and q["blocks"][1]["look"] == "bare" and len(q["beats"]) == 1 and not q["links"]

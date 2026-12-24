@@ -259,15 +259,23 @@ def across_when(K: list[dict], L: list[tuple[float, float, list[Said]]], taken: 
 
 
 def across(w: Said, a: float, b: float, face: tuple[float, float], look: dict) -> list[dict]:
-    """One huge word behind the person, as in the reels. It stands so high that the head covers only the feet of the letters in the middle."""
+    """One huge word behind the person, as in the reels. It stands on the freer side of the head and only its edge goes behind it: covered in the middle nobody can read it.
+    Nothing when there is too little room for it to be huge."""
     W, H = SIZES["wide"]
     t, font = clean(w.text).upper(), look["font"]
     if not captions.spells(font, t):
         font = HEAVY
+    head, right = 0.115 * W, face[0] < 0.5  # half a head with its hair
+    room = (0.97 * W - face[0] * W if right else face[0] * W - 0.03 * W) - head
     size = 460
-    while size > 120 and width(t, font, size, -0.02) > 0.9 * W:
-        size -= 8
-    x = min(max(face[0] * W - width(t, font, size, -0.02) / 2, 0.04 * W), 0.96 * W - width(t, font, size, -0.02))
+    long = lambda: width(t, font, size, -0.02)
+    while size > 120 and long() * (1 - 0.3 / len(t)) > room:  # a third of one letter may be hidden
+        size -= 6
+    if size < 170:
+        return []
+    x = 0.97 * W - long() if right else 0.03 * W
+    if long() < room:  # a short one stays close to the head
+        x = face[0] * W + head - 0.3 * long() / len(t) if right else face[0] * W - head - long() * (1 - 0.3 / len(t))
     y = max(size * 0.86, face[1] * H + size * 0.02)
     return [{"t": t, "font": font, "size": size, "track": -0.02, "key": 3, "x": round(x, 1), "y": round(y, 1), "a": round(a * FPS), "b": round(b * FPS), "dim": 0.3, "come": "blur"} | {k: look[k] for k in ("look", "tone") if k in look}]
 
