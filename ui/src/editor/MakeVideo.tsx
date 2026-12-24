@@ -1,228 +1,304 @@
-import { useEffect, useState } from "react";
-import { api, type Director, type MadeVideo, type Step, type VideoShape } from "../api";
-import Guard from "../components/Guard";
-import Board from "./Board";
+import { useEffect, useRef, useState } from "react";
+import { api, type Brand, type Director, type ShelfItem, type VideoShape } from "../api";
+import { hasFiles, plain, Plus, SHAPES, Tick, time, type Act } from "./bits";
+import { useFlip } from "./motion";
 
-const time = (s: number) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`);
-const SHAPES: { id: VideoShape; name: string; hint: string; box: string }[] = [
-  { id: "wide", name: "YouTube", hint: "16:9", box: "h-[27px] w-12" },
-  { id: "tall", name: "Reels", hint: "9:16", box: "h-10 w-[23px]" },
-];
+export interface Choice {
+  shapes: VideoShape[];
+  subtitles: boolean;
+  start: boolean;
+  end: boolean;
+}
+const KEY = "reel-editor.screens";
+/** The start and end screen stay as they were chosen last time. */
+export function firstChoice(): Choice {
+  let was: Partial<Choice> = {};
+  try {
+    was = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
+  } catch {
+    /* nothing kept */
+  }
+  return { shapes: ["wide"], subtitles: true, start: was.start === true, end: was.end === true };
+}
+export function keepChoice(c: Choice) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ start: c.start, end: c.end }));
+  } catch {
+    /* not allowed here: it is simply asked again */
+  }
+}
 
-/** The one button this section is about, what it is doing now, and what it made. */
-export default function MakeVideo({ d, act }: { d: Director; act: (p: Promise<unknown>) => void }) {
-  const [shapes, setShapes] = useState<VideoShape[]>(["wide"]);
-  const [subtitles, setSubtitles] = useState(true);
-  const talking = d.clips.filter((c) => c.kind === "talking" && !c.missing);
-  const now = d.videos.find((v) => v.state === "working" || v.state === "waiting");
-  const older = d.videos.filter((v) => v !== now);
-  const [open, setOpen] = useState<string | null>(null);
-  const making = now?.id;
-  useEffect(() => {
-    if (making) setOpen(making);  // and it stays open when the video is done
-  }, [making]);
-  const shown = now ?? older.find((v) => v.id === open);
-  const raw = talking.reduce((n, c) => n + (c.seconds ?? 0), 0);
-  const flip = (s: VideoShape) => setShapes((L) => (L.includes(s) ? L.filter((x) => x !== s) : [...L, s]));
-  return (
-    <section className="mt-6 rounded-[28px] bg-ink p-6 text-white lg:p-8" aria-labelledby="make-h" data-testid="make">
-      {now ? (
-        <Working v={now} act={act} />
-      ) : (
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-          <div className="max-w-[52ch]">
-            <h2 id="make-h" className="display text-[34px]">Make my video</h2>
-            <p className="mt-2 text-white/75">
-              {talking.length
-                ? `From ${talking.length === 1 ? "your clip" : `your ${talking.length} clips`} of you talking, ${time(raw)} in all. It cuts out pauses and mistakes, adds graphics and subtitles, and evens out the sound.`
-                : "Add a clip of you talking below, then press the button here."}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {SHAPES.map((s) => (
-              <button key={s.id} type="button" aria-pressed={shapes.includes(s.id)} data-testid={`shape-${s.id}`} onClick={() => flip(s.id)}
-                className={`flex h-16 items-center gap-3 rounded-[18px] px-4 text-left ${shapes.includes(s.id) ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
-                <span className={`rounded-[5px] border-2 border-current ${s.box}`} aria-hidden />
-                <span className="leading-tight"><b className="block font-semibold">{s.name}</b>{s.hint}</span>
-              </button>
+const LOOKS: Record<NonNullable<ShelfItem["shape"]>, string> = { wide: "wide", tall: "tall", square: "square" };
+
+/** Your clips as one strip of film, what goes into the video, and the button. */
+export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setChoice, making }: {
+  d: Director;
+  act: Act;
+  busy: string | null;
+  onAdd: (f: File[]) => void;
+  onChoose: () => void;
+  choice: Choice;
+  setChoice: (c: Choice) => void;
+  making: string | null;
+}) {
+  const [over, setOver] = useState(false);
+  const talking = d.clips.filter((c) => c.kind !== "extra");
+  const extra = d.clips.filter((c) => c.kind === "extra");
+  const usable = d.clips.filter((c) => c.kind === "talking" && !c.missing);
+  const raw = usable.reduce((n, c) => n + (c.seconds ?? 0), 0);
+  const flip = (s: VideoShape) => setChoice({ ...choice, shapes: choice.shapes.includes(s) ? choice.shapes.filter((x) => x !== s) : [...choice.shapes, s] });
+  const why = making
+    ? `“${making}” is being made. The next one can start when it is done.`
+    : !usable.length
+      ? "Add a clip of you talking first."
+      : d.clips.some((c) => !c.ready)
+        ? "Your new clips are still being looked at. This takes a moment."
+        : !choice.shapes.length
+          ? "Choose YouTube, Reels or both."
+          : null;
+  const drop = {
+    onDragOver: (e: React.DragEvent) => hasFiles(e) && (e.preventDefault(), setOver(true)),
+    onDragLeave: (e: React.DragEvent) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false),
+    onDrop: (e: React.DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      const f = [...e.dataTransfer.files];
+      if (f.length && !busy) onAdd(f);
+    },
+  };
+
+  if (!d.clips.length)
+    return (
+      <section className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-x-10 gap-y-7 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8" aria-labelledby="make-h" data-testid="make" {...drop}>
+        <div className="self-center py-2 lg:pl-4">
+          <h2 id="make-h" className="display text-[clamp(34px,4.4vw,60px)]">Make your first video</h2>
+          <ol className="mt-7 space-y-3 text-[18px]">
+            {["Film yourself talking. Mistakes are fine", "Drop the clips here", "Press one button and wait", "Watch it, and say what to change"].map((s, i) => (
+              <li key={s} className="flex items-center gap-3">
+                <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[15px] font-semibold tabular-nums ${i ? "bg-white/15" : "bg-mint text-ink"}`}>{i + 1}</span>
+                {s}
+              </li>
             ))}
-            <label className="flex h-16 cursor-pointer items-center gap-2.5 px-2">
-              <input type="checkbox" className="h-5 w-5 accent-sun" checked={subtitles} onChange={(e) => setSubtitles(e.target.checked)} />
-              Subtitles
-            </label>
-            <button type="button" className="btn h-16 border-sun bg-sun px-8 text-[19px] text-ink hover:border-white hover:bg-white disabled:opacity-40" data-testid="make-go" disabled={!talking.length || !shapes.length || d.clips.some((c) => !c.ready)} onClick={() => act(api.makeVideo(shapes, subtitles))}>
-              Make it
-            </button>
-          </div>
+          </ol>
         </div>
-      )}
-      {shown && <Guard key={shown.id} what="The timeline"><Board v={shown} act={act} /></Guard>}
-      {older.length > 0 && (
-        <ul className="mt-8 grid items-start gap-6 xl:grid-cols-2" data-testid="made">
-          {older.map((v) => <Made key={v.id} v={v} act={act} busy={!!now} open={shown?.id === v.id} onOpen={() => setOpen(open === v.id ? null : v.id)} />)}
-        </ul>
-      )}
+        <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} className={`press flex min-h-[300px] flex-col items-center justify-center rounded-[20px] px-6 py-10 text-center text-ink lg:min-h-[min(60vh,520px)] ${over ? "bg-white" : "bg-sun hover:bg-white"}`}>
+          <Plus className="h-20 w-20" />
+          <span className="display mt-5 text-[clamp(28px,3.2vw,44px)]">{busy ?? (over ? "Let go" : "Drop your clips here")}</span>
+          {!busy && <span className="mt-2 max-w-[38ch]">or click to choose them. Chosen files stay where they are, dropped files are copied.</span>}
+        </button>
+      </section>
+    );
+
+  return (
+    <section className="@container p-5 pb-0 [&_button]:scroll-mb-32 [&_label]:scroll-mb-32 lg:p-8 lg:pb-0" aria-labelledby="make-h" data-testid="make" {...drop}>
+      <h2 id="make-h" className="display text-[clamp(32px,3.4vw,46px)]">New video</h2>
+      <p className={`mt-2 max-w-[68ch] text-white/75 ${usable.length ? "low:hidden" : ""}`}>
+        {usable.length
+          ? `You talk for ${time(raw)}. Pauses, mistakes and repeated lines are cut out, then graphics are added and the sound is evened out.`
+          : "None of these clips has you talking in it. Add one that does."}
+      </p>
+
+      <Lane title="You talking" hint="In the order you say it. Leave your mistakes in: if you say a line three times, the best one is kept." L={talking} all={d.clips} act={act} big testid="talking"
+        end={
+          <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"
+            className={`press flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-lg @[640px]:h-[104px] @[640px]:w-[132px] @[640px]:flex-col @[640px]:gap-0 px-2 text-center font-semibold leading-tight ${over ? "bg-white text-ink" : "bg-white/12 hover:bg-white hover:text-ink"}`}>
+            {busy ? <span className="text-[15px]" role="status">{busy}</span> : <><Plus className="h-6 w-6 @[640px]:mb-1.5 @[640px]:h-7 @[640px]:w-7" />{over ? "Let go" : "Add clips"}</>}
+          </button>
+        } />
+      <Lane title="Extra clips" hint="Shown over your voice where they fit what you say." L={extra} all={d.clips} act={act} testid="extra"
+        none="None yet. Film your laptop, your hands typing, or an AI tool on screen, and add it above." />
+
+      <div className="mt-8 grid gap-x-8 gap-y-5 border-t border-white/15 pt-5 low:mt-4 low:pt-3 @[900px]:grid-cols-[auto_minmax(0,1fr)]">
+        <fieldset>
+          <legend className="title">Make it for</legend>
+          <div className="mt-3 grid grid-cols-2 gap-2 @[600px]:max-w-[440px] @[900px]:w-[190px] @[900px]:grid-cols-1">
+            {(["wide", "tall"] as const).map((s) => {
+              const on = choice.shapes.includes(s);
+              return (
+                <button key={s} type="button" aria-pressed={on} data-testid={`shape-${s}`} onClick={() => flip(s)}
+                  className={`press relative flex min-h-[62px] items-center gap-3 rounded-xl px-4 text-left ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
+                  <span className="hidden h-10 w-12 place-items-center @[440px]:grid"><span className={`rounded-[5px] border-[2.5px] border-current ${s === "wide" ? "h-[27px] w-12" : "h-10 w-[23px]"}`} aria-hidden /></span>
+                  <span className="leading-tight"><b className="block font-semibold">{SHAPES[s]}</b><span className={`tabular-nums ${on ? "text-soft" : "text-white/75"}`}>{s === "wide" ? "16:9" : "9:16"}</span></span>
+                  <Box on={on} />
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+        <fieldset className="min-w-0">
+          <legend className="title">Put in the video</legend>
+          <div className="mt-3 grid gap-2 @[640px]:grid-cols-3">
+            <Option id="subtitles" name="Subtitles" say="Your words on the screen while you say them." on={choice.subtitles} set={(x) => setChoice({ ...choice, subtitles: x })}><SubtitlesMini accent={d.brand.accent} /></Option>
+            <Option id="start" name="Start screen" say="An animated opening, made for this video." on={choice.start} set={(x) => setChoice({ ...choice, start: x })}><StartMini brand={d.brand} /></Option>
+            <Option id="end" name="End screen" say="An animated ending that asks people to subscribe." on={choice.end} set={(x) => setChoice({ ...choice, end: x })}><EndMini brand={d.brand} /></Option>
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="sticky bottom-0 z-20 mt-2 flex flex-wrap items-center gap-x-6 gap-y-1.5 -mx-5 rounded-b-[26px] bg-ink px-5 py-3 sm:py-5 low:py-3 lg:-mx-8 lg:px-8">
+        <button type="button" className="go press h-14 rounded-2xl px-10 text-[20px]" data-testid="make-go" disabled={!!why} onClick={() => act(api.makeVideo(choice))}>Make it</button>
+        <p className={`min-w-[220px] flex-1 text-white/75 ${why ? "" : "max-sm:text-[15px]"}`} role="status">{why ?? "It takes about 20 to 60 minutes. You can close this page while it works."}</p>
+      </div>
     </section>
   );
 }
 
-const STEPS: { id: Step; name: string }[] = [
-  { id: "hear", name: "Listen to your clips" },
-  { id: "plan", name: "Read the script" },
-  { id: "graphics", name: "Make the graphics" },
-  { id: "film", name: "Put the video together" },
-  { id: "check", name: "Check the result" },
-];
-
-function Working({ v, act }: { v: MadeVideo; act: (p: Promise<unknown>) => void }) {
-  const p = Math.floor(v.done * 100);
-  const g = v.progress;
-  const now = Date.now() / 1000;
-  const at = STEPS.findIndex((s) => s.id === g?.step);
+function Box({ on }: { on: boolean }) {
   return (
-    <div data-testid="working">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
-        <h2 id="make-h" className="display min-w-0 text-[34px] [overflow-wrap:anywhere]">Making “{v.name}”</h2>
-        <button type="button" className="font-semibold hover:underline" disabled={v.doing === "stopping"} onClick={() => act(api.videoDo(v.id, "stop"))}>{v.doing === "stopping" ? "Stopping" : "Stop"}</button>
-      </div>
-      <div className="mt-5 flex items-center gap-5">
-        <div className="h-4 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
-          <div className="h-full rounded-full bg-sun transition-[width] duration-500" style={{ width: `${Math.max(p, 1)}%` }} />
+    <span aria-hidden className={`absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-md border-2 transition-colors duration-150 ${on ? "border-ink bg-ink text-white" : "border-white/50 text-transparent"}`}>
+      <Tick className={`h-4 w-4 transition-transform duration-150 ease-(--ease-out-strong) ${on ? "" : "scale-50"}`} />
+    </span>
+  );
+}
+
+function Option({ id, name, say, on, set, children }: { id: string; name: string; say: string; on: boolean; set: (x: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label className={`press relative flex min-h-[112px] cursor-pointer flex-wrap content-start items-center gap-x-3.5 gap-y-2.5 rounded-xl p-3 pr-11 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
+      <input type="checkbox" className="sr-only" data-testid={`option-${id}`} checked={on} onChange={(e) => set(e.target.checked)} />
+      <span className={`mini aspect-video w-[100px] shrink-0 rounded-md bg-[#1b1e2a] text-white transition-opacity ${on ? "" : "opacity-75"}`} aria-hidden>{children}</span>
+      <b className="min-w-0 flex-1 font-semibold leading-snug">{name}</b>
+      <span className={`-mr-8 w-full text-[15px] leading-snug ${on ? "text-soft" : "text-white/75"}`}>{say}</span>
+      <Box on={on} />
+    </label>
+  );
+}
+
+/** Somebody talking, as simple as it gets. */
+function Person() {
+  return (
+    <svg viewBox="0 0 116 65" className="inset-0 h-full w-full">
+      <circle cx="58" cy="25" r="11" fill="#5b6178" />
+      <path d="M34 65c0-16 10-25 24-25s24 9 24 25z" fill="#5b6178" />
+    </svg>
+  );
+}
+function SubtitlesMini({ accent }: { accent: string }) {
+  return (
+    <>
+      <Person />
+      {[["12%", "20%", "0ms"], ["35%", "30%", "160ms"], ["68%", "20%", "320ms"]].map(([left, width, wait], i) => (
+        <span key={i} className="m-word bottom-[12%] h-[13%] rounded-[2px]" style={{ left, width, animationDelay: wait, background: i === 1 ? accent : "#fff" }} />
+      ))}
+    </>
+  );
+}
+function StartMini({ brand }: { brand: Brand }) {
+  return (
+    <>
+      <Person />
+      <span className="m-door inset-0" style={{ background: brand.accent }} />
+      <span className="m-rise left-[10%] top-[30%] h-[17%] w-[64%] rounded-[2px] bg-white" />
+      <span className="m-rise left-[10%] top-[55%] h-[17%] w-[42%] rounded-[2px] bg-white" style={{ animationDelay: "470ms" }} />
+    </>
+  );
+}
+function EndMini({ brand }: { brand: Brand }) {
+  const logo = brand.logos.light || brand.logos.dark;
+  return (
+    <>
+      <span className="m-pop left-[39%] top-[12%] aspect-square w-[22%] overflow-hidden rounded-full bg-[#5b6178]">
+        {logo > 0 && <img src={api.logoUrl(brand.logos.light ? "light" : "dark", logo)} alt="" className="h-full w-full object-cover" />}
+      </span>
+      <span className="m-tap inset-x-[18%] bottom-[14%] grid h-[28%] place-items-center rounded-full text-[11px] font-semibold leading-none text-white" style={{ background: "#e3261b" }}>Subscribe</span>
+    </>
+  );
+}
+
+/** One row of clips: as wide as they are long. Press one to change it, drag it or use the buttons to move it. */
+function Lane({ title, hint, L, all, act, end, none, big = false, testid }: { title: string; hint: string; L: ShelfItem[]; all: ShelfItem[]; act: Act; end?: React.ReactNode; none?: string; big?: boolean; testid: string }) {
+  const [sel, setSel] = useState<string | null>(null);
+  const [moved, setMoved] = useState<string[] | null>(null); // the order while a clip is being moved, until the app has it too
+  const held = useRef<string | null>(null);
+  const box = useRef<HTMLOListElement>(null);
+  const now = L.map((c) => c.id).join();
+  useEffect(() => setMoved(null), [now]);
+  const row = moved && moved.length === L.length && moved.every((id) => L.some((c) => c.id === id)) ? moved.map((id) => L.find((c) => c.id === id)!) : L;
+  useFlip(box);
+  const picked = row.find((c) => c.id === sel);
+  const place = row.findIndex((c) => c.id === sel);
+  const save = (ids: string[]) => {
+    setMoved(ids);
+    act(api.directorOrder("clips", big ? [...ids, ...all.filter((c) => c.kind === "extra").map((c) => c.id)] : [...all.filter((c) => c.kind !== "extra").map((c) => c.id), ...ids]).catch((e) => {
+      setMoved(null);
+      throw e;
+    }));
+  };
+  const swap = (by: number) => {
+    const ids = row.map((c) => c.id);
+    [ids[place], ids[place + by]] = [ids[place + by], ids[place]];
+    save(ids);
+  };
+  const under = (id: string) => {
+    const me = held.current;
+    if (!me || me === id) return;
+    const ids = row.map((c) => c.id);
+    const to = ids.indexOf(id);
+    ids.splice(ids.indexOf(me), 1);
+    ids.splice(to, 0, me);
+    setMoved(ids);
+  };
+  return (
+    <div className={big ? "mt-7 low:mt-4" : "mt-5 low:mt-3"}>
+      <h3 className="title">{title}{L.length > 0 && <span className="font-normal text-white/75"> {time(L.reduce((n, c) => n + (c.missing ? 0 : (c.seconds ?? 0)), 0))}</span>}</h3>
+      <p className={`mt-0.5 text-white/75 ${L.length || !none ? "" : "low:-mt-6 low:pl-28"}`}>{L.length || !none ? hint : none}</p>
+      {(L.length > 0 || end) && (
+        <div className="mt-3 flex flex-col gap-2 @[640px]:flex-row @[640px]:gap-1">
+          <ol ref={box} data-testid={testid} className={`thin relative flex min-w-0 gap-1 overflow-x-auto p-1 -m-1 @[640px]:flex-1 ${big ? "strip" : ""}`}>
+            {!L.length && <li className="grid h-[104px] flex-1 place-items-center rounded-lg border-2 border-dashed border-white/25 px-4 text-center text-white/75">No clip of you talking yet</li>}
+            {row.map((c) => {
+              const bad = c.missing || c.problem;
+              const on = c.id === sel;
+              return (
+                <li key={c.id} data-flip={c.id} data-testid="shelf-item" style={{ flex: big ? `${Math.max(1, c.seconds ?? 1)} 0 118px` : `0 0 ${Math.min(260, Math.max(118, (c.seconds ?? 1) * 9))}px` }} className="min-w-0"
+                  onDragOver={(e) => held.current && (e.preventDefault(), under(c.id))}
+                  onDrop={(e) => held.current && (e.preventDefault(), e.stopPropagation())}>
+                  <button type="button" aria-expanded={on} aria-label={`${c.name}, ${time(c.seconds)}`} title={c.name} draggable={row.length > 1}
+                    onClick={() => setSel(on ? null : c.id)}
+                    onDragStart={(e) => {
+                      held.current = c.id;
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", c.name);
+                    }}
+                    onDragEnd={() => {
+                      held.current = null;
+                      const ids = row.map((x) => x.id);
+                      if (ids.join() !== now) save(ids);
+                    }}
+                    className={`press relative block w-full overflow-hidden rounded-lg bg-white/12 bg-repeat-x text-left ${big ? "h-[104px]" : "h-[72px]"} ${on ? "outline-3 outline-white" : "hover:brightness-115"}`}
+                    style={c.ready && !bad ? { backgroundImage: `url("${api.directorThumb("clips", c.id)}")`, backgroundSize: "auto 100%" } : undefined}>
+                    <span className={`absolute inset-x-0 bottom-0 flex items-baseline justify-between gap-2 px-2 py-1 text-[14px] ${bad ? "bg-[#c9261b] text-white" : "bg-ink/80"}`}>
+                      <span className="truncate">{c.missing ? "File is gone" : c.problem ? "Has a problem" : c.ready ? plain(c.name) : "Looking at it…"}</span>
+                      {c.ready && !bad && <span className="shrink-0 tabular-nums text-white/75">{time(c.seconds)}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          {end}
         </div>
-        <b className="display text-[34px] tabular-nums">{p}%</b>
-      </div>
-      <p className="mt-2 text-white/75">
-        Working for {time(v.since ? now - v.since : 0)}. {left(v, now)}
-      </p>
-      <div className="mt-7 grid gap-x-12 gap-y-7 lg:grid-cols-[300px_1fr]">
-        <ol className="space-y-2.5" data-testid="steps">
-          {STEPS.map((s, i) => {
-            const took = g?.took?.[s.id];
-            return (
-              <li key={s.id} aria-current={i === at ? "step" : undefined} className={`flex items-baseline justify-between gap-4 ${i === at ? "font-semibold" : i < at ? "text-white/75" : "text-white/60"}`}>
-                <span className="flex items-baseline gap-3">
-                  <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${i < at ? "bg-white" : i === at ? "bg-sun" : "border border-white/60"}`} />
-                  {s.name}
-                </span>
-                <span className="shrink-0 font-normal tabular-nums">{i < at ? (took && took >= 1 ? time(took) : "done") : i === at ? "now" : ""}</span>
-              </li>
-            );
-          })}
-        </ol>
-        <Now v={v} now={now} />
-      </div>
-      <Log v={v} />
-      <p className="mt-6 text-white/75" data-testid="local">All of this runs on your laptop.{local(v.outside)} You can close this page, it keeps working.</p>
-    </div>
-  );
-}
-
-/** Only from times measured in this video: no number is shown before there is one. */
-function left(v: MadeVideo, now: number): string {
-  const g = v.progress;
-  if (g?.step !== "graphics" || !g.graphic) return g?.step === "film" || g?.step === "check" ? "The graphics are done, the rest is quicker." : "The graphics take longest, several minutes each.";
-  if (!g.each.length) return v.files.length ? "Graphics that did not change are used again, so this is quicker than the first time." : "How long it will take can be told after the first graphic.";
-  const each = g.each.reduce((a, b) => a + b, 0) / g.each.length;
-  const s = each * (g.graphic.total - g.graphic.at - 1) + Math.max(30, each - (now - g.since));
-  return `About ${Math.max(1, Math.round(s / 60))} min until the graphics are done, then the video is put together.`;
-}
-
-/** The very thing being done now: for which words, by which program, how far. */
-function Now({ v, now }: { v: MadeVideo; now: number }) {
-  const g = v.progress;
-  if (!g?.step) return <p>Starting.</p>;
-  const q = g.step === "graphics" ? g.graphic : undefined;
-  const x = g.log.at(-1)?.live ? g.log.at(-1) : undefined;
-  const far = x?.of ? Math.min(100, Math.round(((x.n ?? 0) / x.of) * 100)) : null;
-  const shape = q?.shape ?? (g.step === "film" ? g.shape : undefined);
-  return (
-    <div className="min-w-0 [overflow-wrap:anywhere]" data-testid="now">
-      {q && <p className="max-w-[70ch] text-white/75">Graphic {q.n} of {q.of}, for when you say: “{q.text}”</p>}
-      <h3 className={`title ${q ? "mt-3" : ""}`}>{x?.what ?? (v.doing ? v.doing.charAt(0).toUpperCase() + v.doing.slice(1) : "Working")}</h3>
-      {x?.about && <p className="mt-1.5 max-w-[70ch]">{x.about}</p>}
-      {far !== null && (
-        <div className="mt-3 flex max-w-[560px] items-center gap-4">
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-valuenow={far} aria-valuemin={0} aria-valuemax={100} aria-label="This part">
-            <div className="h-full rounded-full bg-white transition-[width] duration-500" style={{ width: `${far}%` }} />
-          </div>
-          <span className="tabular-nums">{far}%</span>
+      )}
+      {picked && (
+        <div key={picked.id} className="come mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-white/10 px-4 py-3" role="group" aria-label={`Change ${picked.name}`}>
+          <p className="min-w-0 flex-1 basis-[240px] [overflow-wrap:anywhere]">
+            <b className="font-semibold">{plain(picked.name)}</b>{" "}
+            <span className={picked.missing || picked.problem ? "text-sun" : "text-white/75"}>
+              {picked.missing ? "The file was moved or deleted." : (picked.problem ?? (picked.ready ? `${time(picked.seconds)}${picked.shape ? `, ${LOOKS[picked.shape]}` : ""}` : "Looking at it…"))}
+            </span>
+          </p>
+          {big && row.length > 1 && (
+            <span className="flex gap-5">
+              <button type="button" className="quiet" disabled={!place} aria-label={`Move ${picked.name} earlier`} onClick={() => swap(-1)}>Earlier</button>
+              <button type="button" className="quiet" disabled={place === row.length - 1} aria-label={`Move ${picked.name} later`} onClick={() => swap(1)}>Later</button>
+            </span>
+          )}
+          {picked.kind && <button type="button" className="quiet" onClick={() => act(api.directorKind(picked.id, big ? "extra" : "talking"))}>{big ? "I don’t talk in it" : "I talk in it"}</button>}
+          <button type="button" className="quiet" aria-label={`Remove ${picked.name}`}
+            onClick={() => confirm(picked.copied ? `Remove “${picked.name}”? The copy in this app is deleted.` : `Remove “${picked.name}” from the list? Your file stays where it is.`) && act(api.directorRemove("clips", picked.id))}>
+            Remove
+          </button>
         </div>
       )}
-      {x && <p className="mt-2 max-w-[70ch] text-white/75 tabular-nums">{x.by ? `${x.by}: ` : ""}{x.detail ? `${x.detail}, ` : ""}{time(Math.max(0, now - x.at))}</p>}
-      <p className="mt-4 text-white/75">
-        {q ? `${time(Math.max(0, now - g.since))} on this graphic so far. ` : ""}
-        {shape && v.shapes.length > 1 ? `This is for ${shape === "wide" ? "YouTube" : "Reels"}. ` : ""}
-        {g.raw && g.cut ? `Your ${time(g.raw)} of clips became ${time(g.cut)}.` : ""}
-      </p>
     </div>
-  );
-}
-
-/** Everything it did, newest first. */
-function Log({ v }: { v: MadeVideo }) {
-  const L = (v.progress?.log ?? []).filter((x) => !x.live).reverse();
-  if (!L.length) return null;
-  return (
-    <div className="mt-8">
-      <h3 className="title" id="log-h">Done so far</h3>
-      <ol tabIndex={0} aria-labelledby="log-h" data-testid="log" className="mt-3 max-h-[320px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
-        {L.map((x) => (
-          <li key={`${x.at}${x.what}`} className="grid grid-cols-[1fr_auto] gap-x-5 border-t border-white/15 py-2.5 sm:grid-cols-[84px_1fr_auto]">
-            <span className="hidden tabular-nums text-white/75 sm:block">{new Date(x.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
-            <span className="min-w-0">
-              {x.graphic ? `Graphic ${x.graphic}: ${x.what.charAt(0).toLowerCase()}${x.what.slice(1)}` : x.what}
-              {(x.result || x.about) && <span className="block max-w-[90ch] text-white/75">{x.result || x.about}</span>}
-            </span>
-            <span className="tabular-nums text-white/75">{x.took >= 1 ? time(x.took) : ""}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
-function local(n: number | null): string {
-  if (n === null) return "";
-  return n === 0 ? " Checked while it works: no connection to the internet is open." : ` The app has ${n} connection${n > 1 ? "s" : ""} to the internet open right now. Making the video does not need any.`;
-}
-
-function Made({ v, act, busy, open, onOpen }: { v: MadeVideo; act: (p: Promise<unknown>) => void; busy: boolean; open: boolean; onOpen: () => void }) {
-  const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
-  const show = v.files.includes(shape) ? shape : v.files[0];
-  return (
-    <li className="min-w-0 rounded-[22px] bg-white/10 p-5" data-testid="made-video">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h3 className="title truncate">{v.name}</h3>
-        <span className="text-white/75">{new Date(v.made * 1000).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
-      </div>
-      {show ? (
-        <>
-          <video key={show + v.file} controls preload="metadata" className="mt-4 max-h-[62vh] w-full rounded-2xl bg-black" src={api.videoUrl(v.id, show, false, v.file)} />
-          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-            {v.files.length > 1 && v.files.map((s) => (
-              <button key={s} type="button" aria-pressed={s === show} className={s === show ? "font-semibold underline underline-offset-4" : "hover:underline"} onClick={() => setShape(s)}>{s === "wide" ? "YouTube" : "Reels"}</button>
-            ))}
-            {!busy && <button type="button" className="btn hover:bg-white/15" data-testid="open-board" onClick={onOpen}>{open ? "Close the timeline" : "Edit in the timeline"}</button>}
-            <a className="btn" href={api.videoUrl(v.id, show, true)}>Save the video</a>
-            <span className="text-white/75">
-              {v.raw && v.seconds ? `${time(v.raw)} became ${time(v.seconds)}` : ""}
-              {`, ${v.graphics === 1 ? "1 graphic" : `${v.graphics} graphics`}${v.broll ? ` and ${v.broll} of your extra clips` : ""}`}
-            </span>
-          </div>
-        </>
-      ) : (
-        <p className="mt-3">{v.state === "failed" ? v.error : `Stopped at ${Math.round(v.done * 100)}%. What is finished was kept.`}</p>
-      )}
-      {!!v.notes?.length && (
-        <details className="mt-3">
-          <summary className="cursor-pointer font-semibold">{v.notes.length === 1 ? "1 thing" : `${v.notes.length} things`} to check yourself</summary>
-          <ul className="mt-2 list-disc pl-5 text-white/85">{v.notes.map((n) => <li key={n}>{n.replace(/^check: /, "")}</li>)}</ul>
-        </details>
-      )}
-      <div className="mt-3 flex gap-5 text-white/75">
-        {(v.state === "stopped" || v.state === "failed") && <button type="button" className="font-semibold text-white hover:underline disabled:opacity-50" disabled={busy} onClick={() => act(api.videoDo(v.id, "start"))}>Continue</button>}
-        <button type="button" className="hover:underline" onClick={() => confirm("Delete this video? Your clips stay.") && act(api.videoRemove(v.id))}>Delete</button>
-      </div>
-    </li>
   );
 }

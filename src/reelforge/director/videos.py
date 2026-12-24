@@ -280,7 +280,11 @@ class Maker:
             g["leaving"] = bool(off.get(g["id"], {}).get("gone"))
         for x in b.get("lines", []):
             x["wanted"] = e["lines"].get(x["id"], x["keep"])
-        return b | {"requests": e["requests"], "v": e["v"], "made": _load(p).get("v", 0), "undo": bool(e["past"])}
+        made = _load(p).get("v", 0)
+        same = edits.wanted(e) == b.pop("wanted", edits.wanted(edits._empty()) if not made else "")  # changed and changed back: the video is already like that
+        if same and not any(r["state"] == "waiting" for r in e["requests"]):
+            made = e["v"]
+        return b | {"requests": e["requests"], "v": e["v"], "made": made, "undo": bool(e["past"])}
 
     def edit(self, vid: str, op: dict) -> None:
         """A change made by hand. While the video is being made it is taken in at the next step; else it waits for start()."""

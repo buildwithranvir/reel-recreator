@@ -256,6 +256,9 @@ export interface MadeVideo {
   file: string;
   shapes: VideoShape[];
   files: VideoShape[];
+  /** has an animated opening or closing screen; older videos do not say */
+  start?: boolean;
+  end?: boolean;
 }
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
 export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }
@@ -272,9 +275,12 @@ export interface BoardGraphic {
   asked?: string[];
   files: Partial<Record<VideoShape, string>>;
 }
-/** Everything the timeline shows. */
+/** Everything the timeline shows. All times count from the first spoken moment, so the start screen lies before 0. */
 export interface VideoBoard {
   seconds: number;
+  /** seconds the finished video has before and after the speech (start and end screen); missing: none */
+  lead?: Partial<Record<VideoShape, number>>;
+  tail?: Partial<Record<VideoShape, number>>;
   clips: string[];
   film: { clip: number; from: number; a: number; b: number }[];
   wave: number[];
@@ -441,7 +447,8 @@ export const api = {
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
-  makeVideo: (shapes: VideoShape[], subtitles: boolean) => rf("/api/director/videos", json("POST", { shapes, subtitles })).then((r) => handle<{ id: string }>(r)),
+  makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean }) =>
+    rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end })).then((r) => handle<{ id: string }>(r)),
   videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   videoUrl: (id: string, shape: VideoShape, save = false, file = "") => u(`/api/director/videos/${id}/${shape}.mp4?${save ? "save=true" : `f=${file}`}`),

@@ -63,7 +63,7 @@ def ideas(q: dict) -> list[str]:
     """The two pictures, as orders for the designer."""
     must = ", ".join(f'{m["thing"]} (on "{m["word"]}")' for m in q["must"])
     said = lambda h: f'on "{h["word"]}" {h["thing"]} {h["does"]}' + (f' {h["to"]}' if h["to"] and h["does"] in ("sends something to", "flies into", "turns into") else "") + f' (act {DOES[h["does"]]})'
-    return [f'THE DIRECTOR ORDERS. Hero, far the largest: {p["hero"]}, made as {p["made"]}' + (f' (icon {p["icon"]})' if p["made"] in ("swarm", "cards", "core") else "") + f'. On screen, and nothing else: {must}. What happens: '
+    return [f'THE DIRECTOR ORDERS. Hero, far the largest: {p["hero"]}, made as {p["made"]}' + (f' (icon {p["icon"]})' if p["made"] in ("swarm", "cards", "core") else "") + f'. Only the hero is made like that. On screen besides it, small, as rows or icons, and nothing else: {must}. What happens: '
             + "; ".join(map(said, p["happens"])) + f'. Title about: {q["title"]}' for p in (q["one"], q["two"])]
 
 

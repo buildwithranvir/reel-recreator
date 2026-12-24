@@ -1,0 +1,81 @@
+import { useRef, useState } from "react";
+import { api, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape } from "../api";
+import { big, day, SHAPES, Switch, time, useShot, type Act } from "./bits";
+import Board, { whole } from "./Board";
+import { morph } from "./motion";
+
+/** One video on the stage: watch it, save it, change it. */
+export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVideo; act: Act; clips: ShelfItem[]; busy: boolean; fresh: boolean; start?: string }) {
+  const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
+  const [board, setBoard] = useState<VideoBoard | null>(null);
+  const [none, setNone] = useState(false);
+  const at = useRef(0);
+  const film = useRef<HTMLVideoElement>(null);
+  const [arrived] = useState(fresh); // it opens like a shutter only the first time it is seen
+  const show = v.files.includes(shape) ? shape : v.files[0];
+  const poster = useShot(v, show);
+
+  async function change() {
+    film.current?.pause();
+    at.current = film.current?.currentTime ?? 0;
+    const b = await api.videoBoard(v.id).then(whole).catch(() => null);
+    if (b) morph(() => setBoard(b));
+    else setNone(true);
+  }
+  const remove = <button type="button" className="quiet text-white/75 hover:text-white" onClick={() => confirm("Delete this video? Your clips stay.") && act(api.videoRemove(v.id))}>Delete</button>;
+
+  if (!show)
+    return (
+      <div className="p-5 lg:p-8" data-testid="made-video">
+        <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(28px,3.2vw,44px)]")}`}>{v.state === "failed" ? `“${v.name}” could not be finished` : `“${v.name}” was stopped`}</h2>
+        <p className="mt-3 max-w-[70ch] text-[17px] [overflow-wrap:anywhere]">{v.state === "failed" ? v.error : `Stopped at ${Math.round(v.done * 100)}%. What is finished was kept, so it goes on from there.`}</p>
+        <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <button type="button" className="go press" disabled={busy} onClick={() => act(api.videoDo(v.id, "start"))}>Continue</button>
+          {remove}
+          {busy && <span className="text-white/75">Another video is being made. This one can go on after it.</span>}
+        </div>
+        {!busy && <div className="mt-9"><Board v={v} act={act} clips={clips} /></div>}
+      </div>
+    );
+  if (board && !busy)
+    return (
+      <div className="p-5 lg:p-6" data-testid="made-video">
+        <Board v={v} act={act} clips={clips} first={board} from={at.current} close={(t) => ((at.current = t), morph(() => setBoard(null)))} />
+      </div>
+    );
+
+  const tall = show === "tall";
+  const has = [v.graphics === 1 ? "1 graphic" : `${v.graphics} graphics`, v.broll ? `${v.broll} of your extra clips` : "", v.start ? "a start screen" : "", v.end ? "an end screen" : ""].filter(Boolean);
+  return (
+    <div className={`p-3 lg:p-4 ${tall ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : ""}`} data-testid="made-video">
+      <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-280px)*1.7778))] max-w-full"}`}>
+        <video key={show + v.file} ref={film} controls playsInline preload="metadata" poster={at.current ? undefined : poster || start || undefined} className="h-full w-full" src={api.videoUrl(v.id, show, false, v.file)}
+          onLoadedMetadata={(e) => at.current && (e.currentTarget.currentTime = at.current)} />
+      </div>
+      <div className={`flex gap-x-8 gap-y-5 px-2 pb-2 pt-5 lg:px-3 ${tall ? "flex-col justify-center" : "flex-wrap items-start justify-between"}`}>
+        <div className={`min-w-0 ${tall ? "" : "flex-1 basis-[300px]"}`}>
+          {arrived && <p className="mb-1 font-semibold text-mint" role="status">Your video is ready</p>}
+          <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(26px,2.8vw,38px)]")}`}>{v.name}</h2>
+          <p className="mt-2 text-white/75">
+            Made {day(v.made)}. {v.raw && v.seconds ? `${time(v.raw)} of clips became ${time(v.seconds)}, with ` : "With "}
+            {has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}.
+          </p>
+          {!!v.notes?.length && (
+            <details className="fold mt-3">
+              <summary>{v.notes.length === 1 ? "1 thing" : `${v.notes.length} things`} to check yourself</summary>
+              <ul className="list-disc space-y-1 pl-5 pt-2 text-white/85 [overflow-wrap:anywhere]">{v.notes.map((n) => <li key={n}>{n.replace(/^check: /, "")}</li>)}</ul>
+            </details>
+          )}
+        </div>
+        <div className={`flex flex-wrap items-center gap-3 ${tall ? "" : "lg:justify-end"}`}>
+          {v.files.length > 1 && <Switch label="Shape" all={v.files.map((s) => [s, SHAPES[s]] as const)} on={show} pick={(s) => ((at.current = 0), setShape(s))} />}
+          <a className="go press" href={api.videoUrl(v.id, show, true)}>Save the video</a>
+          {!busy && !none && <button type="button" className="btn press h-12 hover:bg-white/15" data-testid="open-board" onClick={change}>Change it</button>}
+          <span className="px-2">{remove}</span>
+          {busy && <p className="w-full text-white/75 lg:text-right">You can change it when the video being made is done.</p>}
+          {none && <p className="w-full text-white/75" role="status">The timeline of this video could not be opened.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}

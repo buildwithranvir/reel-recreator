@@ -295,6 +295,20 @@ def drawable(d: str) -> bool:
     return bool(re.fullmatch(r"\s*M[MLHVCSQTAZ\d\s,.\-]+", d)) and len(n) >= 8 and all(-2 <= x <= 102 for x in n)
 
 
+def one_light(p: dict) -> dict:
+    """Beside the speaker there is room for one thing made of light. The others become a plain line with an icon."""
+    seen = False
+    for b in p["blocks"]:
+        for x in b["parts"]:
+            if x["kind"] in MATTER:
+                if seen and (x["text"] or b.get("name")):
+                    x |= {"kind": "row", "text": x["text"].replace("|", " ") or b["name"], "icon": x.get("icon") or b.get("icon") or "none"}
+                    if b["look"] == "bare":
+                        b["look"] = "card"
+                seen = True
+    return p
+
+
 def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]:
     """What is weak about a plan, in words the AI can act on."""
     out = []
@@ -706,6 +720,8 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q = tries[i] = Try(q.idea, small=small)
             try:
                 q.plan = tidy(b.ask(craft[i], task(q) + fix, schema=forms[i], heat=0.7 if not r else 0.5, most=2400), line)
+                if small:
+                    q.plan = one_light(q.plan)
                 q.plan, q.free = literal(b, q.plan, line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later

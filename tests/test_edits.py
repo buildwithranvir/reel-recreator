@@ -274,3 +274,13 @@ def test_a_start_and_an_end_screen_only_when_they_were_ordered(work, tmp_path):
     do(do="graphic_gone", id="start")
     r = make.make(make.Order(clips=[tmp_path / "a.mp4"], beside=0, end=True, start=True), tmp_path / "work", Writes)
     assert board()["lead"] == {"wide": 0.0} and board()["tail"] == {"wide": 7.0} and made["new"] == 3
+
+
+def test_what_is_wanted_is_the_same_again_after_an_undo(work):
+    run, board, do, E, made = work
+    run()
+    assert board()["wanted"] == edits.wanted(E.read())
+    do(do="line", id=board()["lines"][0]["id"], keep=False)
+    assert board()["wanted"] != edits.wanted(E.read())
+    E.undo()
+    assert board()["wanted"] == edits.wanted(E.read()) and E.read()["v"] == 2

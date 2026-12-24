@@ -144,3 +144,8 @@ def test_yellow_light_is_taken_back_only_as_far_as_it_was_measured():
     assert assemble.cast(wall(0)) == 0 and assemble.cast(wall(20)) > 4 and assemble.cast(np.zeros((60, 80, 3), np.uint8)) == 0
     clip = lambda y, hdr=False: assemble.Clip(None, 1920, 1080, (0.5, 0.4), hdr, y)
     assert assemble.grade(clip(None)) == assemble.grade(clip(8, True)) == "" and "bm=0.050" in assemble.grade(clip(8)) and "bm=0.060" in assemble.grade(clip(40))
+
+
+def test_beside_the_speaker_only_one_thing_is_made_of_light():
+    p = {"blocks": [{"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "core", "text": "AI"}]}, {"id": "b", "look": "bare", "name": "Notes", "parts": [{"id": "b1", "kind": "core", "text": ""}]}]}
+    assert [(b["look"], b["parts"][0]["kind"], b["parts"][0]["text"]) for b in invent.one_light(p)["blocks"]] == [("bare", "core", "AI"), ("card", "row", "Notes")]

@@ -608,7 +608,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     tell(0.98, "listening to the result", step="check")
     notes += check_words(Path(next(iter(out.values()))), H, cut.pieces, longer["lead"][next(iter(out))])
     fresh()
-    board.put(**longer)
+    board.put(**longer, wanted=edits.wanted(e))
     r = {"files": out, "seconds": round(total + max(longer["lead"].values()) + max(longer["tail"].values()), 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}
     learn.from_video(work, made, notes)

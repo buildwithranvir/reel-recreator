@@ -95,6 +95,11 @@ class Edits:
             write(self.f, d)
 
 
+def wanted(d: dict) -> str:
+    """Everything that is wanted at the moment, as one text: the same again after an undo."""
+    return json.dumps({k: d[k] for k in KEPT}, sort_keys=True)
+
+
 def _graphic(d: dict, gid: str) -> dict:
     return d["graphics"].setdefault(gid, {"gone": False, "steps": []})
 
