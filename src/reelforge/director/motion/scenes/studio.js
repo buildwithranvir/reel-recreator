@@ -67,7 +67,7 @@ export default ({ plan, words = [], corner = false }, c) => {
       const w = raw.replace(/\*/g, ""), e = el("span", hot ? "hot" : "", T, w), s = said(w, last - 0.2);
       if (/\*[.,!?:]*$/.test(raw) && (raw.length > 1 || !hot)) hot = false;
       T.append(" ");
-      const t0 = s !== null && s < last + 1.6 ? Math.max(last, s - 0.12) : last;
+      const t0 = s !== null && s < last + 1.6 ? Math.max(last, Math.min(s - 0.12, last + (heads.length ? 0.45 : 0.3))) : last; // it goes with the speech, but never leaves the picture empty
       last = t0 + 0.09;
       heads.push(mover(e, { o: 0, y: 26, blur: 9 }).to({ o: 1, y: 0, blur: 0 }, t0, 0.55));
     }
