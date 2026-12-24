@@ -858,5 +858,7 @@ def serve(port: int = 8765, open_browser: bool = True, out_root: Path = Path("ou
     url = f"http://127.0.0.1:{port}/"
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    # a browser that stops loading a video closes the line; Windows reports that as an error, and it would bury the real ones
+    logging.getLogger("asyncio").addFilter(lambda r: not (r.exc_info and isinstance(r.exc_info[1], (ConnectionResetError, ConnectionAbortedError))))
     log.info("ReelForge UI on %s (local only)", url)
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

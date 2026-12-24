@@ -16,7 +16,7 @@ export default function Top({
     <a
       href={href}
       aria-current={at === key ? "page" : undefined}
-      className={`rounded-full px-3.5 py-1.5 font-semibold ${at === key ? (tone === "dark" ? "bg-white text-ink" : "bg-ink text-white") : "hover:underline underline-offset-4"}`}
+      className={`rounded-full px-3 py-1.5 font-semibold sm:px-3.5 ${at === key ? (tone === "dark" ? "bg-white text-ink" : "bg-ink text-white") : "hover:underline underline-offset-4"}`}
     >
       {label}
     </a>
@@ -28,7 +28,7 @@ export default function Top({
       <a href="#/" className="display text-[22px] leading-none" translate="no">
         REEL RECREATOR
       </a>
-      <nav aria-label="Main" className="-mx-1 flex flex-wrap gap-1">
+      <nav aria-label="Main" className="-mx-1 flex flex-wrap gap-1 max-sm:order-3 max-sm:mx-0 max-sm:basis-full max-sm:gap-0">
         {link("recreate", "#/", "Recreate")}
         {link("editor", "#/editor", "Reel Editor")}
         {link("train", "#/train", "Train the model")}
@@ -62,7 +62,7 @@ function Pulse() {
     <a
       href="#/train"
       data-testid="pulse"
-      className="ml-auto flex items-center gap-2 rounded-full px-3 py-1.5 text-[15px] hover:underline underline-offset-4"
+      className="ml-auto flex items-center gap-2 rounded-full px-3 py-1.5 max-sm:order-2 max-sm:pr-0 text-[15px] hover:underline underline-offset-4"
       title={on && t.now ? `Practising ${t.now.reel}` : "Training"}
     >
       <span

@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +8,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const work = path.join(root, ".scratch", "e2e");
 const PORT = 8799;
+
+// A home of its own: the app practises and makes videos by itself, and a test must never do that on the real videos.
+// Only the downloaded models are shared.
+const home = path.join(work, "home");
+const models = path.join(process.env.LOCALAPPDATA ?? "", "reelforge", "models");
+fs.mkdirSync(home, { recursive: true });
+if (process.env.LOCALAPPDATA && fs.existsSync(models) && !fs.existsSync(path.join(home, "models"))) fs.symlinkSync(models, path.join(home, "models"), "junction");
 
 export default defineConfig({
   testDir: "./tests",
@@ -25,7 +33,7 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
       // a fresh DB per run (the server already holds it open by the time globalSetup runs, so never delete it there)
-      env: { REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels"), REELFORGE_CAPCUT_INSTALL: "0" },
+      env: { REELFORGE_HOME: home, REELFORGE_DB: path.join(work, `jobs-${Date.now()}.sqlite3`), REELFORGE_LABELS: path.join(work, "labels"), REELFORGE_CAPCUT_INSTALL: "0" },
     },
     {
       // the hosted (Vercel) build, served from another origin: every engine call is cross-origin (CORS + CSRF header)

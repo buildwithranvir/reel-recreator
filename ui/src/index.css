@@ -25,6 +25,9 @@
 :root { color-scheme: light; }
 html, body, #root { height: 100%; }
 body { font-size: 16px; line-height: 1.45; color: var(--color-ink); background: #fff; -webkit-font-smoothing: antialiased; }
+/* what is seen when a phone pulls the page past its end */
+html:has(#root > .room) { background: #e6efea; }
+html:has(#root > .bg-coral) { background: var(--color-coral); }
 button, select, summary { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; }
 h1, h2, h3 { text-wrap: balance; }

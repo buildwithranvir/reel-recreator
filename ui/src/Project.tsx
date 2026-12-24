@@ -169,14 +169,14 @@ export default function Project({
       className={`flex min-h-full flex-col ${GROUND[now]} ${now === "edit" ? "lg:h-full" : ""}`}
     >
       <Top tone={dark ? "dark" : "light"} at="recreate">
-        <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 lg:ml-auto">
+        <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 max-sm:order-4 max-sm:basis-full max-sm:gap-x-0 max-sm:text-[15px] lg:ml-auto">
           {STEPS.map(([k, label], i) => (
             <li key={k}>
               <a
                 href={`#/project/${id}/${k}`}
                 data-testid={`step-${k}`}
                 aria-current={now === k ? "step" : undefined}
-                className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3.5 font-semibold ${now === k ? (dark ? "bg-white text-ink" : "bg-ink text-white") : "hover:underline underline-offset-4"}`}
+                className={`flex items-center gap-2 rounded-full py-1 pl-1 pr-3.5 font-semibold max-sm:gap-1.5 max-sm:pr-2.5 ${now === k ? (dark ? "bg-white text-ink" : "bg-ink text-white") : "hover:underline underline-offset-4"}`}
               >
                 <span
                   className={`grid h-7 w-7 place-items-center rounded-full text-[14px] tabular-nums ${now === k ? (dark ? "bg-ink text-white" : "bg-white text-ink") : dark ? "bg-white/20" : "bg-ink/12"}`}

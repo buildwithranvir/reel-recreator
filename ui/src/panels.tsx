@@ -83,7 +83,7 @@ export function Pieces({
                   <button
                     type="button"
                     data-testid="piece"
-                    aria-label={`Play shot ${i + 1}`}
+                    aria-label={`Play shot ${i + 1}, ${(s.end - s.start).toFixed(1)} s`}
                     onClick={() => jump(s.start)}
                     className="group relative block w-full overflow-hidden rounded-xl bg-white/15 hover:ring-[3px] hover:ring-sun"
                   >
