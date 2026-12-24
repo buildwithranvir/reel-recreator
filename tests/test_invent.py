@@ -169,3 +169,22 @@ def test_a_headline_that_misses_the_point_is_replaced_but_never_by_a_broken_one(
         assert ask(better=bad) == "Your data *stays*"
     assert ask(better="Download Ollama easily") == "Download Ollama *easily*" or ask(better="Download Ollama easily") == "Download *Ollama* easily"
     assert ask(["Download it anywhere"]) == "Your data *stays*"
+
+
+def test_a_block_with_nothing_in_it_is_left_out_together_with_what_happens_to_it():
+    p = invent.tidy({"see": "", "title": "Study *offline*", "ground": "night", "letters": "bold", "layout": "column", "links": [{"from": "a", "to": "b", "look": "line"}],
+                     "blocks": [{"id": "a", "look": "pill", "parts": []}, {"id": "b", "look": "window", "parts": [{"kind": "row", "text": "Biology notes"}]}],
+                     "beats": [{"word": "off", "act": "focus", "on": "a"}, {"word": "test", "act": "show", "on": "b"}, {"word": "notes", "act": "good", "on": "b1"}]}, "my wifi is off test me on notes")
+    assert [b["look"] for b in p["blocks"]] == ["window"] and p["links"] == []
+    assert {(e["act"], e["on"]) for e in p["beats"]} == {("show", "a"), ("good", "a1")}
+
+
+def test_beside_the_speaker_the_form_itself_allows_only_what_fits():
+    one, two = invent.script_schema("so it runs here", True)["properties"]["blocks"]["anyOf"]
+    assert (one["maxItems"], one["items"]["properties"]["parts"]["maxItems"]) == (1, 4) and (two["maxItems"], two["items"]["properties"]["parts"]["maxItems"]) == (2, 2)
+    assert invent.script_schema("so it runs here")["properties"]["blocks"]["maxItems"] == 6
+
+
+def test_code_is_not_a_placeholder():
+    p = {"title": "x", "blocks": [{"id": "a", "look": "window", "name": "quiz.py", "parts": [{"id": "a1", "kind": "row", "text": "def load_pdf()"}]}], "links": [], "beats": []}
+    assert not [f for f in invent.faults(p, "a script", place="right") if "placeholder" in f]

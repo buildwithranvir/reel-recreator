@@ -95,19 +95,22 @@ def unsaid(text: str, said: set[float]) -> str:
     return out if len(out.split()) > 1 or out == text else text
 
 
-def script_schema(line: str) -> dict:
-    """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there."""
+def script_schema(line: str, small: bool = False) -> dict:
+    """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there.
+    small: beside the speaker one block with up to four parts fits, or two with up to two."""
     heard = list(dict.fromkeys(w for w in map(plain, line.split()) if w))
     obj = lambda p, need=None: {"type": "object", "additionalProperties": False, "required": list(p) if need is None else need, "properties": p}
     text = lambda n: {"type": "string", "maxLength": n}
-    ids = list(BLOCKS)
+    ids = list(BLOCKS)[:2 if small else None]
     every = [*ids, *(f"{b}{k}" for b in ids for k in range(1, 6))]
     icon, share = {"enum": icons()}, {"type": "integer", "minimum": 0, "maximum": 100}
+    block = lambda parts: obj({
+        "id": {"enum": ids}, "look": {"enum": ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
+        "parts": {"type": "array", "maxItems": parts, "items": obj({"kind": {"enum": KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "look", "parts"])
+    some = lambda least, most, parts: {"type": "array", "minItems": least, "maxItems": most, "items": block(parts)}
     return obj({
         "see": text(260), "title": text(48), "ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}, "layout": {"enum": ["row", "column", "split", "hub", "steps", "grid", "center"]},
-        "blocks": {"type": "array", "minItems": 1, "maxItems": 6, "items": obj({
-            "id": {"enum": ids}, "look": {"enum": ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
-            "parts": {"type": "array", "maxItems": 5, "items": obj({"kind": {"enum": KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "look", "parts"])},
+        "blocks": {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
         "links": {"type": "array", "maxItems": 5, "items": obj({"from": {"enum": ids}, "to": {"enum": ids}, "look": {"enum": ["line", "flow"]}})},
         "beats": {"type": "array", "minItems": 5, "maxItems": 12, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
     })
@@ -117,7 +120,7 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
     """Puts right what can be put right without asking again: ids, dead references, the order of the words, numbers nobody said."""
     p = json.loads(json.dumps(plan))
     said = motion.numbers(f"{line} {also}")  # also: words of the user, who may bring in a number
-    p["blocks"] = [{**b, "id": BLOCKS[i], "was": b["id"]} for i, b in enumerate(p["blocks"][:6])]
+    p["blocks"] = [{**b, "id": BLOCKS[i], "was": b["id"]} for i, b in enumerate([b for b in p["blocks"] if b.get("parts") or (b.get("name") or "").strip() or b.get("icon", "none") != "none"][:6])]  # one with nothing in it cannot be seen
     new = {}
     for b in p["blocks"]:
         new.setdefault(b["was"], b["id"])
@@ -225,7 +228,7 @@ def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]
         out.append(f"the same words twice: {', '.join(sorted(twice))[:80]}")
     typed = {x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "code"}
     named = lambda s: re.search(r"[^\W\d_]{3,}.*\.[a-z0-9]{2,4}$", s, re.I) and not re.match(r"(file|document|doc|data|untitled|test)[\W_]*\d*\.", s, re.I)  # "Biology_Notes.pdf" is what a real file is called
-    lazy = [s for s in shown[1:] if not named(s.strip()) and ("_" in s and s not in typed) or not named(s.strip()) and re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
+    lazy = [s for s in shown[1:] if not named(s.strip()) and ("_" in s and s not in typed and not re.search(r"\w\(.*\)", s)) or not named(s.strip()) and re.search(r"\b(data|item|page|point|log|task|step|file|message|document|text|entry|info|source|answer|doc|option|tool|example|packet)s?[ _]?(\d|[a-c]\b)|\.\.\.|…|^(old|new|current|clean|garbled) (data|page|item|info|message|text|output|input)s?$|^(error|processing|loading|output|result)s?\b|here$", s.strip(), re.I)]
     if lazy:
         out.append(f'placeholders instead of real contents: {", ".join(lazy[:4])}. Write what would really stand there')
     alone = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and re.search(r"[:=]\s*$", x["text"])]
@@ -435,7 +438,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     got = think(b, line, story, used, BESIDE if small else "")
     got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
-    form = script_schema(line)
+    form = script_schema(line, small)
     tries = [Try(i, small=small) for i in got["ideas"]]
     craft = [SCRIPT + (BESIDE if small else "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
@@ -530,7 +533,7 @@ def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, wor
     for r in range(rounds):
         doing.say("Changing the graphic as you asked" if plan and not r else "Making the graphic you asked for" if not r else "Repairing the changed graphic", f"“{wish}”" if not r else "wrong with it: " + "; ".join(best[2][:3] if best else ["the answer was cut off"]))
         try:
-            new = tidy(b.ask(craft, start + fix, schema=script_schema(line), heat=0.5, most=2200), line, wish)
+            new = tidy(b.ask(craft, start + fix, schema=script_schema(line, place != "full"), heat=0.5, most=2200), line, wish)
         except ValueError:
             fix = "\n\nYour last answer was too long. Use fewer blocks and parts."
             continue
