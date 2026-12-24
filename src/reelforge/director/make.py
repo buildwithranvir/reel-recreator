@@ -176,7 +176,8 @@ def chosen(b, S: list[direct.Sentence], o: Order, total: float) -> dict:
     st = story_of(b, S)
     want = direct.choose(b, S, st)
     full = direct.moments(S, want, min(o.share, 0.4), total)  # the rest goes to the ones beside the speaker
-    side = direct.asides(S, want, full, o.beside, total)
+    left = max(0.0, min(o.share, 0.4) - sum(m.b - m.a for m in full) / max(total, 1))  # what they did not use is not lost
+    side = direct.asides(S, want, full, o.beside + left if o.beside else 0, total)
     return {"story": st, "moments": sorted([asdict(m) | {"kind": "full"} for m in full] + [asdict(m) | {"kind": "beside"} for m in side], key=lambda m: m["a"])}
 
 

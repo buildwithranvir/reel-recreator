@@ -147,3 +147,11 @@ def test_a_full_graphic_at_five_seconds_is_too_late_for_an_opening():
     total, want = S[-1].b + 0.5, [(1, 1, 10, "full")]
     full = direct.moments(S, want, 0.4, total)
     assert full[0].a > direct.OPENS and direct.asides(S, want, full, 0.4, total)[0].a < 1.0
+
+
+def test_no_long_stretch_stays_bare_even_when_the_share_is_used_up():
+    S = direct.sentences(words("A small model runs on your own laptop without any internet. " * 12))
+    total = S[-1].b + 0.5
+    side = direct.asides(S, [], [], 0.1, total)
+    ends = [0.0, *(x for m in side for x in (m.a, m.b)), total]
+    assert max(b - a for a, b in zip(ends[::2], ends[1::2])) <= direct.BARE + 1.5

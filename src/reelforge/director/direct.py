@@ -109,6 +109,7 @@ def choose(b, S: list[Sentence], story: str = "", more: str = "") -> list[tuple]
 
 
 OPENS = 3.0  # by then something has to be on screen: the creators the user likes start within one to four seconds
+BARE = 7.0  # no longer than this is only the face to be seen
 BESIDE = (2.4, 9.0)  # how long a graphic floats beside the speaker
 
 
@@ -119,7 +120,8 @@ def asides(S: list[Sentence], wanted: list[tuple], there: list[Moment], share: f
     early = [] if any(m.a < OPENS for m in there) else [(i, i, 20 - i) for i, s in enumerate(S[:3]) if s.a < OPENS]  # the opening must not be bare: the speaker stays in view, so it is no loss
     L = early + [(i, min(j, len(S) - 1), h + (4 if how == "beside" else 0)) for i, j, h, how in (q if len(q) > 3 else (*q, "full") for q in wanted)]
     L += [(i, i, h / 3) for i, _, h in rules(S)] + [(i, i, 0.1) for i in range(len(S))]
-    for i, j, _ in sorted(L, key=lambda q: -q[2]):
+    L = sorted(L, key=lambda q: -q[2])
+    for n, (i, j, _) in enumerate([*L, *L]):  # the second time round only where it would stay bare for long
         while j > i and S[j].b - S[i].a > BESIDE[1]:
             j -= 1
         while S[j].b - S[i].a < BESIDE[0] and j + 1 < len(S) and S[j + 1].b - S[i].a <= BESIDE[1]:
@@ -128,7 +130,16 @@ def asides(S: list[Sentence], wanted: list[tuple], there: list[Moment], share: f
         while W[-1].b - W[0].a > BESIDE[1] and len(W) > 3:  # one very long sentence: its beginning
             W.pop()
         m = span([w for s in S for w in s.words], sum(len(s.words) for s in S[:i]), sum(len(s.words) for s in S[:i]) + len(W) - 1, total)
-        if not BESIDE[0] <= m.b - m.a <= BESIDE[1] + 0.6 or m.b - m.a > room + 1 or any(m.a < q.b and m.b > q.a for q in there) or any(m.a < q.b + 0.8 and m.b > q.a - 0.8 for q in out):
+        for q in there:  # a hair of overlap is no reason to leave the sentence bare
+            if 0 < q.b - m.a < 0.25:
+                m.a = q.b
+            if 0 < m.b - q.a < 0.25:
+                m.b = q.a
+        if not BESIDE[0] <= m.b - m.a <= BESIDE[1] + 0.6 or any(m.a < q.b and m.b > q.a for q in there) or any(m.a < q.b + 0.8 and m.b > q.a - 0.8 for q in out):
+            continue
+        near = [*there, *out]
+        bare = min([q.a for q in near if q.a >= m.b], default=total) - max([q.b for q in near if q.b <= m.a], default=0.0)
+        if m.b - m.a > room + 1 and not (n >= len(L) and share and bare > BARE):
             continue
         out.append(m)
         room -= m.b - m.a
