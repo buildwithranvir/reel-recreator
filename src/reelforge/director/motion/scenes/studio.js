@@ -393,12 +393,19 @@ export default ({ plan, words = [], corner = false }, c) => {
   const net = svg("svg", { class: "st-net", width: iw, height: ih }, null);
   stage.insertBefore(net, inner);
   const wires = [];
+  // what is seen of a thing: one without a box is only as wide as what stands in it, and a line must not end in empty space
+  const seen = (q) => {
+    const L = q.kind === "block" && q.b?.look === "bare" ? (q.parts || []).map((m) => m.at0).filter((r) => r && r.w > 0) : [];
+    if (!L.length) return q.at0;
+    const x = Math.min(...L.map((r) => r.x)) - 10, y = q.at0.y, w = Math.max(...L.map((r) => r.x + r.w)) + 10 - x, h = q.at0.h;
+    return { x, y, w, h, cx: x + w / 2, cy: y + h / 2 };
+  };
   const wire = (from, to, look, t) => {
     const a = nodes[from], b = nodes[to];
     if (!a || !b || a === b || a.of === b || b.of === a) return null;
     const old = wires.find((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a));
     if (old) return old;
-    const p = (a.kind === "block" ? a : a).at0, q = b.at0, dx = q.cx - p.cx, dy = q.cy - p.cy;
+    const p = seen(a), q = seen(b), dx = q.cx - p.cx, dy = q.cy - p.cy;
     const side = Math.abs(dx) - (p.w + q.w) / 2 >= Math.abs(dy) - (p.h + q.h) / 2;
     const s = side ? [p.cx + (Math.sign(dx) * p.w) / 2, p.cy] : [p.cx, p.cy + (Math.sign(dy) * p.h) / 2], e = side ? [q.cx - (Math.sign(dx) * q.w) / 2, q.cy] : [q.cx, q.cy - (Math.sign(dy) * q.h) / 2];
     if (side && Math.abs(s[1] - e[1]) < Math.min(p.h, q.h) * 0.4) s[1] = e[1] = p.h < q.h ? s[1] : e[1]; // straight when it can be
@@ -533,7 +540,7 @@ export default ({ plan, words = [], corner = false }, c) => {
       case "move_into": if (to) {
         const a = q.at0, d = to.at0, n = q.v ? 0 : 0;
         q.e.classList.add("st-loose");
-        q.to({ x: d.cx - a.cx + n }, t, 0.7, "io").to({ y: d.cy - a.cy }, t, 0.7, "io").to({ s: 0.25 }, t + 0.1, 0.62, "in").to({ o: 0 }, t + 0.6, 0.12);
+        q.to({ x: d.cx - a.cx + n }, t, 0.7, "io").to({ y: d.cy - a.cy }, t, 0.7, "io").to({ s: 0.2 }, t, 0.5, "io").to({ o: 0 }, t + 0.42, 0.2); // small before it arrives, so that it never lies over the words there
         if (q.of) gone(q, t);
         to.to({ glow: 1 }, t + 0.66, 0.12).to({ glow: 0 }, t + 1.1, 0.7, "soft");
         return pulse(to, t + 0.68, 1.4);

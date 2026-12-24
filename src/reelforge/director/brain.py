@@ -149,6 +149,23 @@ class Ollama:
         if schema:
             body["format"] = schema
         who = self.model.split(":")[0].rstrip("0123456789.").capitalize()
+        for left in (2, 1, 0):  # it can run out of graphics memory for a moment and fall over: that must not cost a whole video
+            try:
+                out = self._answer(body, bool(images), who)
+                break
+            except TimeoutError:
+                raise
+            except OSError as e:
+                if not left or getattr(e, "code", 500) < 500:
+                    raise
+                log.warning("%s fell over (%s): it is started again", self.model, e)
+                doing.say("The AI ran out of memory and is started again", "nothing is lost")
+                self.close()
+                self.awake = False
+                time.sleep(6)
+        return json.loads(out) if schema else out
+
+    def _answer(self, body: dict, images: bool, who: str) -> str:
         doing.now(("looking at the picture" if images else "reading the question") if self.awake else "being loaded into memory, which can take a few minutes", by=who)
         out, d = "", {}
         q = urllib.request.Request(self.host + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -164,5 +181,4 @@ class Ollama:
         if not d.get("done"):
             raise OSError("the AI stopped in the middle of its answer")
         self.speed = d.get("eval_count", 0) / max(1, d.get("eval_duration", 0)) * 1e9
-        out = out.strip()
-        return json.loads(out) if schema else out
+        return out.strip()

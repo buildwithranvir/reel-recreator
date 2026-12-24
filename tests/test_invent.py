@@ -268,3 +268,36 @@ def test_one_huge_thing_leads_when_asked_for():
     q = invent.script_schema("it is free", True, hero=True)["properties"]["blocks"]
     a, b = q["prefixItems"]
     assert a["properties"]["look"]["enum"] == ["bare"] and a["properties"]["parts"]["items"]["properties"]["kind"]["enum"] == invent.HEROES and b["properties"]["parts"]["maxItems"] == 2
+
+
+def test_the_ai_falling_over_for_a_moment_does_not_cost_the_video(monkeypatch):
+    import io
+    import urllib.error
+
+    from reelforge.director import brain
+    b = brain.Ollama.__new__(brain.Ollama)
+    b.host, b.model, b.room, b.layers, b.awake = "http://127.0.0.1:1", "gemma4:12b", 4096, None, True
+    monkeypatch.setattr(brain.time, "sleep", lambda s: None)
+    monkeypatch.setattr(brain.speed, "unslow", lambda *a: None)
+    monkeypatch.setattr(b, "close", lambda: None)
+    calls = []
+
+    def answer(code: int, times: int):
+        def go(*a):
+            calls.append(1)
+            if len(calls) <= times:
+                raise urllib.error.HTTPError("u", code, "m", None, io.BytesIO())
+            return '{"a": 1}'
+        calls.clear()
+        monkeypatch.setattr(b, "_answer", go)
+
+    answer(500, 1)
+    assert b.ask("s", "t", schema={"type": "object"}) == {"a": 1} and len(calls) == 2
+    answer(500, 9)
+    with pytest.raises(OSError):
+        b.ask("s", "t")
+    assert len(calls) == 3
+    answer(404, 9)  # a mistake of ours does not get better by asking again
+    with pytest.raises(OSError):
+        b.ask("s", "t")
+    assert len(calls) == 1
