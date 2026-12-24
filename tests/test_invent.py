@@ -251,3 +251,14 @@ def test_every_graphic_gets_other_colours():
 def test_two_graphics_built_alike_are_noticed():
     p = plan()
     assert invent.alike(p, p) == 4 and invent.alike(p, {**p, "layout": "other", "blocks": p["blocks"][:1]}) < 3
+
+
+def test_a_logo_only_when_its_name_was_spoken():
+    assert invent.drawn("notion", "No Internet", "my wi-fi is off") == "wifi-off" and invent.drawn("ollama", "x", "you need Ollama") == "ollama"
+    assert invent.drawn("make", "Script", "what should we make") == "file-text" and invent.drawn("clock", "", "") == "clock" and {i for _, i in invent.MEANT} <= set(invent.icons())
+
+
+def test_one_huge_thing_leads_when_asked_for():
+    q = invent.script_schema("it is free", True, hero=True)["properties"]["blocks"]
+    a, b = q["prefixItems"]
+    assert a["properties"]["look"]["enum"] == ["bare"] and a["properties"]["parts"]["items"]["properties"]["kind"]["enum"] == invent.HEROES and b["properties"]["parts"]["maxItems"] == 2

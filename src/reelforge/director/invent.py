@@ -89,6 +89,27 @@ def icons() -> list[str]:
     return re.findall(r"\"([a-z0-9-]+)\":\s*\"<", line) + re.findall(r"\"([a-z0-9]+)\":\s*\{", logo)
 
 
+@lru_cache(maxsize=1)
+def logos() -> set[str]:
+    s = (motion.HERE / "icons.js").read_text(encoding="utf-8")
+    return set(re.findall(r"\"([a-z0-9]+)\":\s*\{", s[s.index("LOGO"):]))
+
+
+# what to draw when the logo of a brand was chosen that nobody named: by the words next to it
+MEANT = [(r"no (wi-?fi|internet)|offline|disconnect|wi-?fi.*off", "wifi-off"), (r"wi-?fi|internet|online", "wifi"), (r"pdf|document|note|script", "file-text"), (r"server|cloud", "server"), (r"chat|message|prompt|comment", "message-circle"), (r"quiz|question", "list-checks"),
+         (r"ram|memory", "memory-stick"), (r"free|price|fee|cost|paid|subscri", "wallet"), (r"download|install", "download"), (r"code|python|line", "code"), (r"laptop|computer|pc|local", "laptop"), (r"model|ai\b", "brain-circuit")]
+
+
+def drawn(icon: str, near: str, spoken: str) -> str:
+    """The icon, unless it is a brand's logo and the brand was not spoken of."""
+    if icon not in logos():
+        return icon
+    flat = re.sub(r"[^a-z0-9]", "", spoken.lower())
+    if (icon not in ("x", "make", "meta", "apple", "cursor", "react") and icon in flat) or re.search(rf"\b{icon}\b", spoken.lower()) and icon not in ("x", "make", "react"):
+        return icon
+    return next((i for p, i in MEANT if re.search(p, near.lower())), "sparkles")
+
+
 def plain(w: str) -> str:
     return re.sub(r"[^\w']", "", w).lower()
 
@@ -117,22 +138,27 @@ def honest(text: str, said: set[float]) -> str:
     return new if new == text or re.search(r"[^\W\d_]{3,}", new) else ""
 
 
-def script_schema(line: str, small: bool = False, worlds: bool = False) -> dict:
+HEROES = ["huge", "number", "icon", "ring", "draw"]
+
+
+def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bool = False) -> dict:
     """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there.
-    small: beside the speaker one block with up to four parts fits, or two with up to two."""
+    hero: the first block is one huge thing without a box. small: beside the speaker one block with up to four parts fits, or two with up to two."""
     heard = list(dict.fromkeys(w for w in map(plain, line.split()) if w))
     obj = lambda p, need=None: {"type": "object", "additionalProperties": False, "required": list(p) if need is None else need, "properties": p}
     text = lambda n: {"type": "string", "maxLength": n}
     ids = list(BLOCKS)[:2 if small else None]
     every = [*ids, *(f"{b}{k}" for b in ids for k in range(1, 6))]
     icon, share = {"enum": icons()}, {"type": "integer", "minimum": 0, "maximum": 100}
-    block = lambda parts: obj({
-        "id": {"enum": ids}, "said": text(70), "look": {"enum": ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
-        "parts": {"type": "array", "maxItems": parts, "items": obj({"kind": {"enum": KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "said", "look", "parts"])
+    block = lambda parts, big=False: obj({
+        "id": {"enum": ids}, "said": text(70), "look": {"enum": ["bare"] if big else ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
+        "parts": {"type": "array", "minItems": int(big), "maxItems": parts, "items": obj({"kind": {"enum": HEROES if big else KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "said", "look", "parts"])
     some = lambda least, most, parts: {"type": "array", "minItems": least, "maxItems": most, "items": block(parts)}
+    def led(most: int, parts: int) -> dict:  # the huge thing first, then what belongs to it
+        return {"type": "array", "minItems": 2, "maxItems": most, "prefixItems": [block(1, True), *[block(parts)] * (most - 1)]}
     return obj({
         "see": text(260), "form": {"enum": FORMS}, "title": text(48), **({"world": {"enum": list(motion.WORLDS)}} if worlds else {"ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}}), "layout": {"enum": ["row", "column", "split", "hub", "steps", "grid", "center"]},
-        "blocks": {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
+        "blocks": led(2, 2) if small and hero else led(3, 4) if hero else {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
         "links": {"type": "array", "maxItems": 5, "items": obj({"from": {"enum": ids}, "to": {"enum": ids}, "look": {"enum": ["line", "flow"]}})},
         "beats": {"type": "array", "minItems": 5, "maxItems": 12, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
     })
@@ -151,8 +177,10 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
             x["text"] = x.get("text", "").strip()
             if x.get("icon") not in icons():
                 x.pop("icon", None)
+            else:
+                x["icon"] = drawn(x["icon"], f'{x["text"]} {b.get("name", "")} {b.get("said", "")}', f"{line} {also}")
             if x["kind"] == "icons":
-                x["text"] = "|".join(i for i in (re.sub(r"[\s_]+", "-", t.strip().lower()) for t in re.split(r"[|,]", x["text"])) if i in icons())
+                x["text"] = "|".join(drawn(i, b.get("said", ""), f"{line} {also}") for i in (re.sub(r"[\s_]+", "-", t.strip().lower()) for t in re.split(r"[|,]", x["text"])) if i in icons())
             if x["kind"] == "ring" and float(x.get("value", 0)) not in said:
                 x["kind"] = "meter"
             if x["kind"] == "number" and not re.search(r"\d", x["text"]):
@@ -184,6 +212,10 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
                 continue
             x["old"] = f"{b['was']}{k + 1}"
             keep.append(x)
+        if b.get("icon") in icons():
+            b["icon"] = drawn(b["icon"], f'{b.get("name", "")} {b.get("said", "")}', f"{line} {also}")
+        if b["look"] == "pill" and (len(keep) > 1 or any(x["kind"] not in ("row", "chips") for x in keep)):  # a pill holds one short line
+            b["look"] = "card"
         for k, x in enumerate(keep):
             x["id"] = f"{b['id']}{k + 1}"
             new.setdefault(x.pop("old"), x["id"])
@@ -347,7 +379,8 @@ def opposite(b, p: dict, line: str) -> str:
 
 
 LITERAL = """You compare what a graphic shows with what the speaker says at that moment (Hindi in English letters and English mixed).
-"means": the sentence in simple English. Then for every numbered text on screen: said = the speaker says it, in these or other words or in Hindi; part = an ordinary label of a thing the speaker names (a chat has "Send", a download has "Downloading"); invented = a subject, tool, file, question, number or claim the speaker does not speak of."""
+"means": the sentence in simple English. Then for every numbered text on screen: said = the speaker says it, in these or other words or in Hindi; part = an ordinary label of a thing the speaker names (a chat has "Send", a download has "Downloading"); invented = a subject, tool, name, file, question, number or claim the speaker does not speak of.
+Example: the speaker says "it tests me on my own study notes". "Study notes" said, "Quiz" said, "Start" part, "History of Rome" invented (no subject was named), "Biology_Notes.pdf" invented, "What is mitosis?" invented."""
 
 
 def invented(b, p: dict, line: str) -> list[str]:
@@ -539,9 +572,15 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     got = think(b, line, story, used, around(place))
     got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
-    form = script_schema(line, small, bool(world))
-    form["properties"].pop("world", None)  # it is chosen for the whole video at once
-    form["required"] = [k for k in form["required"] if k != "world"]
+    led = lambda p: bool(p.get("blocks")) and p["blocks"][0]["look"] == "bare" and [x["kind"] for x in p["blocks"][0]["parts"]][:1] and p["blocks"][0]["parts"][0]["kind"] in HEROES
+    first = bool(before) and bool(led(before[-1]))  # by turns: one of the ideas is built around one huge thing, the others are free
+    forms = []
+    for h in (False, True):
+        form = script_schema(line, small, bool(world), h)
+        form["properties"].pop("world", None)  # it is chosen for the whole video at once
+        form["required"] = [k for k in form["required"] if k != "world"]
+        forms.append(form)
+    forms = [forms[(i % 2 == 0) != first] for i in range(3)]
     tries = [Try(i, small=small) for i in got["ideas"]]
     craft = [SCRIPT + around(place) + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
@@ -563,7 +602,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 older[i].append(q)
                 q = tries[i] = Try(q.idea, small=small)
             try:
-                q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=form, heat=0.7 if not r else 0.5, most=2400), line)
+                q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=forms[i], heat=0.7 if not r else 0.5, most=2400), line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
                 q.plan["letters"] = room[1] if room else hands[i % len(hands)]
