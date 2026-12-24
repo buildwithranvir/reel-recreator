@@ -61,7 +61,7 @@ def moment(which: str, line: str, total: float) -> Moment:
     """The line with a time for each word, as if somebody read it: that is what the animation goes by."""
     T, long = line.split(), LONG[which]
     a = -long if which == "start" else total
-    step = min(0.62, (long - REST[which] - 0.35) / max(1, len(T) - 1))
+    step = min(1.3, (long - REST[which] - 0.35) / max(1, len(T) - 1))
     return Moment(round(a, 3), round(a + long, 3), line, [Said(t, round(a + 0.35 + i * step, 3), round(a + 0.35 + (i + 0.8) * step, 3), 1.0, f"{which}/{i}" if i else which) for i, t in enumerate(T)])
 
 
