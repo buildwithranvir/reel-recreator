@@ -95,6 +95,21 @@ def unsaid(text: str, said: set[float]) -> str:
     return out if len(out.split()) > 1 or out == text else text
 
 
+PRICE = re.compile(r"[$€£₹]\s?(\d[\d.,]*)\s*(?:(?:/|per\b|a\b)\s*(mo|month|m|yr|year|y)\b\.?)?", re.I)
+
+
+def honest(text: str, said: set[float]) -> str:
+    """What would get a good idea rejected for a trifle is put right: dots at the end, a price or a count that nobody said."""
+    text = re.sub(r"\s*(\.{2,}|…)+(?=\W*$)", "", text).strip()
+
+    def price(m: re.Match) -> str:
+        v = float(re.sub(r"[^\d.]", "", m[1]).rstrip(".") or 0) if m[1].count(".") < 2 else 1.0
+        return "Free" if not v else m[0] if v in said else "Yearly fee" if (m[2] or "").lower().startswith("y") else "Monthly fee" if m[2] else ""
+    new = " ".join(PRICE.sub(price, text).split())
+    new = unsaid(new, said)
+    return new if new == text or re.search(r"[^\W\d_]{3,}", new) else ""
+
+
 def script_schema(line: str, small: bool = False) -> dict:
     """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there.
     small: beside the speaker one block with up to four parts fits, or two with up to two."""
@@ -135,7 +150,6 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
                 x["kind"] = "meter"
             if x["kind"] == "number" and not re.search(r"\d", x["text"]):
                 x["kind"] = "text"
-            x["text"] = re.sub(r"\s*(\.\.\.|…)$", "", x["text"])
             if x["kind"] == "draw":
                 if not drawable(x["text"]):
                     continue
@@ -149,7 +163,7 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
             elif x["kind"] not in ("number", "code", "ring"):
                 x["text"] = x["text"][:64]
             if x["kind"] not in ("number", "code", "ring", "draw", "bars"):
-                x["text"] = unsaid(x["text"], said)
+                x["text"] = honest(x["text"], said)
             if FILLER.search(x["text"]) and len(b["parts"]) > 1:  # what a waiting program shows says nothing
                 continue
             if x["kind"] == "page" and len(x["text"].split()) > 5:  # a document has a heading, its words are lines
@@ -172,6 +186,8 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
     words = [plain(w) for w in line.split()]
     beats, at = [], 0
     for e in p.get("beats") or []:
+        if e.get("text"):
+            e["text"] = honest(e["text"], said)
         e["on"], to = new.get(e["on"]), new.get(e.get("to", ""))
         e.pop("to", None)
         if to:
@@ -196,6 +212,9 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
         p["layout"] = "center"
     elif p["layout"] == "center" or p["layout"] == "hub" and len(p["blocks"]) < 3:
         p["layout"] = "row"
+    for b in p["blocks"]:
+        if b.get("name"):
+            b["name"] = honest(b["name"], said)
     p["title"] = " ".join(p.get("title", "").split())
     if p["title"].count("*") % 2:
         p["title"] = p["title"].replace("*", "")

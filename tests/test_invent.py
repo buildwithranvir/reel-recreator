@@ -188,3 +188,11 @@ def test_beside_the_speaker_the_form_itself_allows_only_what_fits():
 def test_code_is_not_a_placeholder():
     p = {"title": "x", "blocks": [{"id": "a", "look": "window", "name": "quiz.py", "parts": [{"id": "a1", "kind": "row", "text": "def load_pdf()"}]}], "links": [], "beats": []}
     assert not [f for f in invent.faults(p, "a script", place="right") if "placeholder" in f]
+
+
+def test_trifles_are_put_right_instead_of_throwing_the_idea_away():
+    h = lambda t, *said: invent.honest(t, set(said))
+    assert h("Analyzing notes....") == "Analyzing notes" and h("The Treaty of...") == "The Treaty of"
+    assert h("$20/mo") == "Monthly fee" and h("$20/mo", 20.0) == "$20/mo" and h("Ollama $0/mo") == "Ollama Free"
+    assert h("What was the 1923 treaty?") == "What was the treaty?" and h("$20.00") == "" and h("Q3 report") == "Q3 report"
+    assert h("$1,200 per year") == "Yearly fee" and h("Llama-3-8B.gguf") == "Llama-3-8B.gguf"

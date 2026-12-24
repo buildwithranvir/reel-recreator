@@ -223,6 +223,9 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
         def think(f: Path, seed: int, used: list[str]) -> dict:
             t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i])[0]
             learn.mistakes(t.first)
+            if not invent.good(t):  # one more time with other ideas, before the moment stays bare
+                again = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[*used, *([t.idea] if t.idea else [])], shape=shape, place=place, theme=now, seed=seed + 7001, tell=at, room=rooms[i])[0]
+                t = again if invent.good(again) else t
             if invent.good(t):
                 t.plan["title"] = invent.headline(b, t.plan["title"], m.text, [x["plan"]["title"] for x in out if x["plan"]])
             return {"text": m.text, "plan": t.plan if invent.good(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
