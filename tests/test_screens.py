@@ -174,3 +174,25 @@ def test_a_start_screen_is_a_huge_title_and_one_thing_and_moves_until_the_end():
     assert any("nothing happens at the end" in f for f in screens.faults(good | {"beats": [{"word": "free", "act": "burst", "on": "a1"}]}, "start", line))
     form = invent.script_schema(line, hero=True, screen="start")["properties"]["blocks"]
     assert form["maxItems"] == 2 and form["minItems"] == 1
+
+
+def test_an_end_screen_shows_the_name_large_and_never_says_what_a_thing_is():
+    line = "Subscribe for MORE. @somebody"
+    p = {"title": "Join the *Build*", "blocks": [
+        {"id": "a", "look": "bare", "name": "Call to Action", "parts": [{"id": "a1", "kind": "text", "text": "Subscribe for MORE"}]},
+        {"id": "b", "look": "pill", "name": "Handle", "icon": "user", "parts": [{"id": "b1", "kind": "row", "text": "@somebody", "icon": "user"}]},
+        {"id": "c", "look": "card", "name": "", "parts": [{"id": "c1", "kind": "button", "text": "Subscribe"}]}], "beats": [{"word": "more", "act": "press", "on": "c1"}]}
+    q = screens.settle(p, "end")
+    assert not any(b["name"] for b in q["blocks"]) and q["blocks"][1]["parts"][0]["kind"] == "text" and q["blocks"][1]["look"] == "bare"
+    assert [f for f in screens.faults(q, "end", line)] == ["the button says Subscribe already: take out the other text that says it again"]
+    q["blocks"].pop(1)
+    assert any("@somebody is missing" in f for f in screens.faults(q, "end", line))
+
+
+def test_the_huge_word_leaves_before_the_next_graphic():
+    from reelforge.director import polish
+    w = Said("exams,", 33.2, 33.7, 1.0, "x")
+    L, K = [(32.3, 33.8, [w])], [{"ids": ["x"], "power": 2}]
+    [(got, a, b)] = polish.across_when(K, L, [(34.03, 36.9)])
+    assert got is w and a == 33.2 and 33.95 <= b < 34.03
+    assert polish.across_when(K, L, [(33.6, 36.9)]) == [] and polish.across_when(K, L, [(30, 33.5)]) == []

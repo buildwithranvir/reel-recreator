@@ -252,7 +252,8 @@ def across_when(K: list[dict], L: list[tuple[float, float, list[Said]]], taken: 
     for k in sorted(K, key=lambda k: -k["power"]):
         for w, b in (where[i] for i in k["ids"][:1] if i in where):
             t, end = clean(w.text), max(b, w.a + 1.3)
-            if k["power"] >= 2 and 4 <= len(t) <= 10 and not any(w.a < y + 0.25 and end > x - 0.25 for x, y in taken) and all(abs(w.a - q[1]) > 11 for q in out):
+            end = min([end, *(x - 0.06 for x, _ in taken if x > w.a)])  # it makes room for what comes next
+            if k["power"] >= 2 and 4 <= len(t) <= 10 and end - w.a >= 0.75 and not any(x <= w.a < y + 0.15 for x, y in taken) and all(abs(w.a - q[1]) > 11 for q in out):
                 out.append((w, w.a, end))
     return sorted(out, key=lambda q: q[1])
 

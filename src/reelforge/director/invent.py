@@ -691,9 +691,9 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     led = lambda p: bool(p.get("blocks")) and p["blocks"][0]["look"] == "bare" and [x["kind"] for x in p["blocks"][0]["parts"]][:1] and p["blocks"][0]["parts"][0]["kind"] in HEROES
     first = bool(before) and bool(led(before[-1]))  # by turns: one of the ideas is built around one huge thing, the others are free
     forms = []
-    made = [False, True, orders["one"]["made"] if orders and orders["one"]["made"] in HEROES else screen == "start"]  # what the director orders is not up for choice
-    if screen == "start":
-        made[0] = True
+    made = [False, True, orders["one"]["made"] if orders and orders["one"]["made"] in HEROES else bool(screen)]  # what the director orders is not up for choice
+    if screen:
+        made[0] = True  # a screen always has one huge thing
     for h in made:
         form = script_schema(line, small, bool(world), h, screen)
         form["properties"].pop("world", None)  # it is chosen for the whole video at once
@@ -727,6 +727,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q.plan, q.free = literal(b, q.plan, line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
                 if screen:
+                    screens.settle(q.plan, screen)
                     q.plan["screen"] = screen  # its title is drawn far larger
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
                 q.plan["letters"] = room[1] if room else hands[i % len(hands)]

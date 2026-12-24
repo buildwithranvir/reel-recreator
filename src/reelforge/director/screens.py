@@ -30,7 +30,7 @@ DESIGN = {
 THIS ONE IS THE START SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves, one after the other, and the title carries the promise. Make it an opening people remember: ONE huge hero that belongs to the topic, a "space" behind it, and a big change in the middle (the hero turns into something else, bursts, lights up, shocks the picture). The title is drawn enormous, so 3 to 5 words, the strongest of the line. At most 4 words besides the title. No list, no window, no chat, no explanation. Something happens from the first word to the LAST one: the strongest change comes near the end, never a finished picture that only stands there.""",
     "end": """
 
-THIS ONE IS THE END SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves. It has one job: the viewer subscribes. There is a part of the kind "button" with the text "Subscribe" and the icon bell, large, and on a later word the act "press" on it: a hand clicks it. After the press something celebrates it (shock, burst, change, grow, good). Around it one hero that belongs to THIS video's topic, moving, and what more the viewer gets. If the line has a channel name, it stands there clearly. At most 14 words besides the title. The last picture still shows the button.""",
+THIS ONE IS THE END SCREEN of the video, alone in the whole picture. Nobody speaks: the words come by themselves. It has one job: the viewer subscribes. There is a part of the kind "button" with the text "Subscribe" and the icon bell, large, and on a later word the act "press" on it: a hand clicks it. After the press something celebrates it (shock, burst, change, grow, good). Around it one hero that belongs to THIS video's topic, moving, and what more the viewer gets. If the line has a channel name, it stands there clearly. Three blocks at the most: the hero; the button with the channel name directly below it (a part of the kind "text"); nothing that says the same twice. Never write what a thing is ("call to action", "handle", "button"). At most 10 words besides the title. The last picture still shows the button.""",
 }
 
 
@@ -79,6 +79,22 @@ def opening(p: dict, line: str) -> list[str]:
     return out
 
 
+def settle(p: dict, which: str) -> dict:
+    """What needs no asking: on a screen nothing carries a small label, and the channel name is large plain text."""
+    if which:
+        for b in p["blocks"]:
+            if b["look"] != "window":
+                b["name"] = ""
+                b.pop("icon", None)
+            for x in b["parts"]:
+                if re.fullmatch(r"@[\w.]+", x.get("text", "").strip()) and x["kind"] != "text":
+                    x["kind"] = "text"
+                    x.pop("icon", None)
+                    if len(b["parts"]) == 1:
+                        b["look"] = "bare"
+    return p
+
+
 def faults(p: dict, which: str, line: str = "") -> list[str]:
     """What this screen cannot do without."""
     if which == "start":
@@ -86,7 +102,18 @@ def faults(p: dict, which: str, line: str = "") -> list[str]:
     if which != "end":
         return []
     buttons = {x["id"] for b in p["blocks"] for x in b["parts"] if x["kind"] == "button" and "subscribe" in x["text"].lower()}
-    out = [] if buttons else ['there is no part of the kind "button" with the text "Subscribe"']
+    said = [x["text"].strip().lower() for b in p["blocks"] for x in b["parts"] if x.get("text")]
+    who = re.search(r"@[\w.]+", line)
+    extra = []
+    if len(p["blocks"]) > 3:
+        extra.append("too many blocks for an end screen: one hero, and the button with the channel name below it")
+    if any(x["kind"] == "text" and x["text"].lower().startswith("subscribe") for b in p["blocks"] for x in b["parts"]):
+        extra.append("the button says Subscribe already: take out the other text that says it again")
+    if any(re.search(r"\b(call to action|cta|handle|channel name|subscribe button)\b", t) for t in [*said, p["title"].lower()]):
+        extra.append("it says what a thing is instead of showing it (call to action, handle): take that out")
+    if who and not any(who[0].lower() in t for t in said):
+        extra.append(f'the channel name {who[0]} is missing: a part of the kind "text" directly below the button')
+    out = extra if buttons else [*extra, 'there is no part of the kind "button" with the text "Subscribe"']
     if buttons and not any(e["act"] == "press" and e["on"] in buttons for e in p["beats"]):
         out.append(f'nobody presses the Subscribe button: one beat with the act "press" on "{sorted(buttons)[0]}"')
     if any(e["act"] in ("drop", "hide", "move_into", "burst", "bad", "strike", "change") and e["on"] in buttons | {i[0] for i in buttons} for e in p["beats"]):
