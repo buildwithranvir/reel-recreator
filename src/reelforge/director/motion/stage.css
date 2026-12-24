@@ -113,7 +113,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-drawing path { fill: none; stroke: var(--accent); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; } .st-p.draw { display: grid; place-items: center; }
 .st-lay.split > .st-block.window { justify-content: flex-start; } .st-lay.split > .st-block.window > .st-in { margin: auto 0; }
 /* on dark glass the accent is mixed with light, otherwise a deep blue cannot be read */
-[data-clear] .st-title .hot, [data-clear] .st-num, [data-clear] .st-block:not(.solid) .st-ic { color: color-mix(in oklab, var(--accent) 58%, #fff); }
+[data-clear] .st-title .hot, [data-clear] .bare .st-num, [data-clear] .st-block.bare .st-ic { color: color-mix(in oklab, var(--accent) 58%, #fff); }
 /* the headline mixes two letters: strong plain ones, and the word that matters in an upright book letter */
 [data-letters="bold"] .st-title .hot { font-family: "Serif", serif; font-weight: 400; font-size: 1.1em; line-height: .9; letter-spacing: -.012em; }
 /* a bar that is running carries a point of light at its tip */
@@ -129,3 +129,6 @@ html, body { background: transparent; overflow: hidden; }
 [data-ground="colour"] .st-block:not(.solid):not(.bare) { --card: #fff; --card2: #eef1f7; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,10,40,.42); --frame: #14161c; color: #14161c; }
 [data-ground="colour"] .st-block.solid { background: #14161c; color: #fff; --accent: #fff; --on-accent: #14161c; --soft: rgba(255,255,255,.75); --card2: rgba(255,255,255,.14); } [data-ground="colour"] .st-block.solid .st-ic { background: rgba(255,255,255,.16); color: #fff; }
 [data-ground="colour"] .st-tag { background: #fff; color: #14161c; }
+/* over the footage the cards are bright: small and dark they are lost next to a face */
+[data-clear] .st-block:is(.card, .window, .phone, .pill) { --card: #fff; --card2: #edf0f6; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,0,0,.5); --frame: #14161c; color: #14161c; }
+[data-clear] .st-lay.column { gap: 30px; }

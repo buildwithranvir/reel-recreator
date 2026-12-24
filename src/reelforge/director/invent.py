@@ -67,7 +67,7 @@ GROUNDS = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "
 LETTERS = ["bold", "serif", "mono"]
 BESIDE = """
 
-THIS ONE FLOATS BESIDE THE SPEAKER, on a narrow upright sheet of dark glass (about a third of the picture), while the speaker keeps talking and the subtitles run. So: 1 to 3 blocks below each other (layout column or center), title of 2 to 4 words, at most 12 words besides it, one clear thing happening. Large and simple: a name with its icon, one number, three short rows that come one by one, one bar that fills, one thing that is crossed out. Ground is night."""
+THIS ONE FLOATS BESIDE THE SPEAKER, on a narrow upright sheet of dark glass (about a third of the picture), while the speaker keeps talking and the subtitles run. So: ONE or TWO blocks below each other (layout column or center), title of 2 to 4 words, at most 8 words besides it, one clear thing happening. Large and simple: a name with its icon, one number, three short rows that come one by one, one bar that fills, one thing that is crossed out. Ground is night."""
 
 
 @lru_cache(maxsize=1)
@@ -231,8 +231,8 @@ def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]
     alone = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and re.search(r"[:=]\s*$", x["text"])]
     if alone:
         out.append(f'a label with no value: "{alone[0]}". Write what it is, next to it')
-    if place != "full" and len(p["blocks"]) > 3:
-        out.append("too much on screen: beside the speaker there is room for 1 to 3 blocks")
+    if place != "full" and (len(p["blocks"]) > 2 or sum(len(b["parts"]) for b in p["blocks"]) > 4):
+        out.append("too much on screen: beside the speaker there is room for 1 or 2 blocks with at most 4 parts in all")
     long = [x["text"] for b in p["blocks"] for x in b["parts"] if x["kind"] in ("row", "text", "chips") and len(x["text"].split()) > 7]
     if long:
         out.append(f'too many words in one part: "{long[0]}"')
@@ -317,8 +317,9 @@ def good(q: Try) -> bool:
 
 def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -> dict:
     t = f'THE VIDEO: {story or "a video about AI"}\nTHE MOMENT, word for word: "{line}"\n'
+    t += "Show what THIS moment says, not what the video says in general. When it asks the viewer to do something (comment, download, follow), show exactly that being done.\n"
     if used:
-        t += "ALREADY SHOWN in this video, do something else: " + "; ".join(used[-10:]) + "\n"
+        t += "ALREADY SHOWN in this video. Another message, another headline, other things on screen: " + "; ".join(used[-10:]) + "\n"
     return b.ask(THINK + more, t + "Give the meaning in one sentence, then three different ideas.", schema=IDEAS, heat=0.9, most=700)
 
 

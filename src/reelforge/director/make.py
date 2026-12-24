@@ -232,7 +232,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
 
         tell(i / len(M), f"graphic {i + 1} of {len(M)}", {"n": i + 1, "of": len(M), "text": m.text, "stage": "", "idea": ""})
         on(q["id"], state="making")
-        used = [x["see"] for x in out if x["plan"]]
+        used = [f'"{x["plan"].get("title", "").replace("*", "")}" ({x["see"]})' for x in out if x["plan"]]
         if mine.get("fresh"):
             got = {"text": m.text, "plan": {}, "score": 0, "see": "", "faults": []}
         else:
