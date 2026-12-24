@@ -108,7 +108,7 @@ def choose(b, S: list[Sentence], story: str = "", more: str = "") -> list[tuple]
     return out
 
 
-OPENS = 5.0  # by then something has to have come on screen: all the creators the user likes start within four seconds
+OPENS = 3.0  # by then something has to be on screen: the creators the user likes start within one to four seconds
 BESIDE = (2.4, 9.0)  # how long a graphic floats beside the speaker
 
 

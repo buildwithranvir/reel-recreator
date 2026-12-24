@@ -140,3 +140,10 @@ def test_a_story_that_is_cut_off_ends_with_a_whole_sentence():
         def ask(self, *a, **k):
             return {"about": "It shows a local AI. No fees. They can study moreHILL and"}
     assert make.story_of(B(), direct.sentences(words("Hello there."))) == "It shows a local AI. No fees."
+
+
+def test_a_full_graphic_at_five_seconds_is_too_late_for_an_opening():
+    S = direct.sentences(words("My wifi is off and this model is about to test me on my own notes. " + "When you use a chatbot it runs somewhere else on a server. " * 5))
+    total, want = S[-1].b + 0.5, [(1, 1, 10, "full")]
+    full = direct.moments(S, want, 0.4, total)
+    assert full[0].a > direct.OPENS and direct.asides(S, want, full, 0.4, total)[0].a < 1.0

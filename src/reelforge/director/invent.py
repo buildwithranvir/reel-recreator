@@ -331,6 +331,9 @@ def headline(b, title: str, line: str, before: list[str] = ()) -> str:
     said = set(re.findall(r"\d+", line))
     if (got["fits"] and not (got["again"] and before)) or not 2 <= len(new.split()) <= 6 or new.count("*") not in (0, 2) or set(re.findall(r"\d+", new)) - said or flat(new) in [flat(t) for t in before]:
         return title
+    if "*" not in new:  # one word always stands out: the longest one after the first
+        most = max(new.split()[1:], key=len)
+        new = f"{new[:(i := new.rindex(most))]}*{most}*{new[i + len(most):]}"
     doing.result(f"changed to: {new.replace('*', '')}")
     return new
 

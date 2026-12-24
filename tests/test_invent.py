@@ -167,4 +167,5 @@ def test_a_headline_that_misses_the_point_is_replaced_but_never_by_a_broken_one(
     assert ask(fits=True) == "Your data *stays*" and ask(["Data at home"], fits=True, again=True) == "Download *it* anywhere"
     for bad in ("Free", "Get *it", "Save 90 percent", "one two three four five six seven"):
         assert ask(better=bad) == "Your data *stays*"
+    assert ask(better="Download Ollama easily") == "Download Ollama *easily*" or ask(better="Download Ollama easily") == "Download *Ollama* easily"
     assert ask(["Download it anywhere"]) == "Your data *stays*"
