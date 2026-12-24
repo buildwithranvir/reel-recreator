@@ -79,16 +79,6 @@ def test_a_rule_that_does_not_help_is_thrown_out(monkeypatch):
     assert e["what"] == "without" and e["kept"] and e["rule"] not in s["rules"] and len(s["rules"]) == len(train.START) - 1
 
 
-def test_the_hand_stays_within_its_limits_and_changes_only_for_the_better(monkeypatch):
-    s = train.state()
-    plans = [(moment(i), {"n": i}) for i in range(6)]
-    monkeypatch.setattr(train, "draw", lambda name, plan, m, folder, h: ([], None, h))
-    monkeypatch.setattr(train, "like", lambda h, u: 5 + h["pace"])  # slower is always better here
-    for _ in range(60):
-        train.tune(s, [], {}, plans)
-    assert s["hand"]["pace"] == train.HAND["pace"][2] and s["hand"]["size"] == 1.0
-
-
 def test_the_rules_of_the_book_are_told_before_every_design():
     train.save(train.state() | {"rules": ["Show one thing at a time, each on its word."]})
     assert "Show one thing at a time" in learn.advice("full") and "Only this." in learn.advice("full", ["Only this."])
@@ -106,10 +96,10 @@ def test_the_page_can_see_what_runs_how_far_it_is_and_what_follows():
     p = train.progress(0, 0)
     assert seen == sorted(seen) and seen[0] < 5 and 74 <= seen[-1] < 100 and p["now"]["left"] > 0
     assert [q["what"] for q in p["next"]] == ["practice", "practice", "exam"]
-    assert [q["what"] for q in train.progress(3, 3)["next"]] == ["tune", "practice", "practice"]
-    assert [q["what"] for q in train.progress(7, 7)["next"]] == ["own", "exam", "tune"]
+    assert [q["what"] for q in train.progress(3, 3)["next"]] == ["practice", "practice", "practice"]
+    assert [q["what"] for q in train.progress(7, 7)["next"]] == ["own", "practice", "practice"]
     train.begin("own")  # after piece 8: the turn has moved on already
-    assert [q["what"] for q in train.progress(8, 8)["next"]] == ["exam", "tune", "practice"]
+    assert [q["what"] for q in train.progress(8, 8)["next"]] == ["practice", "practice", "practice"]
     train.finish()
     assert not train._run and "own" in train.edits.read(train.home() / "took.json")
 
@@ -134,3 +124,19 @@ def test_what_the_bar_remembers_is_not_taken_for_moments():
     train.begin("practice")
     train.finish()
     assert (train.home() / "took.json").is_file() and [m["id"] for m in train.everything()] == [moment(1)["id"]]
+
+
+def test_a_changed_drawing_engine_makes_the_exam_start_afresh(monkeypatch):
+    s, exam = train.state(), [moment(i) for i in range(6)]
+    sat = []
+    monkeypatch.setattr(train, "sit", lambda b, s, e, book, u, name: sat.append(name) or [{"id": m["id"], "mark": 5, "like": 5, "us": 5, "them": 5, "won": True, "sheet": None, "faults": 0} for m in e])
+    monkeypatch.setattr(train, "candidate", lambda b, s: "a rule")
+    s["trial"] = ["x"]
+    train.examine(None, s, exam, {})
+    s["trial"] = ["x"]
+    train.examine(None, s, exam, {})
+    assert sat == ["base", "trial", "trial"]
+    monkeypatch.setattr(train, "engine", lambda: "another")
+    s["trial"] = ["x"]
+    train.examine(None, s, exam, {})
+    assert sat[3:] == ["base", "trial"]

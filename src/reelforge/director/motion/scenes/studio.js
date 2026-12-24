@@ -234,10 +234,20 @@ export default ({ plan, words = [], corner = false }, c) => {
     else if (P.layout !== "steps") ways.push([P.layout === "row" ? "column" : "row", ""]);
     if (few === 3 && corner) ways.push(["grid", "repeat(2, max-content)"]);
   }
-  const set = ([way, cols]) => {
+  // narrower cards are taller, so they can use a picture that is only full at the top
+  const wides = !c.clear && !tall && few > 1 ? ["", "470px", "370px"] : [""];
+  const set = ([way, cols], wide = "") => {
+    wide ? inner.style.setProperty("--wide", wide) : inner.style.removeProperty("--wide");
     inner.classList.remove(...ways.map((q) => q[0]));
     inner.classList.add(way);
     inner.style.gridTemplateColumns = cols;
+  };
+  // a narrow card must not break a word in the middle, nor let anything stick out
+  const whole = () => {
+    inner.classList.add("strict");
+    const ok = [...inner.querySelectorAll(".st-t, .st-name span, .st-p, .st-in")].every((e) => e.scrollWidth <= e.clientWidth + 1 || !e.clientWidth);
+    inner.classList.remove("strict");
+    return ok;
   };
   const edge = 316, head = title ? 150 : 0;
   const rooms = corner && !tall && place === "full"
@@ -245,12 +255,13 @@ export default ({ plan, words = [], corner = false }, c) => {
     : [{ ...box, k: 1 }];
   if (hand.air !== 1) inner.style.gap = parseFloat(getComputedStyle(inner).rowGap) * hand.air + "px " + parseFloat(getComputedStyle(inner).columnGap) * hand.air + "px";
   if (few) {
-    const top = (tall ? 2.4 : 2.3) * hand.size, tries = ways.flatMap((way, i) => {
-      set(way);
-      return rooms.map((r) => ({ way, r, big: Math.min(r.w / inner.offsetWidth, (r.h - head) / inner.offsetHeight, top) * r.k * (i ? 0.87 : 1) }));
-    });
+    const top = (tall ? 2.4 : 2.3) * hand.size, tries = ways.flatMap((way, i) => wides.flatMap((wide, n) => {
+      set(way, wide);
+      if (wide && !whole()) return [];
+      return rooms.map((r) => ({ way, wide, r, big: Math.min(r.w / inner.offsetWidth, (r.h - head) / inner.offsetHeight, top) * r.k * (i ? 0.87 : 1) * (1 - 0.03 * n) }));
+    }));
     const best = tries.reduce((m, n) => (n.big > m.big ? n : m));
-    set(best.way);
+    set(best.way, best.wide);
     box = best.r;
   } else if (rooms[2]) box = rooms[2];
   // how large it may be: it fills the room it has, whatever is in it
@@ -263,6 +274,15 @@ export default ({ plan, words = [], corner = false }, c) => {
   }
   const gap = tall ? 90 : 56, room = { x: box.x, y: box.y + (title ? T.offsetHeight + gap : 0), w: box.w, h: box.h - (title ? T.offsetHeight + gap : 0) };
   const most = (tall ? 2.4 : 2.3) * hand.size; // nothing is blown up further than this
+  // height that is left over goes into the cards: more air between their lines, instead of an empty strip below them
+  if (few && !c.clear) {
+    const w0 = inner.offsetWidth, z = Math.min(room.w / w0, most);
+    for (let k = 2.4; k > 1; k -= 0.1) {
+      inner.style.setProperty("--airy", k.toFixed(2));
+      if (inner.offsetHeight * z <= room.h && inner.offsetWidth <= w0 + 1) break;
+      inner.style.removeProperty("--airy");
+    }
+  }
   const iw = inner.offsetWidth, ih = inner.offsetHeight, Z = blocks.length ? Math.min(room.w / iw, room.h / ih, most) : 1;
   const free = Math.max(0, room.h - ih * Z), lift = title && free > 60 ? free * 0.42 : free / 2; // what is left over goes above the headline too, so that the whole stands in the middle
   css(stage, { left: room.x + (room.w - iw * Z) / 2 + "px", top: room.y + (title ? free / 2 - 0 : lift) + "px", width: iw + "px", height: ih + "px", transform: `scale(${Z})` });

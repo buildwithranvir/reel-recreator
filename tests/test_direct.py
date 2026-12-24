@@ -126,8 +126,17 @@ def test_floating_graphics_fill_what_the_full_ones_leave():
     want = [(2, 2, 9, "full"), (4, 4, 5, "beside"), (5, 5, 5, "full")]
     full = direct.moments(S, want, 0.2, total)
     side = direct.asides(S, want, full, 0.4, total)
-    assert len(full) >= 1 and len(side) >= 2 and all(m.a >= 1.0 for m in side)
+    assert len(full) >= 1 and len(side) >= 2 and side[0].a < 1.0  # the opening is never bare
     for m in side:
         assert direct.BESIDE[0] <= m.b - m.a <= direct.BESIDE[1] + 0.6
         assert not any(m.a < q.b and m.b > q.a for q in [*full, *[x for x in side if x is not m]])
     assert direct.asides(S, want, full, 0, total) == [] or sum(m.b - m.a for m in direct.asides(S, want, full, 0, total)) <= 1
+
+
+def test_a_story_that_is_cut_off_ends_with_a_whole_sentence():
+    from reelforge.director import make
+
+    class B:
+        def ask(self, *a, **k):
+            return {"about": "It shows a local AI. No fees. They can study moreHILL and"}
+    assert make.story_of(B(), direct.sentences(words("Hello there."))) == "It shows a local AI. No fees."

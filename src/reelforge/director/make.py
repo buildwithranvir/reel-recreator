@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -80,7 +81,9 @@ def story_of(b, S: list[direct.Sentence]) -> str:
         return ""
     doing.say("Reading the whole script to find out what the video is about")
     form = {"type": "object", "additionalProperties": False, "required": ["about"], "properties": {"about": {"type": "string", "maxLength": 300}}}
-    return b.ask("You summarise scripts.", f"In one or two short sentences: what is this video about, and what should the viewer take away?\n\n{text[:9000]}", schema=form, heat=0.2, most=200)["about"]
+    got = b.ask("You summarise scripts.", f"In one or two short sentences: what is this video about, and what should the viewer take away?\n\n{text[:9000]}", schema=form, heat=0.2, most=200)["about"]
+    whole = re.match(r".*[.!?](?=\s|$)", got, re.S)  # an answer that was too long ends in the middle of a word
+    return (whole[0] if whole else got).strip()
 
 
 class Again(Exception):
@@ -219,6 +222,8 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
         def think(f: Path, seed: int, used: list[str]) -> dict:
             t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i])[0]
             learn.mistakes(t.first)
+            if invent.good(t):
+                t.plan["title"] = invent.headline(b, t.plan["title"], m.text, [x["plan"]["title"] for x in out if x["plan"]])
             return {"text": m.text, "plan": t.plan if invent.good(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
 
         def step(x: dict, f: Path, was: dict) -> dict:

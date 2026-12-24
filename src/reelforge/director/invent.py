@@ -310,6 +310,31 @@ def opposite(b, p: dict, line: str) -> str:
     return ""
 
 
+HEADLINE = """You are the editor of a YouTube channel and check one headline that is shown while a sentence is spoken (Hindi in English letters and English mixed).
+point: what the speaker says in THIS sentence, in simple English, one short sentence.
+fits: is it a whole phrase that makes sense by itself ("Request a custom" is broken off), and does it say exactly that point? A headline about something else in the video does not fit, nor one that leaves out what the sentence is mainly about.
+again: does one of the EARLIER headlines already say the same thing in other words?
+better: a headline of 2 to 5 English words for the point, simple words as a person would say them, a whole thought, different from the earlier ones, no numbers that were not said, with *stars* around the one word that matters."""
+
+
+def headline(b, title: str, line: str, before: list[str] = ()) -> str:
+    """The headline, or a better one when it misses the point of the sentence or repeats an earlier one."""
+    flat = lambda t: re.sub(r"[^\w ]", "", t).lower().split()
+    form = {"type": "object", "additionalProperties": False, "required": ["point", "fits", "again", "better"], "properties": {
+        "point": {"type": "string", "maxLength": 200}, "fits": {"type": "boolean"}, "again": {"type": "boolean"}, "better": {"type": "string", "maxLength": 48}}}
+    doing.say("Checking that the headline fits the sentence", title.replace("*", ""))
+    try:
+        got = b.ask(HEADLINE, f'SPOKEN: "{line}"\nHEADLINE: "{title.replace("*", "")}"\nEARLIER: {"; ".join(t.replace("*", "") for t in before) or "none"}', schema=form, heat=0.1, most=260)
+    except ValueError:
+        return title
+    new = " ".join(got["better"].strip(' ."').split())
+    said = set(re.findall(r"\d+", line))
+    if (got["fits"] and not (got["again"] and before)) or not 2 <= len(new.split()) <= 6 or new.count("*") not in (0, 2) or set(re.findall(r"\d+", new)) - said or flat(new) in [flat(t) for t in before]:
+        return title
+    doing.result(f"changed to: {new.replace('*', '')}")
+    return new
+
+
 def good(q: Try) -> bool:
     """May it be shown in a video? Nothing measurably wrong, it does not say the opposite, and a full one comes across at least a little. Beside a small one the speaker explains."""
     return bool(q.plan) and q.sheet is not None and not q.wrong and not q.against and (q.small or q.verdict.get("explains", 0) >= 3)

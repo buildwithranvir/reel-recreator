@@ -156,3 +156,15 @@ def test_a_cross_never_stands_on_what_the_speaker_praises():
     assert "Laptop" in invent.opposite(Hears(), p, "x")
     p["beats"] = []
     assert not invent.opposite(None, p, "x")  # nothing marked, nothing asked
+
+
+def test_a_headline_that_misses_the_point_is_replaced_but_never_by_a_broken_one():
+    class B:
+        def __init__(self, **k): self.k = {"point": "", "fits": False, "again": False, "better": "Download *it* anywhere"} | k
+        def ask(self, *a, **k): return self.k
+    ask = lambda before=(), **k: invent.headline(B(**k), "Your data *stays*", "get it anywhere", list(before))
+    assert ask() == "Download *it* anywhere"
+    assert ask(fits=True) == "Your data *stays*" and ask(["Data at home"], fits=True, again=True) == "Download *it* anywhere"
+    for bad in ("Free", "Get *it", "Save 90 percent", "one two three four five six seven"):
+        assert ask(better=bad) == "Your data *stays*"
+    assert ask(["Download it anywhere"]) == "Your data *stays*"

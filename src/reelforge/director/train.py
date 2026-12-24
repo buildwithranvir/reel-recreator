@@ -3,8 +3,8 @@
 It takes moments out of them, designs the same spoken sentence itself without having seen their picture, and compares: measured (how full the
 picture is, how often something moves, how long it stands still, how much colour) and by eye (the local AI sees both without being told which
 is which). What the other one did better becomes a rule on trial. A rule is only kept when an exam on fixed moments comes out better with it
-than without it; now and then an old rule has to prove itself again. The hand of the drawing engine (pace, size, air, light, how long a bar
-runs) is tuned the same way, by measuring only.
+than without it; now and then an old rule has to prove itself again. (Tuning the pace, size and light of the drawing engine was tried too: it changed
+nothing that can be measured, so that time goes into practice.)
 
 The AI model itself is not changed. Nothing of the other videos goes into a video of the user: no picture, no word, no sound, no layout.
 """
@@ -64,16 +64,23 @@ def rules() -> list[str]:
     return state()["rules"]
 
 
+def engine() -> str:
+    """Which drawing engine and which instructions are at work: marks from before a change of them say nothing about today."""
+    import hashlib
+    from . import invent
+    D = Path(__file__).parent / "motion"
+    return hashlib.sha1(b"".join(f.read_bytes() for f in (D / "stage.js", D / "stage.css", D / "scenes" / "studio.js")) + invent.SCRIPT.encode()).hexdigest()[:12]
+
+
 def hand() -> dict[str, float]:
     return {k: v for k, v in state()["hand"].items() if k in HAND}
 
 
 # ---- what it is doing right now, for the bar on the page ----------------------------------------------------------------
-USUAL = {"practice": 28.0, "exam": 27.0, "tune": 5.0, "own": 32.0}  # seconds for one part, until it has been measured on this computer
-PARTS = {"practice": 4, "exam": 1 + 3 * EXAM, "tune": 12, "own": 9}
+USUAL = {"practice": 28.0, "exam": 27.0, "own": 32.0}  # seconds for one part, until it has been measured on this computer
+PARTS = {"practice": 4, "exam": 1 + 3 * EXAM, "own": 9}
 SAID = {"practice": ("Practice round", "It designs a moment from a video you like without seeing it, then compares the two."),
         "exam": ("Exam", "It designs the same fixed moments again, to find out whether a change in its rules really helps."),
-        "tune": ("Fine-tuning the drawing", "It redraws a few designs with one setting changed and measures which looks more like the videos you like."),
         "own": ("Practice with a sentence of its own", "It makes up a sentence and designs a graphic for it, as in a real video.")}
 _run: dict = {}
 
@@ -103,7 +110,7 @@ def finish() -> None:
 
 def coming(turn: int, steps: int, n: int = 3) -> list[str]:
     """What follows after the piece that runs now."""
-    kind = lambda t: "exam" if t % (TRIALS + 2) == TRIALS else "tune" if t % (TRIALS + 2) == TRIALS + 1 else "practice"
+    kind = lambda t: "exam" if t % (TRIALS + 1) == TRIALS else "practice"
     out = ["own"] if _run.get("what") != "own" and (steps + 1) % OWN == 0 else []
     if _run.get("what") == "own":
         turn, steps = turn - 1, steps - 1  # its turn was counted already
@@ -473,12 +480,12 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
 
 def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
     """A new rule, or the book without one of its old ones, against the book as it is."""
-    fresh = not s["base"] or s["base"]["rules"] != s["rules"] or [r["id"] for r in s["base"]["L"]] != [m["id"] for m in exam]
+    fresh = not s["base"] or s["base"].get("engine") != engine() or s["base"]["rules"] != s["rules"] or [r["id"] for r in s["base"]["L"]] != [m["id"] for m in exam]
     begin("exam", 1 + 3 * len(exam) * (2 if fresh else 1))
     if fresh:
         doing.say("Sitting the exam with the rules as they are")
         L = sit(b, s, exam, s["rules"], u, "base")
-        s["base"] = {"rules": list(s["rules"]), "L": L}
+        s["base"] = {"rules": list(s["rules"]), "L": L, "engine": engine()}
         s["exams"].append({"at": time.strftime("%Y-%m-%d %H:%M"), "what": "start" if not s["exams"] else "again", "rule": "", "mark": mean(L), "was": mean(L), "like": mean(L, "like"), "us": mean(L, "us"), "them": mean(L, "them"), "kept": True})
         save(s)
     n = sum(e["what"] in ("new", "without") for e in s["exams"])
@@ -502,44 +509,12 @@ def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
     e = {"at": time.strftime("%Y-%m-%d %H:%M"), "what": "without" if out else "new", "rule": rule, "mark": now, "was": was, "like": mean(L, "like"), "us": mean(L, "us"), "them": mean(L, "them"), "kept": kept}
     s["exams"].append(e)
     if kept:
-        s["rules"], s["base"] = book, {"rules": list(book), "L": [q | {"sheet": None} for q in L]}
+        s["rules"], s["base"] = book, {"rules": list(book), "engine": engine(), "L": [q | {"sheet": None} for q in L]}
     elif not out:
         s["refused"].append(rule)
     s["trial"] = s["trial"][-6:]
     doing.result(f"{'kept' if kept else 'not kept'}: {now} instead of {was}")
     return e
-
-
-def tune(s: dict, L: list[dict], u: dict, plans: list[tuple[dict, dict]]) -> bool:
-    """The hand of the engine: one setting a little up or down, the same designs drawn again, measured. No AI is needed for it."""
-    if len(plans) < 5:
-        return False
-    n = s.get("tuned", 0)
-    k = list(HAND)[n // 2 % len(HAND)]
-    mid, lo, hi = HAND[k]
-    now = {q: s["hand"].get(q, HAND[q][0]) for q in HAND}
-    new = now | {k: round(min(hi, max(lo, now[k] + (hi - lo) * (0.2 if n % 2 else -0.2))), 3)}
-    s["tuned"] = n + 1
-    if new == now:
-        return False
-    begin("tune", 2 * len(plans[-6:]))
-    doing.say("Tuning the hand of the drawing engine", {"pace": "how fast things come in", "size": "how large things may be", "air": "the room between things", "light": "the light of the ground", "run": "how long a bar runs"}[k], by="The drawing engine")
-
-    def total(h: dict) -> float:
-        out = []
-        for i, (m, p) in enumerate(plans[-6:]):
-            f, sheet, is_ = draw(f"t{i}", p, m, home() / "tune", h)
-            tick()
-            out.append(like(is_, u) - 0.5 * sum("nothing happens" not in x for x in f))
-        return float(np.mean(out))
-    a, c = total(now), total(new)
-    kept = c > a + 0.05
-    doing.result(f"{'kept' if kept else 'left as it was'}: {c:.2f} instead of {a:.2f}")
-    s.setdefault("hands", []).append({"at": time.strftime("%Y-%m-%d %H:%M"), "what": k, "to": new[k], "mark": round(c, 2), "was": round(a, 2), "kept": kept})
-    s["hands"] = s["hands"][-60:]
-    if kept:
-        s["hand"], s["base"] = new, None  # everything looks a little different now: the exam starts afresh
-    return kept
 
 
 def step(b, creators: list[dict]) -> str:
@@ -551,20 +526,17 @@ def step(b, creators: list[dict]) -> str:
     if len(exam) < 3:
         return ""
     u = usual(A)
-    what = "exam" if s["turn"] % (TRIALS + 2) == TRIALS else "tune" if s["turn"] % (TRIALS + 2) == TRIALS + 1 else "practice"
+    what = "exam" if s["turn"] % (TRIALS + 1) == TRIALS else "practice"
     if what == "practice":
-        begin("practice", title=f"Practice round {s['turn'] % (TRIALS + 2) + 1} of {TRIALS}")
+        begin("practice", title=f"Practice round {s['turn'] % (TRIALS + 1) + 1} of {TRIALS}")
         tick("Thinking of ideas", to=0)
         r = practise(b, s, L, u)
         if r["plan"] and not r["faults"]:
             m = next(q for q in L if q["id"] == s["practice"][-1]["id"])
             f = home() / "plans.json"
             edits.write(f, [*(edits.read(f) or []), {"m": m["id"], "plan": r["plan"]}][-24:])
-    elif what == "exam":
-        examine(b, s, exam, u)
     else:
-        by = {m["id"]: m for m in A}
-        tune(s, L, u, [(by[q["m"]], q["plan"]) for q in edits.read(home() / "plans.json") or [] if q["m"] in by])
+        examine(b, s, exam, u)
     s["turn"] += 1  # only now: a piece that was interrupted is done again
     save(s)
     finish()

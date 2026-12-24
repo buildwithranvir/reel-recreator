@@ -45,7 +45,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-side { display: flex; flex-direction: column; gap: 40px; justify-content: center; } .st-side:first-of-type { align-items: flex-end; }
 .st-lay.tall:not(.grid) { flex-direction: column; gap: 64px; } .st-lay.tall.steps > * { margin-top: 0 !important; } .st-lay.tall .st-side { flex-direction: row; }
 .st-net { position: absolute; left: 0; top: 0; overflow: visible; } .st-over { position: absolute; left: 0; top: 0; z-index: 9; }
-.st-block { --glow: 0; position: relative; display: flex; flex-direction: column; min-width: 190px; max-width: 620px; will-change: transform; }
+.st-block { --glow: 0; position: relative; display: flex; flex-direction: column; min-width: 190px; max-width: var(--wide, 620px); will-change: transform; }
 .st-block.small { font-size: 24px; width: max-content; } .st-block.medium { font-size: 27px; width: 440px; } .st-block.large { font-size: 29px; width: 560px; }
 .st-block.card, .st-block.window, .st-block.phone { background: linear-gradient(160deg, color-mix(in srgb, var(--card) 100%, white 3%), var(--card)); border-radius: 26px; border: 1.5px solid color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--line));
   box-shadow: 0 1px 0 var(--rim) inset, 0 22px 50px -18px var(--fall), 0 0 calc(var(--glow) * var(--halo, 70px)) color-mix(in srgb, var(--accent) calc(var(--glow) * 45%), transparent); }
@@ -74,7 +74,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-p.icon { display: grid; place-items: center; color: var(--accent); padding: 8px; } .solid .st-p.icon { color: inherit; } .st-hero svg { display: block; filter: drop-shadow(0 16px 22px color-mix(in srgb, var(--accent) 32%, transparent)); }
 .st-p.bubble_me, .st-p.bubble_ai { max-width: 88%; padding: 14px 20px; border-radius: 22px; line-height: 1.3; font-weight: 500; } .st-p.bubble_me { align-self: flex-end; background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 7px; transform-origin: 100% 100%; }
 .st-p.bubble_ai { align-self: flex-start; background: var(--card2); border-bottom-left-radius: 7px; transform-origin: 0 100%; }
-.st-p.input { display: flex; align-items: center; gap: 3px; padding: 13px 13px 13px 24px; border-radius: 34px; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--accent) calc(30% + var(--glow) * 70%), var(--line)); box-shadow: 0 14px 34px -14px var(--fall); min-height: 72px; min-width: 360px; line-height: 1.25; }
+.st-p.input { display: flex; align-items: center; gap: 3px; padding: 13px 13px 13px 24px; border-radius: 34px; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--accent) calc(30% + var(--glow) * 70%), var(--line)); box-shadow: 0 14px 34px -14px var(--fall); min-height: 72px; min-width: min(360px, calc(var(--wide, 620px) - 56px)); line-height: 1.25; }
 .st-send { flex: none; margin-left: auto; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); rotate: -90deg; }
 .st-p.code { font-family: var(--mono), monospace; font-size: .82em; line-height: 1.62; padding: 16px 20px; border-radius: 16px; background: #14171f; color: #dfe6f5; white-space: pre-wrap; }
 .st-p.page { background: #fff; color: #171a22; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 11px; box-shadow: 0 10px 26px -12px var(--fall), 0 0 0 1.5px var(--line); } .st-p.page b { font-weight: 600; font-size: .86em; margin-bottom: 3px; } .st-p.page i { height: 9px; border-radius: 5px; background: #d5d9e3; }
@@ -132,3 +132,8 @@ html, body { background: transparent; overflow: hidden; }
 /* over the footage the cards are bright: small and dark they are lost next to a face */
 [data-clear] .st-block:is(.card, .window, .phone, .pill) { --card: #fff; --card2: #edf0f6; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,0,0,.5); --frame: #14161c; color: #14161c; }
 [data-clear] .st-lay.column { gap: 30px; }
+/* height that was left over, given to the lines inside the cards (studio.js sets --airy from 1 to 2.4) */
+[style*="--airy"] .st-block:not(.pill) > .st-in { gap: calc(15px * var(--airy)); padding-block: calc(24px * var(--airy)); }
+[style*="--airy"] .st-p.row { padding-block: calc(13px * var(--airy)); } [style*="--airy"] .st-name.only { padding-block: calc(24px * var(--airy)); }
+[style*="--airy"] .st-p.page { gap: calc(11px * var(--airy)); } [style*="--airy"] .st-bar { height: calc(24px * (0.6 + 0.4 * var(--airy))); }
+.st-block.pill { max-width: 620px; } .strict .st-t, .strict .st-name span { overflow-wrap: normal !important; }
