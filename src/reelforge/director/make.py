@@ -204,6 +204,8 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
     rooms = [fulls[nth[i]] if x.get("place", "full") == "full" else ("night", fulls[0][1]) for i, x in enumerate(M)]
     for i, q in enumerate(M):
         place = q.get("place", "full")
+        if shape == "tall" and place != "full":  # there is no room beside anybody in an upright picture: across its whole width, below the face
+            place = "bottom"
         fresh()
         m, mine = q["m"], e["graphics"].get(q["id"], {"gone": False, "steps": []})
         if mine["gone"]:

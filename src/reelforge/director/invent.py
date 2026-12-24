@@ -370,6 +370,16 @@ def good(q: Try) -> bool:
     return bool(q.plan) and q.sheet is not None and not q.wrong and not q.against and (q.small or q.verdict.get("explains", 0) >= 3)
 
 
+BELOW = """
+
+THIS ONE FLOATS BELOW THE SPEAKER'S FACE, on a low sheet of dark glass as wide as the upright picture, while the speaker keeps talking and the subtitles run above it. So: ONE block, or TWO side by side (layout row or center), title of 2 to 4 words, at most 8 words besides it, one clear thing happening. Large, simple and LOW: at most two parts in a block; a name with its icon, one number, one bar that fills, one thing that is crossed out. Ground is night."""
+
+
+def around(place: str) -> str:
+    """What the AI has to know about the place its graphic gets."""
+    return "" if place == "full" else BELOW if place == "bottom" else BESIDE
+
+
 def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -> dict:
     t = f'THE VIDEO: {story or "a video about AI"}\nTHE MOMENT, word for word: "{line}"\n'
     t += "Show what THIS moment says, not what the video says in general. When it asks the viewer to do something (comment, download, follow), show exactly that being done.\n"
@@ -418,7 +428,9 @@ def look(shots: list[tuple[str, motion.Shot]], folder: Path, more: int = 0) -> d
         if j["clear"] and j["place"] in ("left", "right"):  # only the part it is in, large enough to be judged
             x = {"left": 0.02, "right": 0.6}[j["place"]]
             pics = [p.crop((int(x * j["w"]), int(0.06 * j["h"]), int((x + 0.38) * j["w"]), int(0.92 * j["h"]))) for p in pics]
-        w = 480 if j["w"] > j["h"] else 270
+        elif j["clear"] and j["place"] == "bottom":
+            pics = [p.crop((0, int(0.5 * j["h"]), j["w"], int(0.83 * j["h"]))) for p in pics]
+        w = 480 if pics[0].width > pics[0].height else 270
         h = w * pics[0].height // pics[0].width
         sheet = Image.new("RGB", (3 * w + 12, 2 * h + 6), (0, 0, 0))
         for k, p in enumerate(pics):
@@ -459,12 +471,12 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
     tell("thinking of ideas")
     doing.say("Thinking of three different ideas")
     small = place != "full"
-    got = think(b, line, story, used, BESIDE if small else "")
+    got = think(b, line, story, used, around(place))
     got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     form = script_schema(line, small)
     tries = [Try(i, small=small) for i in got["ideas"]]
-    craft = [SCRIPT + (BESIDE if small else "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
+    craft = [SCRIPT + around(place) + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
@@ -547,7 +559,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
 def change(b, line: str, dur: float, folder: Path, plan: dict, wish: str, *, words: list = (), shape: str = "wide", theme: dict | None = None, seed: int = 0, rounds: int = 3, place: str = "full") -> tuple[dict, list[str]]:
     """The plan with the user's wish carried out, or a new one from the wish alone: (plan, what is still wrong). Empty when it did not work."""
     theme = theme or motion.theme()
-    craft = SCRIPT + (BESIDE if place != "full" else "") + teach(random.Random(f"{seed}{wish}"))
+    craft = SCRIPT + around(place) + teach(random.Random(f"{seed}{wish}"))
     show = lambda p: json.dumps({k: v for k, v in p.items()}, ensure_ascii=False, separators=(",", ":"))
     start = f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\n'
     start += (f"\nTHE PLAN AS IT IS:\n{show(plan)}\n\nTHE USER WANTS THIS CHANGED: {wish}\nWrite the whole plan again. Do exactly what the user wants, and leave everything else as it is."

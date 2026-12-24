@@ -54,7 +54,7 @@ window.setup = async (job) => {
   if (!make) throw new Error("no scene called " + job.scene);
   const hand = { pace: 1, size: 1, air: 1, light: 1, run: 1, ...(job.props?.plan?.hand || {}) }; // what the training may tune
   root.style.setProperty("--light", hand.light);
-  const ctx = { hand, w, h, dur, box, tall: h > w, wide: box.w > box.h * 1.15, place, clear, world, out: dur - 0.55, ...lib };
+  const ctx = { hand, w, h, dur, box, tall: h > w && !["top", "bottom"].includes(place), wide: box.w > box.h * 1.15, place, clear, world, out: dur - 0.55, ...lib };
   const frame = await make(job.props || {}, ctx);
   await Promise.all([...document.images].map((i) => i.decode().catch(() => 0)));
 

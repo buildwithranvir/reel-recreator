@@ -205,3 +205,20 @@ def test_a_no_is_never_crossed_out():
     p = invent.tidy(plan, "my wifi is off test me on notes")
     assert [e["act"] for e in p["beats"] if e["on"][0] == "a"] and all(e["act"] == "focus" for e in p["beats"] if e["on"][0] == "a")
     assert [e["act"] for e in p["beats"] if e["on"] == "b1"] == ["strike"]
+
+
+def test_an_upright_picture_gets_its_small_graphics_below_the_face(tmp_path, monkeypatch):
+    from reelforge.director import direct, make
+    from reelforge.director.listen import Said
+    seen = []
+
+    def stop(*a, place, shape, **k):
+        seen.append((shape, place))
+        raise KeyboardInterrupt
+    monkeypatch.setattr(invent, "invent", stop)
+    m = direct.Moment(0.0, 3.0, "it runs here", [Said("it", 0.1, 0.4, 1.0)])
+    for shape in ("tall", "wide"):
+        with pytest.raises(KeyboardInterrupt):
+            make.graphics(None, [{"id": "x", "m": m, "place": "right", "kind": "beside"}], "", make.Order(clips=[], shapes=[shape]), shape, tmp_path, lambda *a, **k: None)
+    assert seen == [("tall", "bottom"), ("wide", "right")]
+    assert "as wide as" in invent.around("bottom") and invent.around("full") == ""
