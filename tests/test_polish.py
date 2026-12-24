@@ -170,3 +170,11 @@ def test_a_change_has_the_colour_of_its_graphic():
     c = assemble.Clip("a.mp4", 1920, 1080, (0.5, 0.4), False)
     S = polish.plan([c], [Piece(0, 0, 12, "")], [(4, 8, "g.mp4")], [], [], [], [], [], [], "wide", tints={4: "#b9e83c"})
     assert (S[0]["cout"], S[1]["cin"], S[1]["accent"], S[1]["cout"], S[2]["cin"]) == ("#b9e83c",) * 5 and S[0]["accent"] == S[0]["cin"] == "#2a3cff"
+
+
+def test_no_part_flashes_up_for_a_picture_or_two():
+    c = assemble.Clip(None, 3840, 2160, (0.46, 0.38), False)
+    cut = [Piece(0, 0, 4.03, ""), Piece(0, 6, 12, "")]
+    seg = polish.plan([c], cut, [(1.0, 4.0, "a.mp4")], [], [], [], [], [], [], "wide", small=False)
+    assert [s["kind"] for s in seg] == ["you", "graphic", "you"]  # the last picture before the cut belongs to the graphic
+    assert all(p["a"] + p["n"] == q["a"] for p, q in zip(seg, seg[1:])) and sum(s["n"] for s in seg) == round(10.03 * assemble.FPS)

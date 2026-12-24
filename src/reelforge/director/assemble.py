@@ -118,6 +118,9 @@ def framing(c: Clip, W: int, H: int, close: float) -> str:
     return f"{tone}{grade(c)}scale={w}:{h}:flags=lanczos,crop={W}:{H}:{round(x)}:{round(y)},setsar=1"
 
 
+LATE = SR // 40  # how many samples the noise filter is behind
+
+
 # ---- sound ----------------------------------------------------------------------------------------------------------
 def voice(paths: list[Path], pieces: list[Piece]) -> np.ndarray:
     """The kept pieces one after the other, each with a very short fade so that no cut clicks."""
@@ -162,7 +165,9 @@ def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: P
     a, b = out.with_name("voice.wav"), out.with_name("fx.wav")
     sf.write(str(a), v, SR)
     sf.write(str(b), fx, SR)
-    clean = "highpass=f=75," + ("afftdn=nr=10:nf=-42:tn=1," if noisy else "") + "acompressor=threshold=-21dB:ratio=2.6:attack=8:release=140:makeup=2"
+    # (setting the loudness swallows the last moment too, so there is a little silence behind it, which is cut off again)
+    # taking the noise out makes the voice 25 ms late and swallows its end: that is given back, or the lips would not fit
+    clean = "highpass=f=75," + (f"apad=pad_dur=0.2,afftdn=nr=10:nf=-42:tn=1,atrim=start_sample={LATE}:end_sample={LATE + len(v)},asetpts=PTS-STARTPTS," if noisy else "") + "acompressor=threshold=-21dB:ratio=2.6:attack=8:release=140:makeup=2"
     inputs, mix = ["-i", str(a), "-i", str(b)], f"[0]{clean}[v];[v][1]amix=2:normalize=0:duration=first[m]"
     if beat:
         inputs += ["-stream_loop", "-1", "-i", str(beat)]
@@ -173,7 +178,7 @@ def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: P
     m = json.loads(said[said.rindex("{"):said.rindex("}") + 1])
     second = f"loudnorm=I=-14:TP=-1.2:LRA=9:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true" if m["input_i"] != "-inf" else "anull"
     doing.say("Cleaning your voice and setting the loudness" + (" with the beat under it" if beat else ""), by="FFmpeg")
-    _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]{second},aresample={SR}[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-ac", "2", str(out)], "Mixing the sound", long=len(v) / SR)
+    _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]apad=pad_dur=0.3,{second},aresample={SR},asetpts=N/SR/TB,atrim=end_sample={len(v)}[o]", "-map", "[o]", "-ac", "2", str(out)], "Mixing the sound", long=len(v) / SR)
 
 
 # ---- subtitles ------------------------------------------------------------------------------------------------------

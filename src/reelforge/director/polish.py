@@ -39,6 +39,7 @@ SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
 ASIDE = 1.15           # how close the camera is while a graphic floats beside the speaker, who moves over to make room
 
 
+BLINK = 6              # pictures: shorter than this nobody can see what it is
 UNDER = 0.79           # upright: a floating graphic ends here, and the subtitles stand on one line below it, still above the buttons of the app
 SHRUNK = 0.9           # upright: it is a little smaller, so that the mouth stays free
 
@@ -447,6 +448,11 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
     seg += [{"kind": "graphic", "a": x, "n": y - x, "file": str(p)} for x, y, p in G if y > x]
     seg += [{"kind": "broll", "a": x, "n": y - x, "ss": start, "extra": c} for x, y, c, start in B if y > x]
     seg.sort(key=lambda s: s["a"])
+    for q, s in zip(seg[:], seg[1:]):  # a few pictures left over between two parts would be a flicker: what comes before stays that much longer
+        if s["kind"] == "you" and s["n"] < BLINK:
+            before_ = max((x for x in seg if x["a"] < s["a"]), key=lambda x: x["a"])
+            before_["n"] += s["n"]
+            seg.remove(s)
     before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
     T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed)
     if small and shape == "wide":  # the speaker stays, small, while a graphic fills the picture

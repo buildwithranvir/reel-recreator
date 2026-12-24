@@ -265,7 +265,7 @@ class Maker:
     def public(self) -> list[dict]:
         out = []
         for p in sorted(root().iterdir(), reverse=True):
-            if not (p / "video.json").is_file():
+            if p.name.startswith("deleted-") or not (p / "video.json").is_file():
                 continue
             d = _load(p)
             if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
@@ -360,4 +360,12 @@ class Maker:
     def remove(self, vid: str) -> None:
         if self.now == vid:
             raise ReelForgeError("This video is being made right now.", "Stop it first.")
-        shutil.rmtree(folder(vid))
+        p = folder(vid)
+        for old in root().glob("deleted-*"):
+            shutil.rmtree(old, ignore_errors=True)
+        gone = root() / f"deleted-{p.name}"
+        try:
+            p.rename(gone)  # Windows does not move a folder while something in it is open: then nothing at all is touched
+        except PermissionError:
+            raise ReelForgeError("This video is being played right now.", "Close it everywhere, then delete it.") from None
+        shutil.rmtree(gone, ignore_errors=True)

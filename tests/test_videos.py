@@ -273,3 +273,17 @@ def test_the_two_screens_are_ordered_one_by_one(talk, monkeypatch, start, end):
     talk.post("/api/director/videos", json={"shapes": ["wide"]} | ({"start": True} if start else {}) | ({"end": True} if end else {}))
     v = wait(talk, "done")
     assert got == [(start, end, {"name", "handle", "ending"})] and (v["start"], v["end"]) == (start, end)
+
+
+def test_a_video_that_is_being_watched_is_deleted_whole_or_not_at_all(talk):  # noqa: F811
+    p = videos.root() / "20260101-000000"
+    (p / "work").mkdir(parents=True)
+    (p / "wide-1.mp4").write_bytes(b"film")
+    (p / "work" / "a.json").write_text("{}")
+    videos._save(p, {"id": p.name, "made": 1, "state": "done", "done": 1, "doing": "", "name": "x", "clips": [], "shapes": ["wide"], "files": {"wide": "wide-1.mp4"}})
+    with (p / "wide-1.mp4").open("rb"):
+        r = talk.delete(f"/api/director/videos/{p.name}")
+    if r.status_code == 400:  # Windows holds on to a film that is open
+        assert "played" in r.json()["error"]["message"] and (p / "video.json").is_file() and (p / "work" / "a.json").is_file()
+        assert talk.delete(f"/api/director/videos/{p.name}").status_code == 200
+    assert not p.exists() and talk.get("/api/director").json()["videos"] == []

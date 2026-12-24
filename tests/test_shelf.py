@@ -116,3 +116,24 @@ def test_creator_from_a_link(app, tmp_path, monkeypatch):
 def test_speech_is_told_from_noise(tmp_path):
     p = video(tmp_path / "n.mp4", sec=3, sound=True)
     assert shelf.speech_part(p, 3) < 0.1
+
+
+def test_the_brand_is_saved_while_the_page_reads_it(app):
+    import threading
+    end, wrong = threading.Event(), []
+
+    def read():
+        while not end.is_set():
+            try:
+                shelf.brand()
+            except Exception as e:
+                wrong.append(e)
+    T = [threading.Thread(target=read) for _ in range(3)]
+    [t.start() for t in T]
+    try:
+        for i in range(150):
+            assert shelf.save_brand({"name": f"n{i}"})["name"] == f"n{i}"
+    finally:
+        end.set()
+        [t.join() for t in T]
+    assert not wrong

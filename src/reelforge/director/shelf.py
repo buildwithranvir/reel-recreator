@@ -32,17 +32,26 @@ def home() -> Path:
 
 
 def _read(name: str, empty):
-    try:
-        return json.loads((home() / name).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return empty
+    with _lock:  # Windows does not let a file be replaced while it is being read
+        try:
+            return json.loads((home() / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return empty
 
 
 def _write(name: str, data) -> None:
     f = home() / name
-    tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(f)
+    with _lock:
+        tmp = f.with_name(f.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        for k in range(40):
+            try:
+                tmp.replace(f)
+                return
+            except PermissionError:  # another program looks at it for a moment, a backup for example
+                if k == 39:
+                    raise
+                time.sleep(0.05)
 
 
 # ---- clips and creators: two shelves of videos ----------------------------------------------------------------------
@@ -110,7 +119,10 @@ class Shelf:
             _write(self.file, [x for x in self.items() if x["id"] != vid])
         p = Path(q["path"])
         if self.folder.resolve() in p.parents:
-            p.unlink(missing_ok=True)
+            try:
+                p.unlink(missing_ok=True)
+            except PermissionError:
+                log.info("%s is being read; the copy stays", p.name)
         self.thumb(vid).unlink(missing_ok=True)
 
     def order(self, ids: list[str]) -> None:

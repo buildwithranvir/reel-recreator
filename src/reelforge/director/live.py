@@ -135,7 +135,7 @@ def public(maker, worker=None, coach=None) -> dict:
     logs: list[tuple[str, list[dict]]] = []
 
     now = maker.now
-    all_ = sorted((p for p in videos.root().iterdir() if (p / "video.json").is_file()), reverse=True)
+    all_ = sorted((p for p in videos.root().iterdir() if (p / "video.json").is_file() and not p.name.startswith("deleted-")), reverse=True)
     for p in [q for q in all_ if q.name == now] or all_[:1]:  # the one being made, else the latest: what it did stays readable
         d = videos._load(p)
         P = d.get("progress") or {}
