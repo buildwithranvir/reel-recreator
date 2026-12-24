@@ -241,7 +241,8 @@ export default ({ plan, words = [], corner = false }, c) => {
     if (q.kind === "block" || !q.text) continue;
     const e = q.e, was = parseFloat(getComputedStyle(e).fontSize);
     q.text.style.overflowWrap = "normal";
-    for (let f = was; e.scrollWidth > e.clientWidth + 1 && f > was * 0.55; ) e.style.fontSize = (f *= 0.94) + "px";
+    if (q.kind === "text" && !/\s/.test(q.p.text.trim())) q.text.style.whiteSpace = "nowrap"; // one word, such as a channel name, is never broken
+    for (let f = was; (e.scrollWidth > e.clientWidth + 1 || e.offsetWidth > e.parentNode.clientWidth + 1) && f > was * 0.45; ) e.style.fontSize = (f *= 0.94) + "px";
     q.text.style.overflowWrap = "";
   }
 
