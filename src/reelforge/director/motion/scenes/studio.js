@@ -582,7 +582,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     if (!L.length) return null;
     const x0 = Math.min(...L.map((r) => r.x)), x1 = Math.max(...L.map((r) => r.x + r.w)), y0 = Math.min(...L.map((r) => r.y)), y1 = Math.max(...L.map((r) => r.y + r.h));
     const near = title ? gap * 0.4 : free / 2, h = (y1 - y0) * Z; // how much closer to the headline it may grow; the rest grows downwards
-    const k = clamp(Math.min(room.w / (x1 - x0) / Z, (ih * Z + free / 2 + near) / h, most / Z), 1, 1.32);
+    const k = clamp(Math.min(room.w / (x1 - x0) / Z, (ih * Z + (c.clear ? 0 : free / 2 + near)) / h, most / Z), 1, 1.32);
     return { x: (iw / 2 - ((x0 + x1) / 2) * k) * Z, y: (ih / 2 - ((y0 + y1) / 2) * k) * Z + Math.max(0, (h * k - ih * Z) / 2 - near), s: k };
   };
   const turns = [...new Set(life.flatMap((x) => [x.a, x.z, ...(x.q.less || []).map((m) => m.t)]).filter((x) => x < out - 0.4))].sort((a, b) => a - b);

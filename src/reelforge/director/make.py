@@ -282,6 +282,11 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
         got = got | {"id": q["id"], "a": m.a, "b": m.b, "words": words, "place": place}
         note = got.get("note", "")
         film = draw([got], o, shape, work, now) if got["plan"] else []
+        if got["plan"] and not film and not mine["steps"]:  # it looked right in the test pictures, but not as a film: one more time with other ideas
+            f = f.with_name(f"{f.stem}-again.json")
+            more = _keep(f, lambda: think(f, i + 1000 * o.version + 5000, [*used, got["see"]]))
+            if more["plan"] and (film := draw([x := got | more], o, shape, work, now)):
+                got = x
         if got["plan"] and not film:
             got["plan"], note = {}, "It could not be drawn cleanly, so you are seen here."
         out.append(got)

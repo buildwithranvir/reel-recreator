@@ -408,7 +408,9 @@ def literal(b, p: dict, line: str) -> tuple[dict, list[str]]:
     q, there = json.loads(json.dumps(p)), {t.lower() for t in texts(p).values() if t not in wrong}
 
     def new(t: str) -> str:
-        w = honest(" ".join(wrong[t].split()[:5]), motion.numbers(line))
+        bad = set(re.findall(r"[a-z]{5,}", t.lower())) - said - set(re.findall(r"[a-z]+", str(got["means"]).lower())) - {"question", "questions", "message", "download", "computer"}
+        w = " ".join(x for x in wrong[t].split()[:5] if plain(x) not in bad)  # "Neuron question" would bring the neuron back
+        w = honest(w[:1].upper() + w[1:], motion.numbers(line))
         if not w or w.lower() in there or w.lower() == t.lower():
             return ""
         there.add(w.lower())
