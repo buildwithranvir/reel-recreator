@@ -181,3 +181,5 @@ html, body { background: transparent; overflow: hidden; }
 /* the one huge thing that leads a graphic stands free and is really large */
 .st-block.bare:has(> .st-in > .st-p:is(.icon, .number, .huge, .ring, .draw):only-child) { width: max-content; min-width: 0; max-width: none; } .st-block.bare > .st-in > .st-p.icon:only-child svg { width: 232px; height: 232px; stroke-width: 1.7; }
 [data-world] .st-block.bare .st-p.icon { color: var(--accent); } .st-block.bare:has(> .st-in > .st-p.icon:only-child) > .st-name { font-size: 1.35em; padding-top: 0; }
+/* dark worlds: cards stand clearly off the ground, also when another one is lit */
+[data-world][data-mode="dark"] { --lift: 15%; } [data-world][data-mode="dark"]:not([data-world="cobalt"]) .st-block:is(.card, .window, .pill, .phone) { --card: color-mix(in srgb, var(--accent) var(--lift), color-mix(in srgb, var(--ground) 84%, #56566a)); --card2: color-mix(in srgb, var(--accent) 20%, color-mix(in srgb, var(--ground) 76%, #6a6a80)); --soft: color-mix(in srgb, var(--ink) 74%, var(--accent)); }

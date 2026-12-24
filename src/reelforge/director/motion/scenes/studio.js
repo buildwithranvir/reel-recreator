@@ -45,7 +45,7 @@ export default ({ plan, words = [], corner = false }, c) => {
       const v = {};
       for (const k in q.base) v[k] = q.at(k, t);
       q.v = v;
-      const o = clamp(v.o) * (1 - 0.5 * clamp(v.dim));
+      const o = clamp(v.o) * (1 - 0.38 * clamp(v.dim));
       e.style.visibility = o < 0.004 ? "hidden" : "";
       e.style.opacity = o.toFixed(3);
       e.style.transform = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) rotate(${v.r.toFixed(2)}deg) scale(${v.s.toFixed(4)})`;
