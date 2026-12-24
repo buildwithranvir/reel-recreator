@@ -93,3 +93,37 @@ def test_the_rules_of_the_book_are_told_before_every_design():
     train.save(train.state() | {"rules": ["Show one thing at a time, each on its word."]})
     assert "Show one thing at a time" in learn.advice("full") and "Only this." in learn.advice("full", ["Only this."])
     assert train.public()["rules"] == ["Show one thing at a time, each on its word."]
+
+
+def test_the_page_can_see_what_runs_how_far_it_is_and_what_follows():
+    train._run.clear()
+    assert train.progress(0, 0)["now"] is None
+    train.begin("practice", title="Practice round 1 of 3")
+    seen = [train.progress(0, 0)["now"]["done"]]
+    for _ in range(3):
+        train.tick()
+        seen.append(train.progress(0, 0)["now"]["done"])
+    p = train.progress(0, 0)
+    assert seen == sorted(seen) and seen[0] < 5 and 74 <= seen[-1] < 100 and p["now"]["left"] > 0
+    assert [q["what"] for q in p["next"]] == ["practice", "practice", "exam"]
+    assert [q["what"] for q in train.progress(3, 3)["next"]] == ["tune", "practice", "practice"]
+    assert [q["what"] for q in train.progress(7, 7)["next"]] == ["own", "exam", "tune"]
+    train.begin("own")  # after piece 8: the turn has moved on already
+    assert [q["what"] for q in train.progress(8, 8)["next"]] == ["exam", "tune", "practice"]
+    train.finish()
+    assert not train._run and "own" in train.edits.read(train.home() / "took.json")
+
+
+def test_an_interrupted_exam_is_done_again(monkeypatch):
+    A = [moment(i, v) for v in "abc" for i in range(8)]
+    train.save(train.state() | {"turn": 3})
+    monkeypatch.setattr(train, "spelled", lambda b, name: A)
+    monkeypatch.setattr(train, "worth", lambda b, s, m: True)
+
+    def stop(b, s, exam, u):
+        train.save(s)
+        raise KeyboardInterrupt
+    monkeypatch.setattr(train, "examine", stop)
+    with pytest.raises(KeyboardInterrupt):
+        train.step(None, [{"id": "x"}])
+    assert train.state()["turn"] == 3

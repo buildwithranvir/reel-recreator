@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 EXAM, EACH = 6, 12       # moments in an exam; moments taken from one video
 BETTER = 0.3             # by how much an exam (0 to 10) has to come out better: the judge itself wavers by about that much
 TRIALS = 3               # practice rounds between two exams
+OWN = 8                  # after this many pieces of training it practises once with a sentence of its own
 MOST = 12                # rules in the book: more are not followed
 W, H = style.W, style.H
 
@@ -65,6 +66,65 @@ def rules() -> list[str]:
 
 def hand() -> dict[str, float]:
     return {k: v for k, v in state()["hand"].items() if k in HAND}
+
+
+# ---- what it is doing right now, for the bar on the page ----------------------------------------------------------------
+USUAL = {"practice": 28.0, "exam": 27.0, "tune": 5.0, "own": 32.0}  # seconds for one part, until it has been measured on this computer
+PARTS = {"practice": 4, "exam": 1 + 3 * EXAM, "tune": 12, "own": 9}
+SAID = {"practice": ("Practice round", "It designs a moment from a video you like without seeing it, then compares the two."),
+        "exam": ("Exam", "It designs the same fixed moments again, to find out whether a change in its rules really helps."),
+        "tune": ("Fine-tuning the drawing", "It redraws a few designs with one setting changed and measures which looks more like the videos you like."),
+        "own": ("Practice with a sentence of its own", "It makes up a sentence and designs a graphic for it, as in a real video.")}
+_run: dict = {}
+
+
+def begin(what: str, parts: int = 0, title: str = "") -> None:
+    _run.clear()
+    _run.update(what=what, parts=parts or PARTS[what], done=0, title=title or SAID[what][0], step="", since=time.time(), at=time.time())
+
+
+def tick(step: str = "", to: int | None = None) -> None:
+    """The next part begins. to: this many parts are done."""
+    if _run:
+        _run.update(done=_run["done"] + 1 if to is None else to, at=time.time())
+        _run["step"] = step or _run["step"]
+
+
+def finish() -> None:
+    """Remembers how long it took, so that the time left is right the next time."""
+    if _run:
+        f, sec = home() / "took.json", (time.time() - _run["since"]) / _run["parts"]
+        d = edits.read(f) or {}
+        d[_run["what"]] = [*d.get(_run["what"], []), round(sec, 1)][-6:]
+        home().mkdir(parents=True, exist_ok=True)
+        edits.write(f, d)
+    _run.clear()
+
+
+def coming(turn: int, steps: int, n: int = 3) -> list[str]:
+    """What follows after the piece that runs now."""
+    kind = lambda t: "exam" if t % (TRIALS + 2) == TRIALS else "tune" if t % (TRIALS + 2) == TRIALS + 1 else "practice"
+    out = ["own"] if _run.get("what") != "own" and (steps + 1) % OWN == 0 else []
+    if _run.get("what") == "own":
+        turn, steps = turn - 1, steps - 1  # its turn was counted already
+    while len(out) < n:
+        turn, steps = turn + 1, steps + 1
+        out.append(kind(turn))
+        if (steps + 1) % OWN == 0:
+            out.append("own")
+    return out[:n]
+
+
+def progress(turn: int, steps: int) -> dict:
+    took = edits.read(home() / "took.json") or {}
+    each = lambda w: float(np.median(took[w])) if took.get(w) else USUAL[w]
+    r = dict(_run)
+    out: dict = {"next": [{"what": w, "title": SAID[w][0], "minutes": max(1, round(each(w) * PARTS[w] / 60))} for w in coming(turn, steps)], "now": None}
+    if r:
+        part = each(r["what"])
+        far = min(0.99, (r["done"] + min(0.9, (time.time() - r["at"]) / part)) / r["parts"])
+        out["now"] = {"what": r["what"], "title": r["title"], "why": SAID[r["what"]][1], "step": r["step"], "done": int(100 * far), "left": round(part * r["parts"] * (1 - far))}
+    return out
 
 
 # ---- moments ----------------------------------------------------------------------------------------------------------
@@ -280,18 +340,24 @@ def compare(b, m: dict, ours: Path, seed: int) -> dict:
 def attempt(b, m: dict, book: list[str], u: dict, idea: str, folder: Path, name: str, seed: int) -> dict:
     """One design for one moment with the given rules, measured and compared."""
     from . import invent
+    at = _run.get("done", 0)
     doing.say("Designing a moment from a video you like, without looking at it", idea)
     try:
         plan = invent.sketch(b, m["line"], round(m["b"] - m["a"], 2), idea, book, seed)
     except ValueError:
+        tick(to=at + 3)
         return {"mark": 0.0, "like": 0.0, "us": 0.0, "them": 0.0, "won": False, "why": "", "faults": ["the plan was too long"], "plan": None, "sheet": None}
     bad = invent.faults(plan, m["line"])
+    tick()
     seen, sheet, is_ = draw(name, plan, m, folder)
     bad += [f for f in seen if "nothing happens" not in f]
+    tick()
     if not sheet:
+        tick(to=at + 3)
         return {"mark": 0.0, "like": 0.0, "us": 0.0, "them": 0.0, "won": False, "why": "", "faults": bad, "plan": plan, "sheet": None}
     doing.say("Comparing it with theirs", "without being told which is which")
     c = compare(b, m, sheet, seed)
+    tick(to=at + 3)
     near = like(is_, u)
     mark = round(max(0.0, 0.45 * near + 0.55 * c["us"] - 0.5 * min(4, len(bad))), 2)
     doing.result(f"{mark} out of 10; like theirs {near}, ours {c['us']}, theirs {c['them']}")
@@ -361,6 +427,7 @@ def sit(b, s: dict, exam: list[dict], book: list[str], u: dict, name: str) -> li
     out = []
     for i, m in enumerate(exam):
         doing.say(f"Exam, moment {i + 1} of {len(exam)}")
+        tick(f"{'Rules as they are' if name == 'base' else 'With the change'}, moment {i + 1} of {len(exam)}", to=_run.get("done", 0))
         r = attempt(b, m, book, u, idea_for(b, s, m), home() / "exam" / name, f"{name}-{i}", 100 + i)
         out.append({k: r[k] for k in ("mark", "like", "us", "them", "won", "sheet")} | {"id": m["id"], "faults": len(r["faults"])})
     return out
@@ -394,6 +461,7 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
     m = pick.choice([m for m in L if times.get(m["id"], 0) == fewest])
     doing.say("Thinking of ideas for a moment", m["line"][:120])
     idea = pick.choice(invent.think(b, m["line"])["ideas"])
+    tick("Designing, drawing and comparing")
     k = len(s["practice"]) % 40
     r = attempt(b, m, s["rules"], u, idea, home() / "practice", f"p{k}", pick.randrange(10 ** 6))
     learn.mistakes(r["faults"])
@@ -405,7 +473,9 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
 
 def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
     """A new rule, or the book without one of its old ones, against the book as it is."""
-    if not s["base"] or s["base"]["rules"] != s["rules"] or [r["id"] for r in s["base"]["L"]] != [m["id"] for m in exam]:
+    fresh = not s["base"] or s["base"]["rules"] != s["rules"] or [r["id"] for r in s["base"]["L"]] != [m["id"] for m in exam]
+    begin("exam", 1 + 3 * len(exam) * (2 if fresh else 1))
+    if fresh:
         doing.say("Sitting the exam with the rules as they are")
         L = sit(b, s, exam, s["rules"], u, "base")
         s["base"] = {"rules": list(s["rules"]), "L": L}
@@ -422,6 +492,9 @@ def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
             return {}
         book = [*s["rules"], rule]
     doing.say("Trying the rules without an old one" if out else "Trying a new rule", rule)
+    tick()
+    if _run:
+        _run["title"] = f"Exam {'without an old rule' if out else 'for a new rule'}: {rule}"
     L = sit(b, s, exam, book, u, "trial")
     was, now = mean(s["base"]["L"]), mean(L)
     up = sum(a["mark"] > q["mark"] for a, q in zip(L, s["base"]["L"]))
@@ -449,12 +522,14 @@ def tune(s: dict, L: list[dict], u: dict, plans: list[tuple[dict, dict]]) -> boo
     s["tuned"] = n + 1
     if new == now:
         return False
+    begin("tune", 2 * len(plans[-6:]))
     doing.say("Tuning the hand of the drawing engine", {"pace": "how fast things come in", "size": "how large things may be", "air": "the room between things", "light": "the light of the ground", "run": "how long a bar runs"}[k], by="The drawing engine")
 
     def total(h: dict) -> float:
         out = []
         for i, (m, p) in enumerate(plans[-6:]):
             f, sheet, is_ = draw(f"t{i}", p, m, home() / "tune", h)
+            tick()
             out.append(like(is_, u) - 0.5 * sum("nothing happens" not in x for x in f))
         return float(np.mean(out))
     a, c = total(now), total(new)
@@ -477,8 +552,9 @@ def step(b, creators: list[dict]) -> str:
         return ""
     u = usual(A)
     what = "exam" if s["turn"] % (TRIALS + 2) == TRIALS else "tune" if s["turn"] % (TRIALS + 2) == TRIALS + 1 else "practice"
-    s["turn"] += 1
     if what == "practice":
+        begin("practice", title=f"Practice round {s['turn'] % (TRIALS + 2) + 1} of {TRIALS}")
+        tick("Thinking of ideas", to=0)
         r = practise(b, s, L, u)
         if r["plan"] and not r["faults"]:
             m = next(q for q in L if q["id"] == s["practice"][-1]["id"])
@@ -489,16 +565,18 @@ def step(b, creators: list[dict]) -> str:
     else:
         by = {m["id"]: m for m in A}
         tune(s, L, u, [(by[q["m"]], q["plan"]) for q in edits.read(home() / "plans.json") or [] if q["m"] in by])
+    s["turn"] += 1  # only now: a piece that was interrupted is done again
     save(s)
+    finish()
     return what
 
 
-def public() -> dict:
+def public(steps: int = 0) -> dict:
     s = state()
     P, E = s["practice"], s["exams"]
     part = max(4, min(12, len(P) // 3))
     last = next((p for p in reversed(P) if p["sheet"] and Path(p["sheet"]).is_file()), None)
-    return {"moments": len(everything()), "rounds": len(P), "rules": s["rules"], "hand": s["hand"],
+    return {"progress": progress(s["turn"], steps), "moments": len(everything()), "rounds": len(P), "rules": s["rules"], "hand": s["hand"],
             "marks": [{"mark": e["mark"], "kept": e["kept"]} for e in E if e["kept"]], "exams": [{k: e[k] for k in ("at", "what", "rule", "mark", "was", "kept", "us", "them")} for e in E[-12:]][::-1], "sat": len(E),
             "hands": sum(h["kept"] for h in s.get("hands", [])), "first": mean(P[:part]) if len(P) >= 2 * part else None, "now": mean(P[-part:]) if len(P) >= 2 * part else None,
             "won": sum(p["won"] for p in P[-20:]), "of": len(P[-20:]), "last": last and {"mark": last["mark"], "us": last["us"], "them": last["them"], "at": last["at"]}}

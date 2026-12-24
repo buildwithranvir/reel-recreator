@@ -217,6 +217,10 @@ export interface Learning {
 
 /** Its training against the videos the user likes: it designs their moments itself and is compared with them. Marks go from 0 to 10. */
 export interface Schooling {
+  progress?: {
+    now: { what: string; title: string; why: string; step: string; done: number; left: number } | null;
+    next: { what: string; title: string; minutes: number }[];
+  };
   moments: number;
   rounds: number;
   sat: number;

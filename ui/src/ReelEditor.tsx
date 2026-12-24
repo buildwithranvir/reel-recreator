@@ -22,11 +22,12 @@ export default function ReelEditor() {
 
   const load = useCallback(() => api.director().then(setD).catch((e) => setErr(netError(e))), []);
   const waiting = !!d && (d.videos.some((v) => v.state === "working") || [...d.clips, ...d.creators].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
+  const training = !!d?.learning?.working;
   useEffect(() => {
     load();
-    const t = window.setInterval(load, waiting ? 1200 : 6000);
+    const t = window.setInterval(load, waiting ? 1200 : training ? 2500 : 6000);
     return () => window.clearInterval(t);
-  }, [load, waiting]);
+  }, [load, waiting, training]);
 
   const act = (p: Promise<unknown>) => (setErr(null), p.then(load).catch((e) => setErr(netError(e))));
 
@@ -91,12 +92,13 @@ function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void 
         <div className="min-w-0 max-w-[62ch]">
           <h2 id="practice-h" className="display text-[34px]">Getting better</h2>
           <p className="mt-2 text-soft">It trains on the videos you like while your laptop is free: it designs their moments itself, compares, and keeps only what makes its next designs better. It also learns from every video it makes and from everything you change. When you start a video, practice stops at once.</p>
-          <p className="mt-4 text-[17px]" role="status"><b>{state}</b>{l.on && l.working && l.now.about ? ` ${l.now.about}` : ""}</p>
+          {!l.train?.progress && <p className="mt-4 text-[17px]" role="status"><b>{state}</b>{l.on && l.working && l.now.about ? ` ${l.now.about}` : ""}</p>}
         </div>
         <button type="button" onClick={() => act(api.learning(!l.on))} aria-pressed={l.on} className={`rounded-full px-7 py-3.5 text-[17px] font-semibold ${l.on ? "bg-ink text-white hover:bg-ink/85" : "bg-sun text-ink hover:bg-mint"}`}>
           {l.on ? "Stop practising" : "Start practising"}
         </button>
       </div>
+      {l.train?.progress && <Running p={l.train.progress} on={l.on} waiting={l.waiting} live={l.working ? l.now : {}} />}
       <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4">
         {([["Practice designs", l.practised + (l.train?.rounds ?? 0)], ["Good ones kept as examples", l.good], ["Creators studied", l.studied], ["Videos learned from", l.videos]] as const).map(([k, n]) => (
           <div key={k}><dd className="display text-[34px]">{n}</dd><dt className="text-soft">{k}</dt></div>
@@ -117,6 +119,42 @@ function Practice({ l, act }: { l: Learning; act: (p: Promise<unknown>) => void 
         </>
       )}
     </section>
+  );
+}
+
+/** What it trains right now, how far it is, and what follows. */
+function Running({ p, on, waiting, live }: { p: NonNullable<Schooling["progress"]>; on: boolean; waiting: boolean; live: Learning["now"] }) {
+  const n = on && !waiting ? p.now : null;
+  const left = (s: number) => (s < 60 ? "less than a minute left" : `about ${Math.round(s / 60)} min left`);
+  return (
+    <div className="mt-6 grid gap-x-10 gap-y-6 rounded-[22px] bg-ink p-6 text-white lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]" data-testid="running">
+      <div className="min-w-0">
+        <h3 className="text-[15px] text-white/70">Training now</h3>
+        <p className="mt-1 break-words text-[21px] font-semibold leading-snug" role="status">
+          {n ? n.title : !on ? "Training is off" : waiting ? "Waiting until your video is done" : live.what ?? "Getting ready"}
+        </p>
+        <div className="mt-4 flex items-center gap-4">
+          <div className="h-4 flex-1 overflow-hidden rounded-full bg-white/15" role="progressbar" aria-label="How much of this step is done" aria-valuemin={0} aria-valuemax={100} aria-valuenow={n?.done ?? 0}>
+            <div className="h-full rounded-full bg-mint transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${n?.done ?? 0}%` }} />
+          </div>
+          <span className="display w-16 text-right text-[28px] tabular-nums">{n?.done ?? 0}%</span>
+        </div>
+        {n && (
+          <>
+            <p className="mt-3">{n.step ? `${n.step}, ` : ""}{left(n.left)}</p>
+            <p className="mt-1 text-white/70">{live.what ? `Right now: ${live.what}` : n.why}</p>
+          </>
+        )}
+      </div>
+      <div className="min-w-0">
+        <h3 className="text-[15px] text-white/70">Next</h3>
+        <ol className="mt-2 space-y-2.5">
+          {p.next.map((q, i) => (
+            <li key={i} className="flex justify-between gap-4"><span className="min-w-0">{q.title}</span><span className="shrink-0 text-white/70">about {q.minutes} min</span></li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }
 

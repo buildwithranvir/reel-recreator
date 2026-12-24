@@ -314,7 +314,9 @@ TOPICS = ["running an AI on your own laptop", "AI for exam revision", "a prompt 
 
 def practise(b, folder: Path, seed: int) -> dict:
     """One made-up moment, designed as in a real video, judged, and learned from."""
-    from . import invent
+    from . import invent, train
+    train.begin("own")
+    train.tick("Thinking of a sentence", to=0)
     pick = random.Random(seed)
     place = "full" if seed % 2 else pick.choice(["left", "right"])
     topic = pick.choice(TOPICS)
@@ -326,7 +328,8 @@ def practise(b, folder: Path, seed: int) -> dict:
         W.append([w, round(t, 2)])
         t += 0.13 + 0.052 * len(w)
     dur = round(t + 0.45, 2)
-    T = invent.invent(b, line, dur, folder, story=f"a video about {topic}", words=W, place=place, seed=seed, rounds=1)
+    T = invent.invent(b, line, dur, folder, story=f"a video about {topic}", words=W, place=place, seed=seed, rounds=1, tell=lambda t: train.tick(t.partition(":")[0].capitalize()) if train._run.get("done", 9) < 8 else None)
+    train.finish()
     best = T[0]
     ok = invent.good(best)
     mistakes([f for q in T for f in q.first])
@@ -404,9 +407,9 @@ class Learner:
                         while self.on():
                             seed = len(know()["rounds"]) + int(time.time()) % 100000 * 1000
                             folder = file().with_name("practice") / str(seed % 6)
-                            if len(know()["rounds"]) % 5 and train.step(mind, [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file()]):
+                            if train.step(mind, [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file()]):
                                 change(lambda d: d.update(steps=d.get("steps", 0) + 1))
-                                if know()["steps"] % 8:  # mostly training against the videos; now and then a sentence of its own
+                                if know()["steps"] % train.OWN:  # mostly training against the videos; now and then a sentence of its own
                                     continue
                             practise(mind, folder, seed)
             except Busy:
@@ -416,6 +419,7 @@ class Learner:
                 self.wake.wait(120)
             finally:
                 self.working, self.now = False, {}
+                train._run.clear()
 
     def public(self) -> dict:
         from . import train
@@ -423,7 +427,7 @@ class Learner:
         R = d["rounds"]
         mean = lambda L, k: round(sum(r[k] for r in L) / len(L), 2) if L else None
         part = max(5, min(20, len(R) // 3))
-        return {"train": train.public(), "on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
+        return {"train": train.public(d.get("steps", 0)), "on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
                 "good": len(d["best"]), "studied": sum(s.get("parts", 0) >= 5 for s in d["seen"].values()), "notes": d["notes"], "captions": d["captions"],
                 "mistakes": [{"do": m["do"], "n": m["n"]} for m in sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]], "wishes": d["wishes"][-6:],
                 "before": mean(R[:part], "wrong") if len(R) >= 2 * part else None, "after": mean(R[-part:], "wrong") if len(R) >= 2 * part else None}
