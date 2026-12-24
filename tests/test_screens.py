@@ -1,0 +1,119 @@
+"""The start and the end screen, the director, the showpieces and the design of the subtitles."""
+import copy
+import json
+
+import numpy as np
+import pytest
+
+from reelforge.director import assemble, brief, captions, invent, motion, screens
+from reelforge.director.listen import Said
+
+draws = pytest.mark.skipif(bool(motion.ready()), reason=motion.ready() or "ready")
+END = {"see": "s", "title": "More *AI* for you", "layout": "column", "links": [], "blocks": [
+    {"id": "a", "look": "bare", "parts": [{"id": "a1", "kind": "swarm", "text": "", "icon": "laptop"}]}, {"id": "b", "look": "bare", "parts": [{"id": "b1", "kind": "button", "text": "Subscribe", "icon": "bell"}]}],
+    "beats": [{"word": "more", "act": "change", "on": "a1", "text": "brain"}, {"word": "your", "act": "press", "on": "b1"}, {"word": "laptop", "act": "shock", "on": "a1"}]}
+LINE = "Subscribe for more AI that runs on your own laptop"
+
+
+class Writer:
+    def __init__(self, line):
+        self.line, self.asked = line, 0
+
+    def ask(self, *a, **k):
+        self.asked += 1
+        return {"line": self.line}
+
+
+def test_the_end_line_always_asks_to_subscribe_and_names_the_channel():
+    assert screens.write(Writer("More free AI every week 🚀"), "end", "", "", {"handle": "@me"}) == "Subscribe. More free AI every week. @me"
+    b = Writer("x")
+    assert screens.write(b, "end", "", "", {"ending": "Subscribe and see you soon"}) == "Subscribe and see you soon" and b.asked == 0  # their own words are taken as they are
+    assert screens.write(Writer("Can AI run without the internet?"), "start", "", "", {"handle": "@me", "ending": "Bye"}) == "Can AI run without the internet?"
+
+
+@pytest.mark.parametrize("which", ["start", "end"])
+@pytest.mark.parametrize("n", [1, 6, 20])
+def test_a_screen_lies_outside_the_speech_and_leaves_time_to_read(which, n):
+    m = screens.moment(which, " ".join(["word"] * n), 60.0)
+    assert (m.a, m.b) == ((-screens.LONG["start"], 0) if which == "start" else (60, 60 + screens.LONG["end"]))
+    assert m.a < m.words[0].a and m.words[-1].b < m.b - 1 and len({w.id for w in m.words}) == n and {w.id.split("/")[0] for w in m.words} == {which}
+
+
+def test_the_subscribe_button_has_to_be_there_pressed_and_whole():
+    assert screens.faults(END, "end") == [] and screens.faults(END, "start") == [] and screens.faults(END, "") == []
+    p = copy.deepcopy(END)
+    p["beats"].pop(1)
+    assert "nobody presses" in screens.faults(p, "end")[0]
+    p["beats"].append({"word": "laptop", "act": "burst", "on": "b"})
+    assert any("stay whole" in f for f in screens.faults(p, "end"))
+    p["blocks"].pop()
+    assert "no part of the kind" in screens.faults(p, "end")[0]
+
+
+def test_the_notes_under_a_screen_are_soft_and_fade_out():
+    for which in screens.LONG:
+        x = screens.tune(screens.LONG[which], assemble.SR, which, [0.5, 2.0], 3)
+        assert len(x) == round(screens.LONG[which] * assemble.SR) and 0.03 < np.abs(x).max() < 0.5 and abs(x[0]) < 0.01 and abs(x[-1]) < 0.01
+
+
+def test_what_happens_is_found_by_its_word():
+    assert screens.hits({"plan": END, "words": [[w, i / 2] for i, w in enumerate(LINE.split())]}) == [1.0, 3.5, 4.5]
+
+
+@draws
+def test_a_button_can_be_pressed_in_both_shapes(tmp_path):
+    p = invent.tidy(END, LINE)
+    W = [[w, 0.3 + i * 0.45] for i, w in enumerate(LINE.split())]
+    for name, (faults, sheet) in invent.look([(s, motion.Shot("studio", {"plan": p, "words": W}, 7.0, s)) for s in ("wide", "tall")], tmp_path).items():
+        assert sheet and not faults, (name, faults)
+
+
+# ---- the director
+def order(made="swarm", other="cards"):
+    pic = lambda m: {"hero": "Wi-Fi", "made": m, "icon": "wifi", "happens": [{"word": "off", "thing": "Wi-Fi", "does": "is crossed out", "to": "leftover"}, {"word": "test", "thing": "notes", "does": "flies into", "to": "AI"}]}
+    return {"means": "m", "must": [{"thing": "Wi-Fi", "word": "off"}], "title": "No internet", "one": pic(made), "two": pic(other)}
+
+
+def test_the_director_orders_only_what_can_be_drawn():
+    assert set(brief.DOES.values()) <= set(invent.ACTS) and set(brief.MADE) - {"cards", "bars"} <= set(invent.HEROES)
+    one, two = brief.ideas(order())
+    assert "icon wifi" in one and "notes flies into AI (act move_into)" in one and "leftover" not in one and one != two
+
+
+def test_two_pictures_are_never_made_the_same_way():
+    class B:
+        def ask(self, *a, **k):
+            return order("core", "core")
+    q = brief.direct(B(), "my wifi is off this is a test", "script")
+    assert q["one"]["made"] != q["two"]["made"]
+
+
+def test_a_broken_answer_of_the_director_leaves_the_moment_to_the_designer():
+    class B:
+        def ask(self, *a, **k):
+            raise ValueError
+    assert brief.video(B(), [{"id": "1", "text": "some words here", "place": "full"}], "s") == {}
+
+
+# ---- the showpieces are there to learn from, not to be used
+def test_a_showpiece_is_never_taken_as_it_is():
+    for name, m in invent.masters().items():
+        assert invent.copied(m["plan"]), name
+    assert not invent.copied(invent.tidy(END, LINE))
+
+
+# ---- the subtitles
+def test_the_letters_of_a_strong_word_follow_what_it_says():
+    d = captions.Design({"come": {"pop": 1}, "letters": {"sans": 1}}, (0.2, 0.3, 1.0), seed=1, feels={"a": "money", "b": "warning"})
+    a, b = d.strong("a", False), d.strong("b", False)
+    assert a["look"] in captions.LOOKS["money"] and b["look"] in captions.LOOKS["warning"]
+
+
+def test_every_look_can_be_painted_in_every_moment():
+    from reelforge.director import polish
+    for look in captions.PAINT:
+        pic = np.full((400, 900, 3), 90, np.uint8)
+        w = {"t": "easy", "font": captions.FONTS["sans"][0], "size": 120, "track": -0.03, "key": 1, "x": 200, "y": 240, "a": 0, "b": 60, "look": look, "come": "pop", "tone": (0.2, 0.4, 1.0), "from": 0}
+        for f in (0, 3, 30):
+            polish.write(pic, [w], f)
+        assert pic.std() > 3, look

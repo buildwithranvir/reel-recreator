@@ -183,3 +183,25 @@ html, body { background: transparent; overflow: hidden; }
 [data-world] .st-block.bare .st-p.icon { color: var(--accent); } .st-block.bare:has(> .st-in > .st-p.icon:only-child) > .st-name { font-size: 1.35em; padding-top: 0; }
 /* dark worlds: cards stand clearly off the ground, also when another one is lit */
 [data-world][data-mode="dark"] { --lift: 15%; } [data-world][data-mode="dark"]:not([data-world="cobalt"]) .st-block:is(.card, .window, .pill, .phone) { --card: color-mix(in srgb, var(--accent) var(--lift), color-mix(in srgb, var(--ground) 84%, #56566a)); --card2: color-mix(in srgb, var(--accent) 20%, color-mix(in srgb, var(--ground) 76%, #6a6a80)); --soft: color-mix(in srgb, var(--ink) 74%, var(--accent)); }
+/* things of light and points, and the space behind */
+.st-matter { position: relative; } .st-p:is(.swarm, .core, .layers, .field, .coins, .globe) { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; } .st-p.layers { flex-direction: row; gap: 26px; }
+.st-p:is(.core, .field, .coins, .globe, .layers) > .st-t { font-weight: 700; font-size: 1.5em; }
+.st-lay:is(.orbit, .poster) > :first-child .st-matter { zoom: 1.28; } .st-lay:is(.orbit, .poster) > .st-block.pill { width: max-content; }
+.st-names { display: flex; flex-direction: column; text-align: left; } .st-names span { flex: 1; display: flex; align-items: center; font-weight: 600; font-size: 1.25em; line-height: 1.15; white-space: nowrap; }
+.st-block:has(> .st-in > .st-p:is(.swarm, .core, .layers, .field, .coins, .globe)) { width: max-content; max-width: none; min-width: 0; }
+.st-block:is(.card, .window, .solid, .phone) .st-matter { zoom: .62; } .st-block.solid .st-matter { --accent: var(--on-accent); }
+.st-lay.orbit { display: grid; grid-template-columns: auto auto auto; grid-template-rows: auto auto; gap: 40px 0; align-items: center; justify-items: center; }
+.st-lay.orbit > :nth-child(1) { grid-area: 1 / 2 / 3 / 3; z-index: 0; } .st-lay.orbit > :nth-child(n+2) { z-index: 1; }
+.st-lay.orbit > :nth-child(2) { grid-area: 1 / 1; margin-right: -46px; align-self: end; } .st-lay.orbit > :nth-child(3) { grid-area: 2 / 3; margin-left: -46px; align-self: start; }
+.st-lay.orbit > :nth-child(4) { grid-area: 1 / 3; margin-left: -20px; align-self: start; } .st-lay.orbit > :nth-child(5) { grid-area: 2 / 1; margin-right: -20px; align-self: end; }
+.st-lay.poster { display: grid; grid-template-columns: auto auto; gap: 26px 0; align-items: center; justify-items: start; } .st-lay.poster > :nth-child(1) { grid-column: 1; grid-row: 1 / span 5; z-index: 0; } .st-lay.poster > :nth-child(n+2) { grid-column: 2; margin-left: -34px; z-index: 1; }
+.st-lay:is(.orbit, .poster) > .st-block.medium:nth-child(n+2) { width: 390px; }
+.st-behind { position: absolute; text-align: center; line-height: .9; white-space: nowrap; color: var(--accent); pointer-events: none; opacity: 0; } .st-behind span { opacity: .15; } [data-mode="light"] .st-behind span { opacity: .13; }
+[data-letters="condensed"] .st-behind { font-family: "Condensed", sans-serif; } [data-letters="grotesk"] .st-behind { font-family: "Grotesk", sans-serif; }
+.st-shock { position: absolute; border-radius: 50%; border: solid color-mix(in srgb, var(--accent) 80%, white); pointer-events: none; }
+
+.st-lay.tall .st-block:is(.card, .solid) .st-p.layers { flex-direction: column; } .st-p:not(:only-child) > .st-matter { zoom: .5; }
+.st-lay.tall .st-p:not(:only-child) > .st-matter { zoom: .38; }
+.st-p.button { display: inline-flex; align-items: center; justify-content: center; gap: 18px; align-self: center; padding: 24px 50px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 1.7em; white-space: nowrap; box-shadow: 0 2px 0 rgb(255 255 255 / .28) inset, 0 16px 44px -16px var(--accent); }
+.st-block.solid .st-p.button { background: var(--on-accent); color: var(--accent); } .st-block .st-p.button .st-ic, .st-block.solid .st-p.button .st-ic { background: none !important; border: 0; box-shadow: none !important; color: inherit; width: 1.1em; height: 1.1em; padding: 0; } .st-p.button .st-ic svg { width: 100%; height: 100%; } .st-p.button + .st-p { margin-top: 18px; }
+.st-mouse { position: absolute; width: 74px; height: 74px; z-index: 9; filter: drop-shadow(0 5px 8px rgb(0 0 0 / .35)); } .st-ring-out { position: absolute; border: 4px solid var(--accent); border-radius: 999px; translate: -50% -50%; }

@@ -3,13 +3,16 @@
 // props: {plan, words: [[word, seconds], ...]}
 // plan: {title: "It *forgets* you", layout, blocks: [{id, look, name, icon, size, parts: [{id, kind, text, icon, n, value}]}], links: [{from, to, look}], beats: [{word, act, on, to, value, text}]}
 import { icon, known } from "./parts.js";
+import { matter, space, MATTER } from "./matter.js";
 
 const flat = (x) => String(x).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 export default ({ plan, words = [], corner = false }, c) => {
   const { hand, world, el, svg, ease, clamp, lerp, spring, rnd, at, count, typed, tall, dur, out, place } = c;
   let box = c.box;
-  const P = structuredClone(plan), nodes = {}, A = []; // everything that moves
+  const P = structuredClone(plan);
+  if (tall && ["orbit", "poster"].includes(P.layout)) P.layout = "column"; // no width to stand next to each other
+  const nodes = {}, A = []; // everything that moves
   const css = (e, o) => (Object.assign(e.style, o), e);
 
   // ---- time: when a word is said. The nth beat on the same word takes its nth saying
@@ -21,7 +24,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   };
 
   // ---- things that move: every property is a list of small moves on a clock
-  const REST = { x: 0, y: 0, s: 1, r: 0, o: 1, blur: 0, dim: 0, glow: 0 };
+  const REST = { x: 0, y: 0, s: 1, r: 0, rx: 0, ry: 0, o: 1, blur: 0, dim: 0, glow: 0 };
   const SHAPE = { out: ease.out, soft: ease.soft, in: ease.in, io: ease.io, line: ease.line };
   const mover = (e, base = {}) => {
     const q = { e, base: { ...REST, ...base }, tw: {}, paint: [] };
@@ -48,7 +51,7 @@ export default ({ plan, words = [], corner = false }, c) => {
       const o = clamp(v.o) * (1 - 0.38 * clamp(v.dim));
       e.style.visibility = o < 0.004 ? "hidden" : "";
       e.style.opacity = o.toFixed(3);
-      e.style.transform = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px) rotate(${v.r.toFixed(2)}deg) scale(${v.s.toFixed(4)})`;
+      e.style.transform = `translate(${v.x.toFixed(2)}px,${v.y.toFixed(2)}px)${Math.abs(v.rx) + Math.abs(v.ry) > 0.05 ? ` perspective(1100px) rotateX(${v.rx.toFixed(2)}deg) rotateY(${v.ry.toFixed(2)}deg)` : ""} rotate(${v.r.toFixed(2)}deg) scale(${v.s.toFixed(4)})`;
       e.style.filter = v.blur > 0.15 ? `blur(${v.blur.toFixed(1)}px)` : "";
       if ("glow" in q.tw) e.style.setProperty("--glow", clamp(v.glow).toFixed(3));
       for (const f of q.paint) f(t, v);
@@ -77,7 +80,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   // how the things come in: the same way within one graphic, another way in the next
   const COME = {
     rise: () => ({ y: 46, s: 0.965 }), fall: () => ({ y: -54, s: 0.97 }), side: (k) => ({ x: k % 2 ? 90 : -90, s: 0.98 }),
-    settle: () => ({ s: 1.13, blur: 12 }), grow: () => ({ s: 0.9, y: 10 }),
+    settle: () => ({ s: 1.13, blur: 12 }), swing: (k) => ({ ry: k % 2 ? -62 : 62, x: k % 2 ? 70 : -70, s: 0.94 }), unfold: () => ({ rx: -70, y: 40, s: 0.96 }), grow: () => ({ s: 0.9, y: 10 }),
   };
   const stage = el("div", "st-stage", world);
   const inner = el("div", `st-lay ${P.layout || "row"}${tall ? " tall" : ""}`, stage);
@@ -89,6 +92,10 @@ export default ({ plan, words = [], corner = false }, c) => {
       if (p.icon && p.icon !== "none") tint(el("span", "st-ic", e), p.icon);
       q.text = el("span", "st-t", e, p.text);
       q.mark = el("span", "st-mark", e);
+    },
+    button(e, p, q) {
+      if (p.icon && p.icon !== "none") tint(el("span", "st-ic", e), p.icon);
+      q.text = el("span", "st-t", e, p.text);
     },
     text(e, p, q) {
       q.text = el("span", "st-t display", e, p.text);
@@ -177,6 +184,20 @@ export default ({ plan, words = [], corner = false }, c) => {
     q.pen = svg("path", { d: p.text, pathLength: 1 }, s);
   };
 
+  // things of light and points; what is written on floating layers stands next to them
+  for (const kind of MATTER) KIND[kind] = (e, p, q) => {
+    const names = kind === "layers" ? String(p.text || "").split("|").map((x) => x.trim()).filter(Boolean).slice(0, 7) : [];
+    const n = names.length > 1 ? names.length : p.n;
+    const host = el("div", "st-matter", e);
+    q.matter = matter(kind, host, { ...p, n });
+    q.matter.tight = !!c.clear;
+    q.steps = kind === "coins" ? clamp(Math.round(+n || 7), 1, 12) : 0; // half a coin is no coin
+    q.fill = kind === "swarm" ? null : value(p, 100);
+    if (names.length > 1) css((q.names = el("div", "st-names", e)), { height: Math.min(420 * 0.23, (420 * 0.72) / names.length) * names.length + "px" });
+    if (names.length > 1) q.bits = [...names].reverse().map((x) => el("span", "", q.names, x)); // the first one lies at the bottom
+    else if (p.text && kind !== "swarm") q.text = el("span", "st-t", e, p.text);
+  };
+
   const blocks = (P.blocks || []).slice(0, 6);
   blocks.forEach((b, i) => {
     const e = el("div", `st-block ${b.look || "card"} ${b.size || "medium"}`, inner), q = mover(e, { o: 0, blur: 7, ...COME[P.enter]?.(blocks.indexOf(b)) || COME.rise() });
@@ -258,6 +279,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   const rooms = corner && !tall && place === "full"
     ? [{ ...box, h: c.h - edge - box.y, k: 1 }, { ...box, w: c.w - edge - 20 - box.x, k: 0.97 }, { ...box, x: edge + 20, w: c.w - 2 * edge - 40, k: 1.06 }]
     : [{ ...box, k: 1 }];
+  if (["orbit", "poster"].includes(P.layout)) ways.length = 1;
   if (hand.air !== 1) inner.style.gap = parseFloat(getComputedStyle(inner).rowGap) * hand.air + "px " + parseFloat(getComputedStyle(inner).columnGap) * hand.air + "px";
   if (few) {
     const top = (tall ? 2.4 : 2.3) * hand.size, tries = ways.flatMap((way, i) => wides.flatMap((wide, n) => {
@@ -302,6 +324,25 @@ export default ({ plan, words = [], corner = false }, c) => {
     css(glass, { left: box.x + (box.w - Math.max(w, box.w * 0.8)) / 2 - g + "px", top: top - g + "px", width: Math.max(w, box.w * 0.8) + 2 * g + "px", height: h + 2 * g + "px" });
   }
 
+  // ---- the space behind: a huge see-through word, and a floor, dust, rings or rays
+  let depth = null, giant = null;
+  const hits = [];
+  if (!c.clear && place === "full") {
+    if (["floor", "dust", "rings", "rays"].includes(P.space)) depth = space(P.space, world, { w: c.w, h: c.h, hits, mid: [(room.x + room.w / 2) / c.w, (room.y + room.h / 2) / c.h] });
+    const word = String(P.behind || "").trim().slice(0, 14);
+    if (word) {
+      giant = el("div", "st-behind display", null, word);
+      giant.dataset.loose = 1;
+      world.insertBefore(giant, stage);
+      css(giant, { left: 0, width: c.w + "px", fontSize: "400px" });
+      const s = el("span", "", null, word);
+      giant.textContent = "", giant.append(s);
+      css(giant, { fontSize: Math.min(tall ? 420 : 620, (400 * c.w * 0.93) / s.offsetWidth) + "px" });
+      css(giant, { top: room.y + room.h * 0.52 - giant.offsetHeight / 2 + "px" });
+    }
+  }
+  for (const q of Object.values(nodes)) if (q.matter) q.matter.zoom(Z * 1.4);
+
   // ---- where everything lies at rest, measured once
   const base = stage.getBoundingClientRect(), k0 = base.width / iw || 1;
   for (const id in nodes) {
@@ -324,6 +365,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     prev = b.t;
   }
   beats.sort((m, n) => m.t - n.t);
+  for (const b of beats) if (["send", "burst", "shock", "good", "bad", "change", "fill"].includes(b.act)) hits.push(b.t + (b.act === "send" ? 0.85 : 0));
   // coming in: on its own "show" beat, else with its block; a block without one comes in with the first ones
   const first = (id) => beats.find((b) => b.act === "show" && b.on === id)?.t;
   const used = (q) => Math.min(...[q, ...(q.parts || [])].flatMap((m) => beats.filter((b) => (b.on === m.id && b.act !== "show") || b.to === m.id).map((b) => b.t)), Infinity);
@@ -335,7 +377,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     let t = early.includes(q) ? 0.15 + 0.16 * n0++ : own;
     t = Math.min(t, Math.max(0.1, Math.min(used(q), ...kids) - 0.45)); // it is there before something happens to it
     q.t0 = t;
-    q.to({ o: 1, blur: 0 }, t, 0.45 * hand.pace, "soft").to({ x: 0, y: 0, s: 1 }, t, 0.95 * hand.pace, "spring");
+    q.to({ o: 1, blur: 0 }, t, 0.45 * hand.pace, "soft").to({ x: 0, y: 0, s: 1, rx: 0, ry: 0 }, t, 0.95 * hand.pace, "spring");
     let k = 0;
     for (const m of q.parts) {
       const s = first(m.id);
@@ -413,12 +455,12 @@ export default ({ plan, words = [], corner = false }, c) => {
         if (lit && lit !== q) lit.to({ glow: 0 }, t, 0.4, "soft");
         q.to({ glow: 1 }, t, 0.45, "soft");
         lit = q;
-        const nextLook = beats.slice(i + 1).find((x) => !near.has(nodes[x.on]) || (nodes[x.on] === q && ["drop", "hide", "move_into"].includes(x.act)) || (x.to && !near.has(nodes[x.to])));
+        const nextLook = beats.slice(i + 1).find((x) => !near.has(nodes[x.on]) || (nodes[x.on] === q && ["drop", "hide", "move_into", "burst"].includes(x.act)) || (x.to && !near.has(nodes[x.to])));
         if (nextLook) for (const m of all) m.to({ dim: 0 }, Math.max(t + 0.5, nextLook.t - 0.2), 0.4, "soft");
         else for (const m of all) m.to({ dim: 0 }, Math.max(t + 1.6, out - 1.3), 0.5, "soft"); // at the end the whole picture is seen once more
         return pulse(q, t);
       }
-      case "good": case "bad": badge(q, t, b.act === "good"); if (b.act === "bad") for (let k = 0; k < 6; k++) q.to({ x: (k % 2 ? -1 : 1) * 9 * (1 - k / 6) }, t + k * 0.06, 0.06, "io"); q.to({ x: 0 }, t + 0.36, 0.1); return b.act === "good" ? pulse(q, t) : null;
+      case "good": case "bad": for (const m of [q, ...(q.parts || [])]) if (m.matter) m.matter.tones.push({ t, good: b.act === "good" }); if (!q.matter && !(b.act && q.b?.look === "bare" && (q.parts || []).some((m) => m.matter))) badge(q, t, b.act === "good"); if (b.act === "bad") for (let k = 0; k < 6; k++) q.to({ x: (k % 2 ? -1 : 1) * 9 * (1 - k / 6) }, t + k * 0.06, 0.06, "io"); q.to({ x: 0 }, t + 0.36, 0.1); return b.act === "good" ? pulse(q, t) : null;
       case "shake": for (let k = 0; k < 9; k++) q.to({ x: (k % 2 ? -1 : 1) * 12 * (1 - k / 9), r: (k % 2 ? 1 : -1) * 0.8 * (1 - k / 9) }, t + k * 0.06, 0.06, "io"); return q.to({ x: 0, r: 0 }, t + 0.54, 0.1);
       case "fill": case "empty": {
         const L = q.fill !== null && q.fill !== undefined ? [q] : (q.parts || []).filter((m) => m.fill !== null && m.fill !== undefined);
@@ -430,6 +472,41 @@ export default ({ plan, words = [], corner = false }, c) => {
         q.e.classList.add("st-loose");
         q.to({ x: s * 30, r: s * 5 }, t, 0.25, "in").to({ y: y0 + (ih - q.at0.y) + 420 / Z }, t + 0.18, 0.75, "in").to({ x: s * 130, r: s * 26 }, t + 0.25, 0.75, "line").to({ o: 0 }, t + 0.72, 0.2);
         return gone(q, t);
+      }
+      case "burst": { // breaks into points of light and is gone
+        const L = [q, ...(q.parts || [])].filter((m) => m.matter);
+        for (const m of L) m.matter.bursts.push(t);
+        q.e.classList.add("st-loose");
+        if (L.length && q.matter) q.to({ o: 0 }, t + 0.7, 0.15);
+        else {
+          const cv = el("canvas", "", top), pad = 260, g = cv.getContext("2d"), a = q.at0, N = Math.round(clamp((a.w * a.h) / 190, 160, 900)), ink = getComputedStyle(world).getPropertyValue("--accent");
+          cv.width = (a.w + 2 * pad) * 1.5, cv.height = (a.h + 2 * pad) * 1.5;
+          css(cv, { position: "absolute", left: a.x - pad + "px", top: a.y - pad + "px", width: a.w + 2 * pad + "px", height: a.h + 2 * pad + "px" });
+          mover(cv).paint.push((x) => {
+            const k = (x - t) / 1.05;
+            g.clearRect(0, 0, cv.width, cv.height);
+            if (k <= 0 || k >= 1) return;
+            g.fillStyle = ink;
+            for (let j = 0; j < N; j++) {
+              const u = rnd(j * 1.3), v = rnd(j * 2.9), e = ease.soft(k), th = Math.atan2(v - 0.5, (u - 0.5) * (a.w / a.h)) + (rnd(j * 7) - 0.5) * 0.9, far = pad * 0.95 * e * (0.25 + 0.75 * rnd(j * 5));
+              const r = (1.6 + 3.4 * rnd(j * 3)) * (1 - k);
+              g.globalAlpha = (1 - k) * (0.5 + 0.5 * rnd(j));
+              g.beginPath(), g.arc((pad + u * a.w + Math.cos(th) * far) * 1.5, (pad + v * a.h + Math.sin(th) * far + 60 * k * k) * 1.5, r * 1.5, 0, 6.3), g.fill();
+            }
+            g.globalAlpha = 1;
+          });
+          q.to({ s: 1.06 }, t, 0.09, "out").to({ o: 0, s: 1.14, blur: 14 }, t + 0.07, 0.2, "soft");
+        }
+        return gone(q, t);
+      }
+      case "shock": { // a ring of light runs out of it over the whole picture
+        const e = el("i", "st-shock", top), a = q.at0;
+        css(e, { left: a.cx + "px", top: a.cy + "px" });
+        mover(e).paint.push((x) => {
+          const k = clamp((x - t) / 0.95), r = ease.soft(k) * (c.clear ? Math.min(iw, ih) * 0.5 : Math.max(iw, ih) * 0.95);
+          css(e, { width: 2 * r + "px", height: 2 * r + "px", margin: `${-r}px`, opacity: k > 0 && k < 1 ? (0.75 * (1 - k) ** 1.6).toFixed(3) : 0, borderWidth: (2 + 12 * (1 - k)).toFixed(1) + "px" });
+        });
+        return pulse(q, t, 1.7);
       }
       case "hide": q.to({ o: 0, s: 0.94, blur: 8 }, t, 0.4, "in"); return gone(q, t);
       case "strike": {
@@ -472,10 +549,25 @@ export default ({ plan, words = [], corner = false }, c) => {
         return pulse(q, t);
       }
       case "change": { // turns into something else on the spot
+        const M = [q, ...(q.parts || [])].find((m) => m.kind === "swarm");
+        if (M && b.text) return M.matter.morphs.push({ t, text: b.text });
         const name = q.text || q.num || q.name;
         if (b.text && name) (q.swaps ||= []).push({ t, e: name, text: b.text });
         else if (b.text && q.pic && known(b.text)) (q.swaps ||= []).push({ t, e: q.pic, icon: b.text });
         return pulse(q, t + 0.16);
+      }
+      case "press": { // a mouse comes in, clicks, and light runs out of the thing
+        const a = q.at0, e = el("div", "st-mouse", top), x = a.cx + a.w * 0.24, y = a.cy + a.h * 0.16;
+        e.innerHTML = '<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M5 2.5 L5 19 L9.4 15.2 L12.1 21.4 L15 20.1 L12.3 14.1 L18 13.6 Z" fill="#fff" stroke="#111" stroke-width="1.3" stroke-linejoin="round"/></svg>';
+        const from = Math.max(0.1, t - 0.75);
+        css(e, { left: x + "px", top: y + "px" });
+        mover(e, { o: 0, x: 300, y: 230 }).to({ o: 1 }, from, 0.2).to({ x: 0, y: 0 }, from, t - from, "io").to({ s: 0.8 }, t - 0.02, 0.09, "io").to({ s: 1 }, t + 0.1, 0.35, "spring").to({ o: 0 }, t + 1.2, 0.35, "in");
+        for (let k = 0; k < 2; k++) {
+          const r = css(el("i", "st-ring-out", top), { left: a.cx + "px", top: a.cy + "px", width: a.w + "px", height: a.h + "px" });
+          mover(r, { o: 0, s: 1 }).to({ o: 0.9 }, t + 0.04 + k * 0.13, 0.05).to({ s: 1.5 + k * 0.35 }, t + 0.04 + k * 0.13, 0.8, "out").to({ o: 0 }, t + 0.2 + k * 0.13, 0.6, "soft");
+        }
+        q.to({ s: 0.9 }, t, 0.09, "io").to({ s: 1.06 }, t + 0.1, 0.5, "spring");
+        return q.to({ glow: 1 }, t + 0.05, 0.2, "soft");
       }
       case "zoom_to": return c.clear ? pulse(q, t, 1.4) : looks.push({ t, q });
       case "spin": return q.to({ r: 360 }, t, 0.9, "io");
@@ -513,7 +605,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   const level = (q, t) => {
     let v = 0;
     const L = [{ t: q.t0 + 0.1, v: q.fill }, ...(q.fills || [])];
-    for (const f of L) v = lerp(v, f.v, at(t, f.t, f.d || 1.15, ease.io));
+    for (const f of L) v = lerp(v, q.steps ? (Math.round((f.v / 100) * q.steps) / q.steps) * 100 : f.v, at(t, f.t, f.d || 1.15, ease.io));
     q.runs = L.some((f) => f.d && t > f.t && t < f.t + f.d);
     return v;
   };
@@ -525,6 +617,12 @@ export default ({ plan, words = [], corner = false }, c) => {
   for (const id in nodes) {
     const q = nodes[id];
     if (q.kind === "block") continue;
+    if (q.matter) {
+      q.matter.t0 = q.t0;
+      q.matter.level = (t) => (q.fill === null ? 1 : level(q, t) / 100);
+      q.paint.push((t, v) => q.matter.draw(t, clamp(v.o) * (q.of.v ? clamp(q.of.v.o) : 1)));
+      if (q.bits) q.bits.forEach((b, i, L) => mover(b, { o: 0, x: 26 }).to({ o: 1, x: 0 }, q.t0 + 0.5 + (L.length - 1 - i) * 0.16, 0.6, "out"));
+    }
     if (q.bar) q.paint.push((t) => {
       const v = level(q, t);
       q.bar.style.width = v.toFixed(2) + "%";
@@ -569,7 +667,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     if (q.kind === "chips" || q.kind === "icons" || q.kind === "code" || q.kind === "page") q.bits.forEach((b, i) => mover(b, { o: 0, y: 14 }).to({ o: 1 }, q.t0 + 0.1 + i * 0.1, 0.3).to({ y: 0 }, q.t0 + 0.1 + i * 0.1, 0.7, "spring"));
   }
   // ---- the picture stays in balance: when something comes or goes, what is there moves to the middle and uses the room
-  const pan = mover(el("div"), {}), whenOut = (q) => Math.min(...beats.filter((b) => b.on === q.id && ["hide", "drop", "move_into"].includes(b.act)).map((b) => b.t + 0.3), Infinity);
+  const pan = mover(el("div"), {}), whenOut = (q) => Math.min(...beats.filter((b) => b.on === q.id && ["hide", "drop", "move_into", "burst"].includes(b.act)).map((b) => b.t + 0.3), Infinity);
   const life = blocks.map((b) => {
     const q = nodes[b.id], ends = q.parts.map(whenOut), bare = b.look === "bare" && !b.name && ends.length;
     return { q, a: q.t0, z: Math.min(whenOut(q), bare ? Math.max(...ends) : Infinity) };
@@ -623,7 +721,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     for (const id in nodes) {
       if (eye.v?.k > 0.03) break; // on purpose partly outside
       const q = nodes[id];
-      if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose")) continue;
+      if (!q.v || q.v.o < 0.5 || q.e.classList.contains("st-loose") || q.of?.e.classList.contains("st-loose")) continue;
       if (life.some((x) => x.q === q && x.z <= t)) continue; // an unboxed group whose contents have all left
       for (const e of [q.text, q.num, q.name]) if (e && e.scrollWidth > e.clientWidth + 3 && getComputedStyle(e).display !== "inline") bad.push(`the text "${e.textContent.slice(0, 30)}" in ${id} is too long for its place`);
       const r = q.e.getBoundingClientRect();
@@ -641,6 +739,8 @@ export default ({ plan, words = [], corner = false }, c) => {
       css(glass, { opacity: clamp(t / 0.25).toFixed(3), transform: `translateY(${((1 - k) * 60).toFixed(1)}px) scale(${lerp(0.94, 1, k).toFixed(4)})` });
     }
     for (const q of A) q.draw(t);
+    if (depth) depth(t);
+    if (giant) css(giant, { opacity: (at(t, 0.1, 1.1, ease.soft) * (1 - 0.7 * eye.v.k)).toFixed(3), transform: `translateX(${lerp(70, -50, clamp(t / dur)).toFixed(1)}px) scale(${lerp(1.06, 1, at(t, 0.1, 1.6)).toFixed(4)})` });
     let { x: px, y: py, s: ps } = pan.v;
     const k = eye.v.k, l = looks.find((q) => t >= q.t - 0.01 && t <= (q.till ?? -1));
     if (k > 0.001 && l) {

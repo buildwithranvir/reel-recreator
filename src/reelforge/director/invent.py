@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from . import doing, learn, motion, train
+from . import brief, doing, learn, motion, screens, train
 
 log = logging.getLogger(__name__)
 
@@ -33,16 +33,20 @@ SCRIPT = """You are a motion designer. You turn one spoken moment into a plan th
 "title": the message in 2 to 6 words, as a person would say it, with *stars* around the one or two words that matter. It says what it MEANS for the viewer ("You pay for it *twice*"), never just a topic ("Subscription costs").
 "ground": what everything stands on: paper (light), grid (light, with fine lines), night (dark, one coloured light), glow (dark, large soft light in the middle), colour (the accent colour itself, for a strong statement).
 "letters": of the title: bold, serif (elegant), mono (technical).
-"layout": row (side by side), column (one below the other), split (two sides against each other), hub (the first block in the middle, the others around it), steps (a staircase, for things in order), grid (four or six alike), center (one block only).
+"layout": row (side by side), column (one below the other), split (two sides against each other), hub (the first block in the middle, the others around it), steps (a staircase, for things in order), grid (four or six alike), center (one block only), orbit (the first block huge in the middle, up to four small ones around it, partly in front of it), poster (the first block huge on the left, the others stacked in front of its edge).
+"space": the depth behind everything. floor (a shining grid that runs to the horizon: technology, building), dust (points of light: ideas, memory, night), rings (circles around the middle: one thing that reaches everything), rays (light from the middle: a win, a shock), none (calm).
+"behind": ONE spoken word or number, giant and see-through behind everything, or empty. Only when one word carries the sentence, and never the same as something in front.
 "blocks", 1 to 6: the things on screen, ids a, b, c, d, e, f.
   look: card, window (a program or website), phone, pill (one short line), solid (filled with the accent colour, for the one that matters most), bare (no box around it).
   said: the words of the spoken moment that this block shows, copied exactly. A block for which there are no words does not belong here.
   name: 1 to 3 words. icon. size: small, medium, large. A block with only a name and an icon is a fine station in a flow.
   parts, 0 to 5, what is inside, top to bottom. Their ids are the block's letter and their number: a1, a2, ...
-    row (icon + up to 5 words) · bubble_me, bubble_ai (chat messages) · input (a prompt that types itself) · page (a document; n lines) · code (lines divided by |) · icons (icon names divided by |) · icon (one big one) · chips (short words divided by |) · text (2 to 4 big words) · tiles (n small squares, for many of something; value: how many percent are lit) · meter (a bar; value 0 to 100) · number (a number that was SAID, counts up) · ring (a percentage that was SAID) · wave (sound) · trend (a line; value 100 climbs, 0 falls) · bars (two to five things compared by the length of their bars: "Paid model 90|Yours 60"; the numbers set the length and are not shown) · huge (ONE to THREE words or a number that was said, as large as the picture allows; alone in a bare block) · draw (a simple line drawing that draws itself, for a thing no icon shows: SVG path commands in a square of 100 by 100)
+    row (icon + up to 5 words) · button (one or two words on something to press, with its icon) · bubble_me, bubble_ai (chat messages) · input (a prompt that types itself) · page (a document; n lines) · code (lines divided by |) · icons (icon names divided by |) · icon (one big one) · chips (short words divided by |) · text (2 to 4 big words) · tiles (n small squares, for many of something; value: how many percent are lit) · meter (a bar; value 0 to 100) · number (a number that was SAID, counts up) · ring (a percentage that was SAID) · wave (sound) · trend (a line; value 100 climbs, 0 falls) · bars (two to five things compared by the length of their bars: "Paid model 90|Yours 60"; the numbers set the length and are not shown) · huge (ONE to THREE words or a number that was said, as large as the picture allows; alone in a bare block) · draw (a simple line drawing that draws itself, for a thing no icon shows: SVG path commands in a square of 100 by 100)
+    THINGS WITH DEPTH, made of light and points. They look best huge, alone in a bare block, as the hero:
+    swarm (a thousand points that fly together into the shape of "icon", or of a word of up to 8 letters in "text"; "change" lets them fly apart into another icon name or word) · core (a living ball of light: an AI model, a brain, energy; value: how awake it is) · layers (glass plates floating above each other, names divided by |, the lowest first; value: how many percent are lit, from below) · field (a plain of hundreds of points up to the horizon, for many people, words or sums; value: how many percent shine) · coins (a tower of n coins, for money; empty lets them fly away) · globe (the earth with lights travelling over it: internet, the whole world; value: how much travels)
 "links": lines between blocks. look: line, or flow (something keeps running through it).
 "beats", 5 to 12, in the order of the words. word: the spoken word it happens on. on: a block or part.
-    show (appears only now) · focus (lights up, the rest goes dark) · send (something travels from "on" to "to") · move_into (flies into "to" and is gone) · drop (loses its hold and falls out) · hide · fill, empty (meter, tiles or ring, to "value") · change (its writing turns into "text") · good (green tick) · bad (red cross) · strike (crossed out) · copies (value: how many) · shake · grow · shrink · zoom_to (the camera moves close to it for a moment and then back; at most twice, for a detail that has to be read) · spin (turns once) · float (hovers from now on)
+    show (appears only now) · focus (lights up, the rest goes dark) · send (something travels from "on" to "to") · move_into (flies into "to" and is gone) · drop (loses its hold and falls out) · hide · fill, empty (meter, tiles or ring, to "value") · change (its writing turns into "text") · good (green tick) · bad (red cross) · strike (crossed out) · copies (value: how many) · press (a mouse comes in and clicks it) · shake · grow · shrink · zoom_to (the camera moves close to it for a moment and then back; at most twice, for a detail that has to be read) · spin (turns once) · float (hovers from now on) · burst (breaks into points of light and is gone) · shock (a ring of light runs out of it over the picture, for THE word of the sentence; at most twice)
 CRAFT
 - LITERAL: what stands on screen are the speaker's own words and the things they name (Hindi turned into simple English), each one coming on the word that names it. Nothing that was not said: no other subject, no other tool, no made-up file or question.
 - ONE HERO: one thing is far larger than all the rest: the number or price that was said, the one word that matters (huge, number), or the thing the sentence is about. Everything else is small and serves it.
@@ -61,16 +65,18 @@ CRAFT
 - Show the mistake or the point itself as a picture of real things, never as words like "Error", "Processing" or "Garbled output".
 - Never the same words twice. Only numbers that were said. Before and after look clearly different."""
 
-ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink", "zoom_to", "spin", "float"]
-LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies"}
-LEAVES = {"drop", "hide", "move_into"}
-KINDS = ["row", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend", "bars", "huge", "draw"]
-FILLS = {"meter", "tiles", "ring"}
-WORDLESS = {"wave", "icon", "page", "tiles", "meter", "trend", "ring"}
+ACTS = ["show", "focus", "send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "shake", "grow", "shrink", "zoom_to", "spin", "float", "burst", "shock", "press"]
+LASTING = {"send", "move_into", "drop", "hide", "fill", "empty", "change", "good", "bad", "strike", "copies", "burst", "press"}
+LEAVES = {"drop", "hide", "move_into", "burst"}
+KINDS = ["row", "button", "bubble_me", "bubble_ai", "input", "page", "code", "icons", "icon", "chips", "text", "tiles", "meter", "number", "ring", "wave", "trend", "bars", "huge", "draw", "swarm", "core", "layers", "field", "coins", "globe"]
+MATTER = {"swarm", "core", "layers", "field", "coins", "globe"}  # made of light and points, with depth
+FILLS = {"meter", "tiles", "ring", "core", "layers", "field", "coins", "globe"}
+WORDLESS = {"wave", "icon", "page", "tiles", "meter", "trend", "ring", "core", "layers", "field", "coins", "globe"}
+SPACES = ["none", "floor", "dust", "rings", "rays"]
 BLOCKS = "abcdef"
 GROUNDS = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "colour": "dark"}
 FORMS = ["number", "comparison", "steps", "cause", "many", "screen", "statement", "question", "call"]
-ENTER = ["rise", "side", "settle", "grow", "fall"]  # how the things of a graphic come in; the engine draws it
+ENTER = ["rise", "side", "settle", "grow", "fall", "swing", "unfold"]  # how the things of a graphic come in; the engine draws it
 LETTERS = ["bold", "serif", "mono"]
 BESIDE = """
 
@@ -138,12 +144,12 @@ def honest(text: str, said: set[float]) -> str:
     return new if new == text or re.search(r"[^\W\d_]{3,}", new) else ""
 
 
-HEROES = ["huge", "number", "icon", "ring", "draw"]
+HEROES = ["huge", "number", "icon", "ring", "draw", "swarm", "core", "layers", "field", "coins", "globe"]
 
 
-def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bool = False) -> dict:
+def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bool | str = False) -> dict:
     """The only form an answer can have. The words are the ones really spoken, so nothing can be tied to a word that is not there.
-    hero: the first block is one huge thing without a box. small: beside the speaker one block with up to four parts fits, or two with up to two."""
+    hero: the first block is one huge thing without a box, of this kind when it is named. small: beside the speaker one block with up to four parts fits, or two with up to two."""
     heard = list(dict.fromkeys(w for w in map(plain, line.split()) if w))
     obj = lambda p, need=None: {"type": "object", "additionalProperties": False, "required": list(p) if need is None else need, "properties": p}
     text = lambda n: {"type": "string", "maxLength": n}
@@ -152,12 +158,12 @@ def script_schema(line: str, small: bool = False, worlds: bool = False, hero: bo
     icon, share = {"enum": icons()}, {"type": "integer", "minimum": 0, "maximum": 100}
     block = lambda parts, big=False: obj({
         "id": {"enum": ids}, "said": text(70), "look": {"enum": ["bare"] if big else ["card", "window", "phone", "pill", "solid", "bare"]}, "name": text(24), "icon": icon, "size": {"enum": ["small", "medium", "large"]},
-        "parts": {"type": "array", "minItems": int(big), "maxItems": parts, "items": obj({"kind": {"enum": HEROES if big else KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "said", "look", "parts"])
+        "parts": {"type": "array", "minItems": int(big), "maxItems": parts, "items": obj({"kind": {"enum": ([hero] if isinstance(hero, str) else HEROES) if big else KINDS}, "text": text(150), "icon": icon, "n": {"type": "integer", "minimum": 1, "maximum": 60}, "value": share}, ["kind", "text"])}}, ["id", "said", "look", "parts"])
     some = lambda least, most, parts: {"type": "array", "minItems": least, "maxItems": most, "items": block(parts)}
     def led(most: int, parts: int) -> dict:  # the huge thing first, then what belongs to it
         return {"type": "array", "minItems": 2, "maxItems": most, "prefixItems": [block(1, True), *[block(parts)] * (most - 1)]}
     return obj({
-        "see": text(260), "form": {"enum": FORMS}, "title": text(48), **({"world": {"enum": list(motion.WORLDS)}} if worlds else {"ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}}), "layout": {"enum": ["row", "column", "split", "hub", "steps", "grid", "center"]},
+        "see": text(260), "form": {"enum": FORMS}, "title": text(48), **({"world": {"enum": list(motion.WORLDS)}} if worlds else {"ground": {"enum": list(GROUNDS)}, "letters": {"enum": LETTERS}}), "layout": {"enum": ["row", "column", "center"] if small else ["row", "column", "split", "hub", "steps", "grid", "center", "orbit", "poster"]}, **({} if small else {"space": {"enum": SPACES}, "behind": text(14)}),
         "blocks": led(2, 2) if small and hero else led(3, 4) if hero else {"anyOf": [some(1, 1, 4), some(2, 2, 2)]} if small else some(1, 6, 5),
         "links": {"type": "array", "maxItems": 5, "items": obj({"from": {"enum": ids}, "to": {"enum": ids}, "look": {"enum": ["line", "flow"]}})},
         "beats": {"type": "array", "minItems": 5, "maxItems": 12, "items": obj({"word": {"enum": heard}, "act": {"enum": ACTS}, "on": {"enum": every}, "to": {"enum": every}, "text": text(30), "value": share}, ["word", "act", "on"])},
@@ -208,7 +214,14 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
                 continue
             if x["kind"] == "text" and (any(q["kind"] == "text" for q in keep) or len(x["text"].split()) > 6):  # one big statement; the others are lines of a list
                 x["kind"] = "row"
-            if not x["text"] and x["kind"] not in WORDLESS and not (x["kind"] == "row" and x.get("icon")):
+            if x["kind"] == "swarm":  # points can write one short word, or take the shape of an icon
+                if x["text"].lower() in icons():
+                    x["icon"], x["text"] = drawn(x["text"].lower(), b.get("said", ""), f"{line} {also}"), ""
+                elif len(x["text"]) > 9:
+                    x["text"] = "" if x.get("icon") else x["text"].split()[0][:9]
+            if x["kind"] in ("core", "field", "coins", "globe") and len(x["text"].split()) > 4:
+                x["text"] = ""
+            if not x["text"] and x["kind"] not in WORDLESS and not (x["kind"] in ("row", "swarm") and x.get("icon")):
                 continue
             x["old"] = f"{b['was']}{k + 1}"
             keep.append(x)
@@ -231,6 +244,9 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
         e.pop("to", None)
         if to:
             e["to"] = to
+        if e["act"] == "change" and "swarm" in {there.get(e["on"], {}).get("kind"), *(x["kind"] for x in there.get(e["on"], {}).get("parts", []))}:  # points can only become an icon or one short word
+            t = re.sub(r"[\s_]+", "-", e.get("text", "").lower())
+            e["text"] = t if t in icons() else "" if len(e.get("text", "")) > 9 else e["text"].upper()
         if e["on"] not in there or e["act"] in ("send", "move_into") and (not to or to[0] == e["on"][0]) or e["act"] == "change" and not e.get("text"):
             continue
         if e["act"] in ("strike", "bad"):  # crossing out "No internet" would say that there is internet
@@ -260,6 +276,14 @@ def tidy(plan: dict, line: str, also: str = "") -> dict:
         if b.get("name"):
             b["name"] = honest(b["name"], said)
     p["title"] = " ".join(p.get("title", "").split())
+    if "behind" in p:  # only a word that is really spoken, and not one that is in front as well
+        w = str(p["behind"] or "").strip(' .,!?"*')
+        front = {plain(x["text"]) for b in p["blocks"] for x in b["parts"]} | {plain(b.get("name", "")) for b in p["blocks"]}
+        p["behind"] = w.upper() if w and len(w.split()) < 3 and all(plain(q) in words for q in w.split()) and plain(w) not in front else ""
+    if len(p["blocks"]) > 5 and p["layout"] == "orbit":
+        p["layout"] = "hub"
+    shocks = [e for e in p["beats"] if e["act"] == "shock"]
+    p["beats"] = [e for e in p["beats"] if e["act"] != "shock" or any(e is q for q in shocks[:2])]
     if p["title"].count("*") % 2:
         p["title"] = p["title"].replace("*", "")
     return p
@@ -274,8 +298,8 @@ def drawable(d: str) -> bool:
 def faults(p: dict, line: str, also: str = "", place: str = "full") -> list[str]:
     """What is weak about a plan, in words the AI can act on."""
     out = []
-    reads = lambda x: "" if x["kind"] == "draw" else re.sub(r" \d+(?=\||$)", "", x["text"]).replace("|", " ") if x["kind"] == "bars" else x["text"]
-    shown = [p["title"], *(b.get("name", "") for b in p["blocks"]), *(reads(x) for b in p["blocks"] for x in b["parts"]), *(e.get("text", "") for e in p["beats"])]
+    reads = lambda x: "" if x["kind"] == "draw" else x["text"].replace("|", " ") if x["kind"] == "layers" else re.sub(r" \d+(?=\||$)", "", x["text"]).replace("|", " ") if x["kind"] == "bars" else x["text"]
+    shown = [p["title"], *(b.get("name", "") for b in p["blocks"]), *(reads(x) for b in p["blocks"] for x in b["parts"]), *(e.get("text", "") for e in p["beats"] if e.get("text") not in icons())]
     new = sorted({s for s in shown if motion.numbers(s) - motion.numbers(f"{line} {also}") - {1.0}})
     if new:
         out.append(f"numbers nobody said: {'; '.join(new)[:120]}")
@@ -517,6 +541,17 @@ BELOW = """
 THIS ONE FLOATS BELOW THE SPEAKER'S FACE, on a low pane as wide as the upright picture, while the speaker keeps talking and the subtitles run above it. So: ONE block, or TWO side by side (layout row or center), title of 2 to 4 words, at most 8 words besides it, one clear thing happening. Large, simple and LOW: at most two parts in a block; a name with its icon, one number, one bar that fills, one thing that is crossed out."""
 
 
+def showpieces(line: str, place: str, pick: random.Random, n: int = 2) -> list[dict]:
+    """The ones that fit this place, built differently from each other, those about a similar thing first."""
+    W = learn._words(line)
+    L = sorted((m for m in masters().values() if (m["place"] != "full") == (place != "full")), key=lambda m: -(0.8 * len(W & learn._words(m["line"])) + 2 * pick.random()))
+    out: list[dict] = []
+    for m in L:
+        if len(out) < n and (place != "full" or m["plan"]["layout"] not in {x["plan"]["layout"] for x in out}):
+            out.append(m)
+    return out
+
+
 def around(place: str) -> str:
     """What the AI has to know about the place its graphic gets."""
     return "" if place == "full" else BELOW if place == "bottom" else BESIDE
@@ -530,7 +565,26 @@ def think(b, line: str, story: str = "", used: list[str] = (), more: str = "") -
     return b.ask(THINK + more, t + "Give the meaning in one sentence, then three different ideas.", schema=IDEAS, heat=0.9, most=700)
 
 
-def teach(pick: random.Random, n: int = 4, own: list[dict] = ()) -> str:
+@lru_cache(maxsize=1)
+def masters() -> dict[str, dict]:
+    """Showpieces a designer made about other subjects, to learn the level of craft from. They are never put into a video: see copied()."""
+    f = Path(__file__).parent / "masters.json"
+    return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+
+
+def copied(p: dict) -> str:
+    """The showpiece this one was taken from instead of being thought up, or nothing."""
+    own = lambda x: {t.lower() for k, t in texts(x).items() if k != "title" and len(t) > 3 and t not in icons()}
+    build = lambda x: (x["layout"], [(b["look"], [m["kind"] for m in b["parts"]]) for b in x["blocks"]])
+    acts = lambda x: [(e["act"], e["on"]) for e in x["beats"]]
+    for name, m in masters().items():
+        q = m["plan"]
+        if (plain(p["title"]) == plain(q["title"])) + len(own(p) & own(q)) > 1 or build(p) == build(q) and len(set(acts(p)) & set(acts(q))) > 0.6 * len(q["beats"]):
+            return name
+    return ""
+
+
+def teach(pick: random.Random, n: int = 4, own: list[dict] = (), best: list[dict] = ()) -> str:
     """A few lessons, of different layouts where possible, and the best of its own earlier work."""
     L = pick.sample(lessons(), len(lessons()))
     out: list[dict] = []
@@ -538,7 +592,7 @@ def teach(pick: random.Random, n: int = 4, own: list[dict] = ()) -> str:
         if len(out) < n and x["plan"]["layout"] not in {q["plan"]["layout"] for q in out}:
             out.append(x)
     return "\n\nEXAMPLES of the craft. Yours is about something else, so it must look different.\n" + "\n".join(
-        f'SPOKEN: "{x["line"]}"\n{json.dumps({k: v for k, v in x["plan"].items() if k not in ("hand", "world", "enter")}, ensure_ascii=False, separators=(",", ":"))}' for x in [*out[:n - len(own)], *own])
+        f'SPOKEN: "{x["line"]}"\n{json.dumps({k: v for k, v in x["plan"].items() if k not in ("hand", "world", "enter", "ground", "letters")}, ensure_ascii=False, separators=(",", ":"))}' for x in [*out[:max(0, n - len(own) - len(best))], *own, *best])
 
 
 def look(shots: list[tuple[str, motion.Shot]], folder: Path, more: int = 0) -> dict[str, tuple[list[str], Path | None]]:
@@ -607,27 +661,31 @@ def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int) -> d
 
 
 def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: list = (), used: list[str] = (), shape: str = "wide", place: str = "full",
-           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = (), room: tuple[str, str] | None = None, world: str = "", before: list[dict] = ()) -> list[Try]:
-    """before: the last graphics, which this one must not resemble. world: its colour world (motion.WORLDS). Without one, room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
+           theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = (), room: tuple[str, str] | None = None, world: str = "", before: list[dict] = (), orders: dict | None = None, screen: str = "") -> list[Try]:
+    """screen: start or end, when nobody speaks and it opens or closes the video (screens.py). orders: what the director wants to see (brief.py); then there is nothing to think up, only to build. before: the last graphics, which this one must not resemble. world: its colour world (motion.WORLDS). Without one, room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
     theme = theme or motion.theme()
     pick = random.Random(f"{seed}{line}")
     tell("thinking of ideas")
-    doing.say("Thinking of three different ideas")
     small = place != "full"
-    got = think(b, line, story, used, around(place))
+    if orders:
+        got = {"meaning": orders["means"], "ideas": [i + (" And the Subscribe button, which is pressed." if screen == "end" else "") for i in brief.ideas(orders)]}
+    else:
+        doing.say("Thinking of three different ideas")
+        got = think(b, line, story, used, around(place) + screens.DESIGN.get(screen, ""))
     got["ideas"] = got["ideas"][:2 if small else 3]
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     led = lambda p: bool(p.get("blocks")) and p["blocks"][0]["look"] == "bare" and [x["kind"] for x in p["blocks"][0]["parts"]][:1] and p["blocks"][0]["parts"][0]["kind"] in HEROES
     first = bool(before) and bool(led(before[-1]))  # by turns: one of the ideas is built around one huge thing, the others are free
     forms = []
-    for h in (False, True):
+    made = [orders[k]["made"] if orders[k]["made"] in HEROES else False for k in ("one", "two")] if orders else [False, True]  # what the director orders is not up for choice
+    for h in made:
         form = script_schema(line, small, bool(world), h)
         form["properties"].pop("world", None)  # it is chosen for the whole video at once
         form["required"] = [k for k in form["required"] if k != "world"]
         forms.append(form)
-    forms = [forms[(i % 2 == 0) != first] for i in range(3)]
+    forms = forms if orders else [forms[(i % 2 == 0) != first] for i in range(3)]
     tries = [Try(i, small=small) for i in got["ideas"]]
-    craft = [SCRIPT + around(place) + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick)) for _ in tries]
+    craft = [SCRIPT + around(place) + screens.DESIGN.get(screen, "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick, 1), showpieces(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
@@ -659,9 +717,12 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 doing.result("the design became too long and is not used")
                 continue
             q.plan["enter"] = pick.choice([k for k in ENTER if k not in [x.get("enter") for x in before]]) if not r else older[i][0].plan.get("enter", "rise")
-            q.faults = faults(q.plan, line, place=place)
+            q.faults = faults(q.plan, line, place=place) + screens.faults(q.plan, screen)
             q.alike = max((alike(q.plan, x) for x in before), default=0) >= 3
-            if q.alike:
+            if copied(q.plan):
+                q.alike = True
+                q.faults.append("it is a copy of one of the examples. The examples only show the level: think up your own picture from the spoken words")
+            elif q.alike:
                 q.faults.append("it is built like one of the graphics just before it. Build it differently: another layout, other kinds of parts, or one huge thing instead of cards")
         ready = [i for i in todo if tries[i].plan]
         if ready:

@@ -27,12 +27,12 @@ from ..editor import base as fx
 from ..editor import engine
 from ..errors import ReelForgeError
 from ..paths import models_dir
-from . import assemble, direct, doing
+from . import assemble, captions, direct, doing
 from .assemble import COLOUR, FPS, SIZES, Clip
 from .listen import Said
 
 log = logging.getLogger(__name__)
-VERSION = 3
+VERSION = 4
 SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
 SMALL = (1152, 648)    # what the person is cut out at
 SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
@@ -73,11 +73,12 @@ def clean(t: str) -> str:
     return re.sub(r"[,;:.।]+$", "", t)
 
 
-def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape: str, aside: list[tuple[float, float, str]], face: float = 0.5, big: float = 1.75) -> list[dict]:
+def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape: str, aside: list[tuple[float, float, str]], face: float = 0.5, big: float = 1.75, design: captions.Design | None = None, busy: list[tuple[float, float]] = ()) -> list[dict]:
     """Where every spoken word stands and when it comes. The line keeps its place at the bottom; the word that matters is larger and in
-    another letter. Beside a floating graphic the lines are narrower and stay with the speaker."""
+    another letter. Beside a floating graphic the lines are narrower and stay with the speaker.
+    design: how the words look and move (captions.py). busy: when the place beside the head is taken."""
     W, H = SIZES[shape]
-    size, low, wide = (66, H - 96, 0.72 * W) if shape == "wide" else (84, H - 560, 0.84 * W)
+    size, low, wide = (66, H - 96, 0.74 * W) if shape == "wide" else (84, H - 560, 0.84 * W)
     out: list[dict] = []
     for a, b, words in L:
         side = next((s for x, y, s in aside if a < y - 0.2 and b > x + 0.2), "")
@@ -93,6 +94,23 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
             num = bool(re.search(r"\d", t))
             font, s, track = (HEAVY if num else SERIF, round(size * (big + 0.35 * (k - 1))), -0.045 if num else -0.012) if k else (SANS, size, -0.032)
             row.append({"t": t, "font": font, "size": s, "track": track, "key": k, "a": w.a, "b": b})
+            if design and k:  # two strong words next to each other belong together: the same letters, the same material
+                near = row[-2] if len(row) > 1 and row[-2]["key"] else None
+                row[-1] |= {q: near[q] for q in ("look", "font", "tone")} | {"size": near["size"]} if near else design.strong(w.id, num) | {"tone": design.accent}
+        if design:  # what was said steps back a little, the word that is spoken now is the brightest
+            for r, q in zip(row, row[1:]):
+                if not r["key"]:
+                    r["till"] = round(q["a"] * FPS)
+        if design and row:
+            come = design.arrives(any(r["key"] for r in row))
+            for r in row:
+                r["come"] = come if not r["key"] else "pop" if come in ("blur", "slide") else come
+            power = max(r["key"] for r in row)
+            if shape == "wide" and not side and b - a > 0.9 and not any(a < y + 0.1 and b > x - 0.1 for x, y in busy) and design.group(a, len(row), power):
+                for r in captions.build(row, W, H, design.groups % 2 == 1, width):
+                    r.setdefault("look", "clear")
+                    out.append(_word(r, a))
+                continue
         gap = lambda p, q: 0.25 * min(p["size"], q["size"]) + (0.03 * size if p["key"] != q["key"] else 0)
         for r in row:
             r["w"] = width(r["t"], r["font"], r["size"], r["track"])
@@ -119,10 +137,16 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
                     r["size"] = int(r["size"] * k)
                     r["w"] = width(r["t"], r["font"], r["size"], r["track"])
                 x += gap(R[i - 1], r) if i else 0
-                out.append({"t": r["t"], "font": r["font"], "size": r["size"], "track": r["track"], "key": r["key"], "x": round(x, 1), "y": round(y, 1), "a": round(r["a"] * FPS), "b": round(r["b"] * FPS)})
+                r["x"], r["y"] = x, y
+                out.append(_word(r, a) | ({"left": round(cx - long * k / 2)} if design else {}))
                 x += r["w"]
             y -= max(r["size"] for r in R) * 1.06
     return sorted(out, key=lambda t: (t["a"], t["y"], t["x"]))
+
+
+def _word(r: dict, begins: float) -> dict:
+    q = {"t": r["t"], "font": r["font"], "size": r["size"], "track": r["track"], "key": r["key"], "x": round(r["x"], 1), "y": round(r["y"], 1), "a": round(r["a"] * FPS), "b": round(r["b"] * FPS)}
+    return q | {k: r[k] for k in ("look", "come", "tone", "till") if k in r} | ({"from": round(begins * FPS)} if "come" in r else {})
 
 
 COME = 6  # pictures in which a word comes out of the blur
@@ -147,14 +171,26 @@ def write(pic: np.ndarray, words: list[dict], f: int, style: str = "white") -> N
     for w in words:
         if not w["a"] <= f < w["b"]:
             continue
-        m, sh, left, up = _coming(w["t"], w["font"], w["size"], w["track"], min(COME - 1, f - w["a"]))
+        if w.get("come"):
+            m, left, up = captions.coming(w["t"], w["font"], w["size"], w["track"], w["come"], min(captions.STEPS - 1, f - w["a"]))
+            sh = None
+        else:
+            m, sh, left, up = _coming(w["t"], w["font"], w["size"], w["track"], min(COME - 1, f - w["a"]))
         x0, y0 = round(w["x"]) - left, round(w["y"]) - up
         a, b, c, d = max(0, y0), min(H, y0 + m.shape[0]), max(0, x0), min(W, x0 + m.shape[1])
         if b <= a or d <= c:
             continue
-        m, sh = m[a - y0:b - y0, c - x0:d - x0], sh[a - y0:b - y0, c - x0:d - x0]
+        m = m[a - y0:b - y0, c - x0:d - x0]
+        sh = np.clip(cv2.GaussianBlur(np.roll(m, max(2, w["size"] // 34), 0), (0, 0), max(3, w["size"] * 0.13)) * 1.15, 0, 1) if sh is None else sh[a - y0:b - y0, c - x0:d - x0]
         go = min(1.0, (w["b"] - f) / 3)  # leaves in three pictures
+        if "till" in w:
+            go *= 1 - 0.22 * min(1.0, max(0.0, (f - w["till"]) / 6))
         part = pic[a:b, c:d]
+        if w.get("look"):
+            col, al = captions.paint(part, m, w, f, _part(c, a, d, b))
+            al = (al * go)[..., None]
+            pic[a:b, c:d] = np.clip(part * (1 - al) + col * 255 * al, 0, 255).astype(np.uint8)
+            continue
         how = w.get("style") or style
         if how != "white":
             q = {"t": w["t"], "size": w["size"], "style": how, "x": 0, "y": 0, "shadow": 0.35, "glow": 0.2}
@@ -164,10 +200,18 @@ def write(pic: np.ndarray, words: list[dict], f: int, style: str = "white") -> N
             continue
         x = part.astype(np.float32) * (1 - 0.52 * go * sh[..., None])
         fall = np.linspace(255, 236, m.shape[0], dtype=np.float32)[:, None, None]  # a little darker towards the foot: not flat paper white
+        if w.get("come"):
+            fall = np.minimum(255, fall * captions.sheen(w, f, c, d - c)[None, :, None])
         if w.get("colour"):
             fall = fall / 255 * np.array(w["colour"], np.float32)
         k = (m * go)[..., None]
         pic[a:b, c:d] = np.clip(x * (1 - k) + fall * k, 0, 255).astype(np.uint8)
+
+
+def _part(x0: int, y0: int, x1: int, y1: int) -> SimpleNamespace:
+    """The piece of the picture a word stands on, in the form the painter wants."""
+    yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    return SimpleNamespace(w=x1 - x0, h=y1 - y0, xx=xx, yy=yy)
 
 
 @lru_cache(maxsize=2)
@@ -803,7 +847,8 @@ def join(films: list[Path], sound: Path, out: Path) -> None:
 
 # ---- which words matter ---------------------------------------------------------------------------------------------
 KEYS = """You are the caption designer of the best short videos. You get the subtitle lines of a video, numbered. In about two of five lines ONE word (or two that belong together) is written much larger, because it carries the meaning: a number, a name, the surprising word, the result, the opposite of what people think. Never a small word such as "the", "and", "is", "hai", "ko", never a word only because it is long.
-power: 1 for an important word, 2 for the word a whole sentence is about, 3 only for the few strongest moments of the whole video (a claim, a surprise, a promise); there it must be two words next to each other that say it all, like "NO INTERNET" or "60 LINES"."""
+power: 1 for an important word, 2 for the word a whole sentence is about, 3 only for the few strongest moments of the whole video (a claim, a surprise, a promise); there it must be two words next to each other that say it all, like "NO INTERNET" or "60 LINES".
+feel: what the word says, it decides what the letters are made of. win (better, free, done, best), money (price, cost, pay), warning (danger, mistake, slow, lost, not allowed), calm (private, safe, easy, offline), tech (a tool, a model, code, a machine), plain (anything else)."""
 SMALL_WORDS = set("a an the of to in on is are was be and or but so for with no i we you it this that my your its at as by from hai hain ko ka ki ke se me mein ye wo aur par pe ho hota hoti kar karta karke jo jisse jisme isliye kyunki bhi nahi raha rahi tha thi just very can want need do did not don't what when how why there here if then than like make get use have has had about will would should".split())
 
 
@@ -866,8 +911,8 @@ def choose_keys(b, L: list[list[Said]], story: str = "", more: str = "") -> list
         part = L[at:at + 40]
         doing.say("Choosing the words that become large in the subtitles", f"lines {at + 1} to {at + len(part)} of {len(L)}")
         form = {"type": "object", "additionalProperties": False, "required": ["keys"], "properties": {"keys": {"type": "array", "maxItems": len(part), "items": {
-            "type": "object", "additionalProperties": False, "required": ["line", "words", "power"], "properties": {
-                "line": {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}, "words": {"type": "string", "maxLength": 40}, "power": {"type": "integer", "minimum": 1, "maximum": 3}}}}}}
+            "type": "object", "additionalProperties": False, "required": ["line", "words", "power", "feel"], "properties": {
+                "line": {"type": "integer", "minimum": at + 1, "maximum": at + len(part)}, "words": {"type": "string", "maxLength": 40}, "power": {"type": "integer", "minimum": 1, "maximum": 3}, "feel": {"enum": captions.FEELS}}}}}}
         try:
             got = b.ask(KEYS + more, (f"THE VIDEO: {story}\n" if story else "") + "\n".join(f"{at + i + 1}. {' '.join(w.text for w in q)}" for i, q in enumerate(part)), schema=form, heat=0.3, most=1400)["keys"]
         except (ValueError, KeyError, OSError) as e:
@@ -881,7 +926,7 @@ def choose_keys(b, L: list[list[Said]], story: str = "", more: str = "") -> list
             if i is None or k["line"] in seen or all(x in SMALL_WORDS for x in want):
                 continue
             seen.add(k["line"])
-            out.append({"ids": [w.id for w in q[i:i + len(want)]], "power": k["power"]})
+            out.append({"ids": [w.id for w in q[i:i + len(want)]], "power": k["power"], "feel": k.get("feel", "plain")})
     return thin(out, len(L))
 
 

@@ -253,3 +253,24 @@ def test_a_missing_voice_is_noticed(tmp_path, monkeypatch):
     hole[300:400] = -70
     monkeypatch.setattr(listen, "loudness", lambda a: hole)
     assert "0:03" in make.check_words(tmp_path, [h], P)[0]
+
+
+def test_a_start_and_an_end_screen_only_when_they_were_ordered(work, tmp_path):
+    """They lie around the speech: no time in the video changes, and what is finished stays when they come later."""
+    run, board, do, E, made = work
+    run()
+    before = board()
+    assert before["lead"] == before["tail"] == {"wide": 0.0} and made["new"] == 1
+
+    class Writes(Gemma):
+        def ask(self, system, text, schema=None, **k):
+            return {"line": "Subscribe for more about models"} if "line" in schema["properties"] else super().ask(system, text, schema, **k)
+    r = make.make(make.Order(clips=[tmp_path / "a.mp4"], beside=0, end=True, start=True), tmp_path / "work", Writes)
+    b = board()
+    assert [g["id"] for g in b["graphics"]][0] == "start" and b["graphics"][-1]["id"] == "end" and made["new"] == 3
+    assert b["lead"] == {"wide": 4.4} and b["tail"] == {"wide": 7.0} and b["subtitles"] == before["subtitles"] and abs(r["seconds"] - b["seconds"] - 11.4) < 0.02
+    S = made["segments"]
+    assert S[0]["kind"] == S[-1]["kind"] == "graphic" and S[0]["a"] == -132 and abs(sum(s["n"] for s in S) - r["seconds"] * 30) <= 2
+    do(do="graphic_gone", id="start")
+    r = make.make(make.Order(clips=[tmp_path / "a.mp4"], beside=0, end=True, start=True), tmp_path / "work", Writes)
+    assert board()["lead"] == {"wide": 0.0} and board()["tail"] == {"wide": 7.0} and made["new"] == 3

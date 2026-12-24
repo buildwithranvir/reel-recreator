@@ -58,7 +58,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.post("/api/director/videos")
     async def new_video(request: Request) -> dict[str, str]:
         b = await request.json()
-        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)))}
+        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)), b.get("start") is True, b.get("end") is True)}
 
     @app.get("/api/director/videos/{vid}/board")
     def board(vid: str) -> dict[str, Any]:

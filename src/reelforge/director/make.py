@@ -14,7 +14,7 @@ import numpy as np
 
 from .. import ffmpeg
 from ..errors import ReelForgeError
-from . import assemble, broll, direct, doing, edits, hinglish, invent, learn, listen, motion, polish, roughcut
+from . import assemble, brief, broll, captions, direct, doing, edits, hinglish, invent, learn, listen, motion, polish, roughcut, screens
 from .listen import Heard, Said
 
 log = logging.getLogger(__name__)
@@ -35,6 +35,9 @@ class Order:
     beside: float = 0.35  # and how much of it has one floating next to the speaker
     subtitles: bool = True
     extra: list[Path] = field(default_factory=list)  # clips to show over the voice
+    start: bool = False  # an animated opening, and an animated closing that asks to subscribe
+    end: bool = False
+    brand: dict = field(default_factory=dict)  # name, handle, ending
     version: int = 0  # another number: other ideas and another look for the same video
 
 
@@ -197,11 +200,11 @@ def beside(M: list[dict], words: list[Said]) -> None:
     """On which side of the speaker each floating graphic stands: by turns."""
     n = 0
     for q in M:
-        q["place"] = "full" if q["kind"] == "full" else ("right", "left")[n % 2]
-        n += q["kind"] != "full"
+        q["place"] = "full" if q["kind"] in ("full", "start", "end") else ("right", "left")[n % 2]
+        n += q["place"] != "full"
 
 
-def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tell, e: dict | None = None, board: Board | None = None, fresh: Callable[[], None] = lambda: None) -> list[dict]:
+def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tell, e: dict | None = None, board: Board | None = None, fresh: Callable[[], None] = lambda: None, orders: dict | None = None) -> list[dict]:
     """One invented graphic per moment, then what the user wants changed about it. Each remembers what was shown before it, so that they do not look alike."""
     out: list[dict] = []
     e = e or {"graphics": {}, "look": {}}
@@ -212,7 +215,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
     on = lambda gid, **kw: board and board.graphic(gid, **kw)
     seed = int(_stamp(story, o.version), 16) % 100000
     base = edits.read(work / f"base-{b is not None}.json") or {}
-    tint = base.get("worlds")
+    tint, pins = base.get("worlds"), base.get("pins", {})
     if tint is None:  # decided once for the video, so that both shapes and later changes keep it
         got = invent.worlds(b, [x["m"].text for x in M], seed)
         tint = {x["id"]: w for x, w in zip(M, got)}
@@ -236,7 +239,10 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             continue
         words = [[w.text, round(max(0.05, w.a - m.a), 3)] for w in m.words]
         dur = round(m.b - m.a, 3)
-        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT, rooms[i], o.version, tint[q['id']], *([place] if place != 'full' else []))}.json"
+        screen = q["kind"] if q.get("kind") in ("start", "end") else ""
+        pin = f"{q['id']}|{shape}|{place}|{o.version}|{m.text}"  # a graphic that is finished stays, even when the tool has learned something new since
+        stem = pins.get(pin) or _stamp(m.text, q.get("long", dur), shape, look, invent.SCRIPT, rooms[i], o.version, tint[q["id"]], (orders or {}).get(q["id"], ""), *([place] if place != "full" else []))
+        f = work / "graphics" / f"{stem}.json"
         calls = 0
 
         def at(s: str) -> None:
@@ -246,15 +252,16 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             calls += 1  # a graphic takes about nine turns of the AI: three ideas written and looked at, some corrected
 
         def think(f: Path, seed: int, used: list[str]) -> dict:
-            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:])[0]
+            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:], orders=(orders or {}).get(q["id"]) if seed == i + 1000 * o.version else None, screen=screen)[0]
             learn.mistakes(t.first)
-            weak = lambda q: not invent.good(q) or q.verdict.get("explains", 0) < 3
+            fine = lambda q: invent.good(q) or bool(screen and q.plan and q.sheet and not q.wrong and not q.against)  # a screen was ordered: it need not explain anything
+            weak = lambda q: not fine(q) or q.verdict.get("explains", 0) < 3
             if weak(t):  # one more time with other ideas, before the moment stays bare or shows something nobody understands
-                again = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[*used, *([t.idea] if t.idea else [])], shape=shape, place=place, theme=now, seed=seed + 7001, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:])[0]
-                t = max([t, again], key=lambda q: (invent.good(q), not weak(q), q.score))
-            if invent.good(t):
+                again = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[*used, *([t.idea] if t.idea else [])], shape=shape, place=place, theme=now, seed=seed + 7001, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:], screen=screen)[0]
+                t = max([t, again], key=lambda q: (fine(q), not weak(q), q.score))
+            if fine(t) and not screen:
                 t.plan["title"] = invent.headline(b, t.plan["title"], m.text, [x["plan"]["title"] for x in out if x["plan"]], "; ".join(v for k, v in invent.texts(t.plan).items() if k != "title")[:300])
-            return {"text": m.text, "plan": t.plan if invent.good(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
+            return {"text": m.text, "plan": t.plan if fine(t) else {}, "score": t.score, "see": t.plan.get("see", t.idea), "faults": t.faults}
 
         def step(x: dict, f: Path, was: dict) -> dict:
             if "words" in x:
@@ -276,6 +283,9 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             if f.is_file():
                 doing.say(f"Graphic {i + 1} was finished before and is used again")
             got = _keep(f, lambda: think(f, i + 1000 * o.version, used))
+            if pins.get(pin) != stem:
+                pins[pin] = stem
+                edits.write(work / f"base-{b is not None}.json", (edits.read(work / f"base-{b is not None}.json") or {}) | {"pins": pins})
         for x in mine["steps"]:
             f = f.with_name(f"{_stamp(f.stem, x, shape)}.json")
             got = _keep(f, lambda x=x, f=f, got=got: step(x, f, got))
@@ -320,11 +330,11 @@ def draw(G: list[dict], o: Order, shape: str, work: Path, look: dict | None = No
     return out
 
 
-def check_words(out: Path, H: list[Heard], pieces: list) -> list[str]:
+def check_words(out: Path, H: list[Heard], pieces: list, lead: float = 0) -> list[str]:
     """Is your voice in the finished video wherever it is in the recording? Compared by loudness, a fifth of a second at a time.
     Listening for the words again does not work for mixed speech: the same sentence is written in other letters the second time."""
     doing.say("Comparing the sound of the finished video with your recording", by="This app")
-    L = listen.loudness(listen.sound(out))
+    L = listen.loudness(listen.sound(out))[round(lead / listen.STEP):]
     want = np.concatenate([H[p.clip].loud[round(p.a / listen.STEP):round(p.b / listen.STEP)] - H[p.clip].quiet for p in pieces])
     n = min(len(L), len(want)) // 20 * 20
     talk, got = want[:n].reshape(-1, 20).max(1) > 8, L[:n].reshape(-1, 20).max(1)
@@ -358,8 +368,9 @@ def _tag(W: list[Said], heard: list[Said]) -> list[Said]:
     return W
 
 
-def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k, s, **more: None) -> dict:
+def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k, s, **more: None, director=None) -> dict:
     """tell(how far, what, step=one of STEPS, more facts for the page).
+    director: opens the second AI, which plans every graphic before the first one builds it (brief.py), or None.
     brain: something that opens the AI when it is needed (with brain() as b), or None for rules only and no graphics.
     Made a second time in the same folder, only what the user changed (edits.py) is new work."""
     work = work.resolve()
@@ -372,7 +383,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
     try:
         while True:
             try:
-                return _once(o, work, mind, tell) | {"took": round(time.time() - t0)}
+                return _once(o, work, mind, tell, director if mind else None) | {"took": round(time.time() - t0)}
             except Again:
                 doing.say("Taking in your changes")
     finally:
@@ -380,7 +391,7 @@ def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k,
             mind.close()
 
 
-def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
+def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     notes: list[str] = []
     N = len(o.clips)
     hearing = lambda k: tell(0.12 * k, "listening", step="hear", clip={"n": min(N, int(k * N) + 1), "of": N, "name": o.clips[min(N - 1, int(k * N))].name})
@@ -470,10 +481,17 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         now = round(q["m"].b - q["m"].a, 3)
         q["long"] = was if (was := base.setdefault("long", {}).get(q["id"])) and abs(was - now) < 0.15 else base["long"].setdefault(q["id"], now) if not was else now
     edits.write(first, base)
+    for which in [w for w in ("start", "end") if mind and getattr(o, w)]:
+        if which not in (lines := base.setdefault("screens", {})):
+            tell(0.137, f"writing the {which} screen", step="plan")
+            lines[which] = screens.write(mind, which, base["story"], " ".join(w.text for w in plainly), o.brand)
+            edits.write(first, base)
+        q = {"id": which, "m": screens.moment(which, lines[which], total), "mine": False, "kind": which, "long": screens.LONG[which]}
+        M.insert(0 if which == "start" else len(M), q)
     beside(M, words)
     if "keys" not in base:  # the words that become large
         L = [x for *_, x in direct.lines(plainly, False)]
-        base["keys"] = _keep(work / f"keys-{key}-{mind is not None}.json", lambda: [{"ids": [root_(i) for i in k["ids"]], "power": k["power"]} for k in polish.choose_keys(mind, L, base["story"])])
+        base["keys"] = _keep(work / f"keys-{key}-{mind is not None}.json", lambda: [{"ids": [root_(i) for i in k["ids"]], "power": k["power"], "feel": k.get("feel", "plain")} for k in polish.choose_keys(mind, L, base["story"])])
         edits.write(first, base)
     old = {g["id"]: g for g in board.d.get("graphics", [])}
     subs = o.subtitles if e["subtitles"] is None else e["subtitles"]
@@ -495,15 +513,28 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         tell(0.14, "looking at your extra clips", step="plan")
         S = direct.sentences(plainly)
         seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(mind, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
-        shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen], [q['id'] for q in M])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(mind, S, seen), [q["m"] for q in M], seen)])]
+        shown = [broll.Insert(**i) for i in _keep(work / f"broll-{key}-{_stamp([c['what'] for c in seen], [q['id'] for q in M if q['kind'] not in ('start', 'end')])}.json", lambda: [asdict(i) for i in broll.place(S, broll.choose(mind, S, seen), [q["m"] for q in M if q["kind"] not in ("start", "end")], seen)])]
     board.put(broll=[{"a": i.a, "b": i.b, "name": o.extra[i.clip].name} for i in shown])
 
     # ---- the graphics
     made: dict[str, list[dict]] = {s: [] for s in o.shapes}
     if mind:
+        orders = base.setdefault("orders", {})
+        done = {k.split("|")[0] for k in base.get("pins", {})}
+        if director and (new := [q for q in M if q["id"] not in orders and q["id"] not in done]):
+            tell(0.142, "the director plans the graphics", step="plan")
+            mind.close()  # there is room for only one of them on the graphics card
+            head = Mind(director)
+            try:
+                orders |= brief.video(head, [{"id": q["id"], "text": q["m"].text, "place": q["place"], "screen": q["kind"] if q["kind"] in ("start", "end") else ""} for q in new], " ".join(w.text for w in plainly))
+                edits.write(first, base)
+            except (OSError, RuntimeError) as x:  # then the designer thinks for itself, as before
+                log.warning("the director did not answer: %s", x)
+            finally:
+                head.close()
         for n, shape in enumerate(o.shapes):
             made[shape] = graphics(mind, M, base["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
-                graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}), e, board, fresh)
+                graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}), e, board, fresh, orders)
         fresh()
     notes += [f"check: {g['note']}" for g in board.d["graphics"] if g.get("note") and g["state"] != "gone"]
 
@@ -523,7 +554,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
     v = assemble.voice(o.clips, cut.pieces)
     if mind:  # the graphics card is needed for cutting you out
         mind.close()
-    out = {}
+    out: dict[str, str] = {}
+    longer: dict[str, dict[str, float]] = {}
     for n, shape in enumerate(o.shapes):
         step = lambda k, s: tell(0.78 + 0.2 * (n + k) / len(o.shapes), s, step="film", shape=o.shapes[n])
         step(0.0, "drawing the graphics")
@@ -532,14 +564,17 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         G = [(a, b, p) for (a, b), p in drawn.items() if side[a, b] == "full"]
         A = [(a, b, p, side[a, b]) for (a, b), p in drawn.items() if side[a, b] != "full"]
         full = [(a, b) for a, b, _ in G]
+        lead, tail = max([0.0, *(-a for a, _ in full if a < 0)]), max([0.0, *(b - total for _, b in full if b > total + 0.5)])  # the start and the end screen, in this shape
+        longer.setdefault("lead", {})[shape], longer.setdefault("tail", {})[shape] = round(lead, 3), round(tail, 3)
         L = quiet(direct.lines(words, shape == "tall"), full) if subs else []
         ids = {root(w): w.id for *_, q in L for w in reversed(q)}
-        K = [{"ids": [ids[i] for i in k["ids"] if i in ids], "power": k["power"]} for k in base["keys"]]
+        K = [{"ids": [ids[i] for i in k["ids"] if i in ids], "power": k["power"], "feel": k.get("feel", "plain")} for k in base["keys"]]
         sizes, pairs, push, flash = polish.moments(K, L, [*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown)], shape)
         for w, *_ in ((p[0],) for p in pairs):
             sizes.pop(w.id, None)
-        text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big())
         accent = e["look"].get("accent", o.accent)
+        design = captions.Design(learn.captions(), tuple(int(accent.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)), seed=len(words), feels={i: k["feel"] for k in K for i in k["ids"]})
+        text = polish.layout(L, sizes, shape, [(a, b, s) for a, b, _, s in A], big=learn.big(), design=design, busy=[*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs)])
         heads = []
         for l, r, a, b in pairs:
             p = next(p for p in reversed(film) if p["a"] <= a)
@@ -551,19 +586,30 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
         doing.result(f"{len(text)} words, {len(sizes)} of them large, {len(G)} full graphics, {len(A)} beside you")
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"
-        assemble.master(v, assemble.sounds(len(v), polish.heard_in(segments, pairs, A)), any(h.floor > -62 for h in H), assemble.song(o.music), snd)
+        pad = lambda t: np.zeros(round(t * assemble.SR), np.float32)
+        voice, music = np.concatenate([pad(lead), v, pad(tail)]), assemble.song(o.music)
+        air = assemble.sounds(len(voice), [(t + lead, k) for t, k in polish.heard_in(segments, pairs, A)])
+        if not music:
+            for g in made[shape]:
+                if g["id"] in ("start", "end") and (g["a"], g["b"]) in drawn:
+                    x = screens.tune(g["b"] - g["a"], assemble.SR, g["id"], screens.hits(g), len(words))
+                    at = round((g["a"] + lead) * assemble.SR)
+                    x = x[:max(0, len(air) - at)]
+                    air[at:at + len(x)] += x
+        assemble.master(voice, air, any(h.floor > -62 for h in H), music, snd)
         films = polish.draw(segments, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.45 * k, "drawing the film"))
         step(0.82, "writing the video")
         f = work / f"final-{shape}.mp4"
         polish.join(films, snd, f)
         step(0.9, "checking the video")
-        notes += [f"{shape}: {x}" for x in assemble.inspect(f, total)]
+        notes += [f"{shape}: {x}" for x in assemble.inspect(f, total + lead + tail)]
         out[shape] = str(f)
         fresh()
     tell(0.98, "listening to the result", step="check")
-    notes += check_words(Path(next(iter(out.values()))), H, cut.pieces)
+    notes += check_words(Path(next(iter(out.values()))), H, cut.pieces, longer["lead"][next(iter(out))])
     fresh()
-    r = {"files": out, "seconds": round(total, 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
+    board.put(**longer)
+    r = {"files": out, "seconds": round(total + max(longer["lead"].values()) + max(longer["tail"].values()), 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}
     learn.from_video(work, made, notes)
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")

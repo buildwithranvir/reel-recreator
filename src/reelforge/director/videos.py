@@ -14,7 +14,7 @@ from .. import speed
 from ..device import free_gpu_memory
 from ..errors import ReelForgeError
 from .. import ffmpeg
-from . import brain, doing, edits, learn, make, shelf, style
+from . import brain, brief, doing, edits, learn, make, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
@@ -34,6 +34,16 @@ def thinker() -> tuple[Callable | None, str]:
     except RuntimeError as e:
         log.info("Gemma is not used: %s", e)
     return (brain.Brain, "Qwen") if not brain.ready() else (None, "")
+
+
+def director() -> Callable | None:
+    """What opens the second AI, which plans the graphics for the first one, when it is downloaded."""
+    try:
+        brain.Ollama(brief.MODEL)
+        return lambda: brain.Ollama(brief.MODEL)
+    except RuntimeError as e:
+        log.info("There is no director: %s", e)
+        return None
 
 
 def root() -> Path:
@@ -134,7 +144,7 @@ class Maker:
     def busy(self) -> bool:
         return self.now is not None
 
-    def new(self, shapes: list[str], subtitles: bool = True) -> str:
+    def new(self, shapes: list[str], subtitles: bool = True, start: bool = False, end: bool = False) -> str:
         clips = [c for c in shelf.CLIPS.items() if c.get("kind") == "talking"]
         if any(c["state"] == "new" for c in shelf.CLIPS.items()):
             raise ReelForgeError("Your clips are still being looked at.", "Try again in a moment.")
@@ -154,7 +164,7 @@ class Maker:
             p.mkdir()
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
                       "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
-                      "shapes": shapes, "subtitles": subtitles, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "music": b["music"],
+                      "shapes": shapes, "subtitles": subtitles, "start": start, "end": end, "brand": {k: b[k] for k in ("name", "handle", "ending")}, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "music": b["music"],
                       "share": share_of([c["style"] for c in shelf.CREATORS.items() if c.get("style")])})
             self.start(vid)
         return vid
@@ -211,11 +221,11 @@ class Maker:
                 self.learner.wait()  # it stops practising at the next letter
             free_gpu_memory()
             open_, name = thinker()
-            o = make.Order(clips=[Path(c) for c in d["clips"]], shapes=d["shapes"], accent=d["accent"], mode=d["mode"], names=d["words"], music=d["music"], share=d["share"], subtitles=d["subtitles"], version=d.get("version", 0), extra=[Path(c) for c in d.get("extra", []) if Path(c).is_file()])
+            o = make.Order(clips=[Path(c) for c in d["clips"]], shapes=d["shapes"], accent=d["accent"], mode=d["mode"], names=d["words"], music=d["music"], share=d["share"], subtitles=d["subtitles"], start=d.get("start", False), end=d.get("end", False), brand=d.get("brand", {}), version=d.get("version", 0), extra=[Path(c) for c in d.get("extra", []) if Path(c).is_file()])
             with doing.told(said_):
-                r = make.make(o, p / "work", open_, tell)
+                r = make.make(o, p / "work", open_, tell, director() if name == "Gemma" else None)
                 while edits.Edits(p / "work").read()["v"] != r.get("v", 0):  # something was changed in the last moment
-                    r = make.make(o, p / "work", open_, tell)
+                    r = make.make(o, p / "work", open_, tell, director() if name == "Gemma" else None)
             if not name:
                 r["notes"].insert(0, "The AI is not installed, so there are no graphics.")
             files = {k: f"{k}-{int(time.time())}.mp4" for k in r["files"]}
@@ -249,7 +259,7 @@ class Maker:
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+                       | {"start": bool(d.get("start")), "end": bool(d.get("end")), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod

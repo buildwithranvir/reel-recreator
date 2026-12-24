@@ -1,0 +1,1169 @@
+{
+ "brain": {
+  "line": "A language model is just a giant ball of numbers, your question goes in and the next word comes out, again and again.",
+  "place": "full",
+  "plan": {
+   "see": "A glowing ball of numbers hangs in space; the question flies into it and one word after the other comes out.",
+   "form": "cause",
+   "title": "A ball of *numbers*",
+   "space": "dust",
+   "behind": "NUMBERS",
+   "layout": "orbit",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "giant ball of numbers",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "core",
+       "text": "",
+       "value": 35,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "window",
+     "said": "your question goes in",
+     "name": "Your question",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "input",
+       "text": "Why is the sky blue?",
+       "id": "b1"
+      }
+     ]
+    },
+    {
+     "id": "c",
+     "look": "card",
+     "said": "the next word comes out",
+     "name": "Next word",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "The",
+       "icon": "arrow-right",
+       "id": "c1"
+      },
+      {
+       "kind": "row",
+       "text": "The sky",
+       "icon": "arrow-right",
+       "id": "c2"
+      },
+      {
+       "kind": "row",
+       "text": "The sky is",
+       "icon": "arrow-right",
+       "id": "c3"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "ball",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "question",
+     "act": "send",
+     "on": "b1",
+     "text": "?",
+     "to": "a"
+    },
+    {
+     "word": "in",
+     "act": "fill",
+     "on": "a1",
+     "value": 100
+    },
+    {
+     "word": "word",
+     "act": "show",
+     "on": "c"
+    },
+    {
+     "word": "word",
+     "act": "send",
+     "on": "a",
+     "text": "The",
+     "to": "c1"
+    },
+    {
+     "word": "comes",
+     "act": "show",
+     "on": "c1"
+    },
+    {
+     "word": "out",
+     "act": "show",
+     "on": "c2"
+    },
+    {
+     "word": "again",
+     "act": "send",
+     "on": "a",
+     "text": "sky",
+     "to": "c2"
+    },
+    {
+     "word": "again",
+     "act": "show",
+     "on": "c3"
+    },
+    {
+     "word": "again",
+     "act": "shock",
+     "on": "a"
+    }
+   ]
+  }
+ },
+ "lock": {
+  "line": "One leaked password opens everything, your mail, your bank, your photos, because you used the same one everywhere.",
+  "place": "full",
+  "plan": {
+   "see": "A lock made of light breaks into pieces, and the three things it guarded turn red one after the other.",
+   "form": "cause",
+   "title": "One leak opens *everything*",
+   "space": "rings",
+   "behind": "",
+   "layout": "orbit",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "password",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "",
+       "icon": "lock",
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "card",
+     "said": "your mail",
+     "name": "Your mail",
+     "icon": "mail",
+     "size": "medium",
+     "parts": []
+    },
+    {
+     "id": "c",
+     "look": "card",
+     "said": "your bank",
+     "name": "Your bank",
+     "icon": "building-2",
+     "size": "medium",
+     "parts": []
+    },
+    {
+     "id": "d",
+     "look": "card",
+     "said": "your photos",
+     "name": "Your photos",
+     "icon": "image",
+     "size": "medium",
+     "parts": []
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "leaked",
+     "act": "bad",
+     "on": "a1"
+    },
+    {
+     "word": "password",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "opens",
+     "act": "change",
+     "on": "a1",
+     "text": "door-open"
+    },
+    {
+     "word": "mail",
+     "act": "bad",
+     "on": "b"
+    },
+    {
+     "word": "bank",
+     "act": "bad",
+     "on": "c"
+    },
+    {
+     "word": "photos",
+     "act": "bad",
+     "on": "d"
+    },
+    {
+     "word": "because",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "used",
+     "act": "focus",
+     "on": "d"
+    },
+    {
+     "word": "same",
+     "act": "change",
+     "on": "a1",
+     "text": "key"
+    }
+   ]
+  }
+ },
+ "layers": {
+  "line": "Every app has the same three layers, the screen you touch, the logic behind it, and the database that remembers you.",
+  "place": "full",
+  "plan": {
+   "see": "One app comes apart into floating glass layers, each one lights up as it is named.",
+   "form": "many",
+   "title": "What is *inside* an app",
+   "space": "floor",
+   "behind": "",
+   "layout": "poster",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "three layers",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "layers",
+       "text": "Database|Logic|Screen",
+       "value": 0,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "solid",
+     "said": "the database that remembers you",
+     "name": "It remembers you",
+     "icon": "database",
+     "size": "medium",
+     "parts": []
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "layers",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "touch",
+     "act": "fill",
+     "on": "a1",
+     "value": 34
+    },
+    {
+     "word": "logic",
+     "act": "fill",
+     "on": "a1",
+     "value": 67
+    },
+    {
+     "word": "database",
+     "act": "fill",
+     "on": "a1",
+     "value": 100
+    },
+    {
+     "word": "remembers",
+     "act": "show",
+     "on": "b"
+    },
+    {
+     "word": "you",
+     "act": "shock",
+     "on": "b"
+    }
+   ]
+  }
+ },
+ "million": {
+  "line": "Out of a hundred people who try this, ninety quit in the first week, and the ten who stay get all the results.",
+  "place": "full",
+  "plan": {
+   "see": "A field of a hundred points goes dark until only ten still shine; those ten are the message.",
+   "form": "number",
+   "title": "Ninety quit. *Ten win.*",
+   "space": "rays",
+   "behind": "",
+   "layout": "column",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "a hundred people",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "field",
+       "text": "",
+       "value": 100,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "bare",
+     "said": "the ten who stay",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "huge",
+       "text": "10 stay",
+       "id": "b1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "hundred",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "ninety",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "quit",
+     "act": "empty",
+     "on": "a1",
+     "value": 10
+    },
+    {
+     "word": "ten",
+     "act": "show",
+     "on": "b"
+    },
+    {
+     "word": "results",
+     "act": "good",
+     "on": "a"
+    }
+   ]
+  }
+ },
+ "money": {
+  "line": "I spent three hundred dollars on ads and got nothing, then one honest video brought me more than all of them.",
+  "place": "full",
+  "plan": {
+   "see": "A tower of coins melts away for nothing, and one single video outshines it.",
+   "form": "comparison",
+   "title": "Ads *burned* it. One video won.",
+   "space": "rings",
+   "behind": "",
+   "layout": "split",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "three hundred dollars on ads",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "coins",
+       "text": "$300 on ads",
+       "n": 9,
+       "value": 100,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "window",
+     "said": "one honest video",
+     "name": "One honest video",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "",
+       "icon": "play",
+       "id": "b1"
+      },
+      {
+       "kind": "trend",
+       "text": "",
+       "value": 100,
+       "id": "b2"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "ads",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "got",
+     "act": "empty",
+     "on": "a1",
+     "value": 0
+    },
+    {
+     "word": "nothing",
+     "act": "change",
+     "on": "a1",
+     "text": "Nothing"
+    },
+    {
+     "word": "honest",
+     "act": "show",
+     "on": "b"
+    },
+    {
+     "word": "brought",
+     "act": "shock",
+     "on": "b"
+    },
+    {
+     "word": "more",
+     "act": "good",
+     "on": "b"
+    }
+   ]
+  }
+ },
+ "globe": {
+  "line": "You post it once and people in forty countries can see it before you finish your coffee.",
+  "place": "full",
+  "plan": {
+   "see": "One post leaves the phone and the whole globe lights up with it.",
+   "form": "cause",
+   "title": "Post *once*. Reach all.",
+   "space": "dust",
+   "behind": "ONCE",
+   "layout": "poster",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "people in forty countries",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "globe",
+       "text": "",
+       "value": 15,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "phone",
+     "said": "you post it",
+     "name": "You",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "page",
+       "text": "Your post",
+       "n": 4,
+       "id": "b1"
+      },
+      {
+       "kind": "row",
+       "text": "Posted",
+       "icon": "check",
+       "id": "b2"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "post",
+     "act": "focus",
+     "on": "b1"
+    },
+    {
+     "word": "once",
+     "act": "send",
+     "on": "b",
+     "text": "post",
+     "to": "a"
+    },
+    {
+     "word": "people",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "countries",
+     "act": "fill",
+     "on": "a1",
+     "value": 100
+    },
+    {
+     "word": "see",
+     "act": "show",
+     "on": "b2"
+    },
+    {
+     "word": "finish",
+     "act": "good",
+     "on": "b2"
+    }
+   ]
+  }
+ },
+ "forget": {
+  "line": "The moment you close the tab it forgets you completely, your name, your job, everything you told it.",
+  "place": "full",
+  "plan": {
+   "see": "What it knew about you stands there in large letters and bursts into dust, one after the other.",
+   "form": "statement",
+   "title": "It *forgets* you",
+   "space": "dust",
+   "behind": "",
+   "layout": "orbit",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "forgets you",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "YOU",
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "pill",
+     "said": "your name",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "Your name",
+       "icon": "user",
+       "id": "b1"
+      }
+     ]
+    },
+    {
+     "id": "c",
+     "look": "pill",
+     "said": "your job",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "Your job",
+       "icon": "badge-check",
+       "id": "c1"
+      }
+     ]
+    },
+    {
+     "id": "d",
+     "look": "pill",
+     "said": "everything you told it",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "What you told it",
+       "icon": "message-circle",
+       "id": "d1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "close",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "forgets",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "name",
+     "act": "burst",
+     "on": "b"
+    },
+    {
+     "word": "job",
+     "act": "burst",
+     "on": "c"
+    },
+    {
+     "word": "everything",
+     "act": "burst",
+     "on": "d"
+    },
+    {
+     "word": "told",
+     "act": "change",
+     "on": "a1",
+     "text": "WHO?"
+    }
+   ]
+  }
+ },
+ "chip": {
+  "line": "Your graphics card does thousands of small sums at once, while the processor does them one after the other.",
+  "place": "full",
+  "plan": {
+   "see": "Two chips work on the same field of sums: one lights it up at once, the other crawls.",
+   "form": "comparison",
+   "title": "Thousands *at once*",
+   "space": "floor",
+   "behind": "",
+   "layout": "split",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "card",
+     "said": "your graphics card, at once",
+     "name": "Graphics card",
+     "icon": "cpu",
+     "size": "large",
+     "parts": [
+      {
+       "kind": "field",
+       "text": "",
+       "value": 0,
+       "id": "a1"
+      },
+      {
+       "kind": "text",
+       "text": "All at once",
+       "id": "a2"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "card",
+     "said": "processor, one after the other",
+     "name": "Processor",
+     "icon": "cpu",
+     "size": "large",
+     "parts": [
+      {
+       "kind": "field",
+       "text": "",
+       "value": 0,
+       "id": "b1"
+      },
+      {
+       "kind": "text",
+       "text": "One by one",
+       "id": "b2"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "thousands",
+     "act": "fill",
+     "on": "a1",
+     "value": 100
+    },
+    {
+     "word": "once",
+     "act": "good",
+     "on": "a"
+    },
+    {
+     "word": "processor",
+     "act": "focus",
+     "on": "b"
+    },
+    {
+     "word": "one",
+     "act": "fill",
+     "on": "b1",
+     "value": 8
+    },
+    {
+     "word": "other",
+     "act": "bad",
+     "on": "b"
+    }
+   ]
+  }
+ },
+ "recipe": {
+  "line": "First you write down what you want, then the agent makes a plan, and then it does the work while you sleep.",
+  "place": "full",
+  "plan": {
+   "see": "A wish becomes a plan, the plan becomes a living thing that keeps working in the dark.",
+   "form": "steps",
+   "title": "It works while *you sleep*",
+   "space": "floor",
+   "behind": "",
+   "layout": "row",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "card",
+     "said": "what you want",
+     "name": "You",
+     "icon": "user",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "page",
+       "text": "What you want",
+       "n": 4,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "card",
+     "said": "makes a plan",
+     "name": "Agent",
+     "icon": "bot",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "Plan",
+       "icon": "list-checks",
+       "id": "b1"
+      },
+      {
+       "kind": "meter",
+       "text": "",
+       "value": 0,
+       "id": "b2"
+      }
+     ]
+    },
+    {
+     "id": "c",
+     "look": "bare",
+     "said": "does the work while you sleep",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "core",
+       "text": "",
+       "value": 10,
+       "id": "c1"
+      }
+     ]
+    }
+   ],
+   "links": [
+    {
+     "from": "a",
+     "to": "b",
+     "look": "flow"
+    },
+    {
+     "from": "b",
+     "to": "c",
+     "look": "flow"
+    }
+   ],
+   "beats": [
+    {
+     "word": "write",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "want",
+     "act": "send",
+     "on": "a1",
+     "text": "wish",
+     "to": "b"
+    },
+    {
+     "word": "plan",
+     "act": "fill",
+     "on": "b2",
+     "value": 100
+    },
+    {
+     "word": "does",
+     "act": "send",
+     "on": "b",
+     "text": "plan",
+     "to": "c"
+    },
+    {
+     "word": "work",
+     "act": "fill",
+     "on": "c1",
+     "value": 100
+    },
+    {
+     "word": "while",
+     "act": "shock",
+     "on": "c"
+    },
+    {
+     "word": "sleep",
+     "act": "change",
+     "on": "a",
+     "text": "Asleep"
+    }
+   ]
+  }
+ },
+ "question": {
+  "line": "So here is my question for you, would you let an AI answer your phone calls?",
+  "place": "full",
+  "plan": {
+   "see": "A phone made of points rings, then turns into the question itself.",
+   "form": "question",
+   "title": "Would *you* let it?",
+   "space": "rings",
+   "behind": "AI",
+   "layout": "center",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "answer your phone calls",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "",
+       "icon": "phone",
+       "id": "a1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "question",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "you",
+     "act": "focus",
+     "on": "a1"
+    },
+    {
+     "word": "AI",
+     "act": "change",
+     "on": "a1",
+     "text": "bot"
+    },
+    {
+     "word": "phone",
+     "act": "change",
+     "on": "a1",
+     "text": "phone"
+    },
+    {
+     "word": "calls",
+     "act": "change",
+     "on": "a1",
+     "text": "YOU?"
+    }
+   ]
+  }
+ },
+ "s-core": {
+  "line": "The model never sleeps, it can read your whole inbox in ten seconds.",
+  "place": "left",
+  "plan": {
+   "see": "Something alive beside the speaker, that wakes up on the word.",
+   "form": "statement",
+   "title": "It never *sleeps*",
+   "space": "none",
+   "behind": "",
+   "layout": "column",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "the model",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "core",
+       "text": "",
+       "value": 20,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "pill",
+     "said": "your whole inbox",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "Your whole inbox",
+       "icon": "mail",
+       "id": "b1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "sleeps",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "read",
+     "act": "send",
+     "on": "b1",
+     "text": "mail",
+     "to": "a"
+    },
+    {
+     "word": "inbox",
+     "act": "fill",
+     "on": "a1",
+     "value": 100
+    },
+    {
+     "word": "seconds",
+     "act": "good",
+     "on": "b1"
+    }
+   ]
+  }
+ },
+ "s-coins": {
+  "line": "Every month this one habit costs me fifty dollars and I did not even notice.",
+  "place": "right",
+  "plan": {
+   "see": "A tower of coins gets smaller next to the speaker.",
+   "form": "number",
+   "title": "Fifty dollars *gone*",
+   "space": "none",
+   "behind": "",
+   "layout": "column",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "costs me",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "coins",
+       "text": "",
+       "n": 8,
+       "value": 100,
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "bare",
+     "said": "fifty dollars",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "number",
+       "text": "$50",
+       "id": "b1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "month",
+     "act": "focus",
+     "on": "a"
+    },
+    {
+     "word": "costs",
+     "act": "empty",
+     "on": "a1",
+     "value": 20
+    },
+    {
+     "word": "dollars",
+     "act": "shock",
+     "on": "b"
+    },
+    {
+     "word": "notice",
+     "act": "bad",
+     "on": "a"
+    }
+   ]
+  }
+ },
+ "s-lock": {
+  "line": "Nothing leaves your computer, so nobody can read it.",
+  "place": "left",
+  "plan": {
+   "see": "A lock of light closes beside the speaker.",
+   "form": "statement",
+   "title": "Nobody can *read it*",
+   "space": "none",
+   "behind": "",
+   "layout": "center",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "nothing leaves your computer",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "",
+       "icon": "laptop",
+       "id": "a1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "leaves",
+     "act": "focus",
+     "on": "a1"
+    },
+    {
+     "word": "computer",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "nobody",
+     "act": "change",
+     "on": "a1",
+     "text": "lock"
+    },
+    {
+     "word": "read",
+     "act": "good",
+     "on": "a1"
+    }
+   ]
+  }
+ },
+ "s-word": {
+  "line": "Please stop doing this, it is the biggest mistake beginners make.",
+  "place": "right",
+  "plan": {
+   "see": "The word itself hits, then breaks.",
+   "form": "call",
+   "title": "The biggest *mistake*",
+   "space": "none",
+   "behind": "",
+   "layout": "column",
+   "blocks": [
+    {
+     "id": "a",
+     "look": "bare",
+     "said": "stop",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "swarm",
+       "text": "STOP",
+       "id": "a1"
+      }
+     ]
+    },
+    {
+     "id": "b",
+     "look": "pill",
+     "said": "beginners make",
+     "size": "medium",
+     "parts": [
+      {
+       "kind": "row",
+       "text": "Beginners do this",
+       "icon": "user",
+       "id": "b1"
+      }
+     ]
+    }
+   ],
+   "links": [],
+   "beats": [
+    {
+     "word": "stop",
+     "act": "shock",
+     "on": "a"
+    },
+    {
+     "word": "biggest",
+     "act": "focus",
+     "on": "b"
+    },
+    {
+     "word": "mistake",
+     "act": "burst",
+     "on": "b"
+    },
+    {
+     "word": "beginners",
+     "act": "bad",
+     "on": "a1"
+    }
+   ]
+  }
+ }
+}

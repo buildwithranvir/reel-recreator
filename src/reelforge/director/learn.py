@@ -102,7 +102,7 @@ def worked(line: str, plan: dict, score: float, place: str) -> None:
     """A design of its own that came out clean and is understood becomes an example for later ones."""
     if not plan or score < bar():
         return
-    p = {k: v for k, v in plan.items() if k in ("see", "title", "layout", "ground", "letters", "blocks", "links", "beats")}
+    p = {k: v for k, v in plan.items() if k in ("see", "title", "layout", "ground", "letters", "space", "behind", "blocks", "links", "beats")}
 
     def how(d: dict) -> None:
         d["best"] = [q for q in d["best"] if q["line"] != line] + [{"line": line, "plan": p, "score": round(score, 2), "place": place}]
@@ -288,22 +288,31 @@ def condense(b) -> None:
 
 def reels() -> dict:
     """How the captions of the reels are set, from what was measured when they were studied."""
-    size, lines, n = [], 0, 0
+    from . import captions as design
+    size, lines, n, every = [], 0, 0, []
     for f in sorted((reelforge_home() / "training" / "work").glob("*/analysis/judge_ref.json")):
-        L = [v for v in ((edits.read(f) or {}).get("lines") or {}).values() if v and v.get("h")]
+        named = [(k, v) for k, v in ((edits.read(f) or {}).get("lines") or {}).items() if v and v.get("h")]
+        L = [v for _, v in named]
         if len(L) < 6:
             continue
         n += 1
         mid = sorted(v["h"] for v in L)[len(L) // 2]
+        every += [(k, v | {"big": v["h"] > 1.35 * mid}) for k, v in named]
         over = [v["h"] / mid for v in L if v["h"] > 1.35 * mid]
         lines += len(L)
         size += over
     if not size:
         return {}
     size.sort()
-    c = {"reels": n, "lines": lines, "big": round(min(2.1, max(1.55, size[len(size) // 2])), 2), "share": round(min(0.5, max(0.3, len(size) / lines + 0.12)), 2)}
+    c = {"reels": n, "lines": lines, "big": round(min(2.1, max(1.55, size[len(size) // 2])), 2), "share": round(min(0.5, max(0.3, len(size) / lines + 0.12)), 2)} | design.profile(every)
     change(lambda d: d.update(captions=c))
     return c
+
+
+def captions() -> dict:
+    """The habits of the captions the user likes; measured now when that was never done."""
+    c = know()["captions"]
+    return c if "come" in c else reels() or c
 
 
 # ---- practice -------------------------------------------------------------------------------------------------------
