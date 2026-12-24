@@ -94,8 +94,8 @@ def mend(b, words: list[Said]) -> tuple[list[Said], list[str]]:
     return out, told
 
 
-DOUBT = """You correct the transcript of an Indian creator who mixes Hindi and English. At ONE place, marked [[ ]], it is not sure what was said. Two machines wrote down what they heard; both may have misspelled it.
-"means": what the whole sentence says in simple English. "real": are the marked words, exactly as they are written, real words that make sense there? "right": the words really said there, spelled correctly (Hindi words in Hindi letters, English words in English letters). It has to sound like what was heard. If the marked words are right, repeat them. "sure": 1 to 10."""
+DOUBT = """You know Hindi and English spelling perfectly. In a sentence of an Indian creator one place is marked [[ ]]. Two machines heard it differently, and both may have misspelled it.
+"a": the dictionary meaning of the FIRST machine's words exactly as spelled, or "no such word". "b": the same for the SECOND machine's words. "right": what was really said at the marked place only, correctly spelled, in the same script and with as many words as the first machine has; it sounds like both and fits the sentence. "sure": 1 to 10."""
 
 
 def swap(out: list[Said], i: int, n: int, new: list[str]) -> None:
@@ -139,17 +139,18 @@ def doubts(b, words: list[Said], other: list[list[str]]) -> tuple[list[Said], li
             z += 1
         line = " ".join([*(w.text for w in out[a:i]), f"[[{x}]]", *(w.text for w in out[i + len(old):z])])
         doing.say("Two hearings differ, so the sentence decides", f"“{show(x)}” or “{show(y)}”")
-        form = {"type": "object", "additionalProperties": False, "required": ["means", "real", "right", "sure"], "properties": {
-            "means": {"type": "string", "maxLength": 200}, "real": {"type": "boolean"}, "right": {"type": "string", "maxLength": 60}, "sure": {"type": "integer", "minimum": 1, "maximum": 10}}}
+        text = {"type": "string", "maxLength": 60}
+        form = {"type": "object", "additionalProperties": False, "required": ["a", "b", "right", "sure"], "properties": {"a": text, "b": text, "right": text, "sure": {"type": "integer", "minimum": 1, "maximum": 10}}}
         try:
-            got = b.ask(DOUBT, f"SENTENCE: {line}\nSECOND MACHINE heard there: {y}", schema=form, heat=0.1, most=260)
+            got = b.ask(DOUBT, f"SENTENCE: {line}\nFIRST: {x}\nSECOND: {y}", schema=form, heat=0.1, most=260)
         except (ValueError, KeyError, OSError) as e:
             log.warning("a doubtful place was left as it is: %s", e)
             continue
+        log.info("two hearings: %s", {"heard": x, "other": y, **got})
         new = got["right"].replace("[", "").replace("]", "").split()
         t = " ".join(new)
         near = max(fuzz.ratio(say(t), say(x)), fuzz.ratio(say(t), say(y))) if new else 0
-        if got["real"] or got["sure"] < 8 or hindi(t) != hindi(x) or len(new) != len(old) or say(t) == say(x) or ending(t) == ending(x) or near < 70 or re.findall(r"\d+", t) != re.findall(r"\d+", x):
+        if got["sure"] < 8 or hindi(t) != hindi(x) or len(new) != len(old) or say(t) == say(x) or ending(t) == ending(x) or near < 70 or re.findall(r"\d+", t) != re.findall(r"\d+", x):
             doing.result("it stays")
             continue
         swap(out, i, len(old), new)

@@ -43,7 +43,7 @@ def test_where_two_hearings_differ_the_sentence_decides():
 
         def ask(self, system, text, **k):
             self.asked.append(text)
-            return {"means": "", "real": False, "right": "भेजता", "sure": 9}
+            return {"a": "no such word", "b": "to send", "right": "भेजता", "sure": 9}
 
     b = B()
     out, told = doubts(b, W, [["भेशता", "भेज़ता"], ["सारा", "सारे"], ["nowhere", "anywhere"]])
