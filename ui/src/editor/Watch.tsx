@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape } from "../api";
-import { big, clock, day, SHAPES, Switch, useShot, type Act } from "./bits";
+import { big, clock, SHAPES, Switch, useShot, type Act } from "./bits";
 import Board, { whole } from "./Board";
 import { morph } from "./motion";
 
@@ -52,7 +52,6 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
     ["Graphics", String(v.graphics)],
     ["Also in it", has],
     ["Size", tall ? "1080 × 1920" : "1920 × 1080"],
-    ["Made", day(v.made)],
   ] as const).filter(([, x]) => x);
   return (
     <div className={`p-3 lg:p-4 ${tall ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : ""}`} data-testid="made-video">
