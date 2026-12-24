@@ -196,3 +196,16 @@ def test_transitions_after_a_graphic_that_was_taken_out_stay():
     less = dict(zip([a for i, a in enumerate(at) if i not in (3, 4)][1:], polish.transitions([k for i, k in enumerate(K) if i not in (3, 4)], 4, at=[a for i, a in enumerate(at) if i not in (3, 4)])))
     changed = [a for a in less if less[a] != whole[a]]
     assert len(changed) <= 3 and len(set(whole.values())) >= 4 and all(p != q for p, q in zip(list(whole.values()), list(whole.values())[1:]))
+
+
+def test_old_parts_make_room_and_the_film_keeps_its_own(tmp_path):
+    import os
+    F = [tmp_path / f"{i}.mp4" for i in range(6)]
+    for i, f in enumerate(F):
+        f.write_bytes(b"x" * 100)
+        os.utime(f, (1000 + i, 1000 + i))
+    (tmp_path / "other.txt").write_text("stays")
+    polish.tidy(tmp_path, F[:2], room=400)  # the two oldest are the ones in the film
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["0.mp4", "1.mp4", "4.mp4", "5.mp4", "other.txt"]
+    polish.tidy(tmp_path, F[:2], room=50)
+    assert F[0].is_file() and F[1].is_file() and not F[5].exists()

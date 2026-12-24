@@ -9,10 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import random
 import re
 import subprocess
 import threading
+import time
 from collections import deque
 from functools import lru_cache
 from pathlib import Path
@@ -925,7 +927,26 @@ def draw(segments: list[dict], shape: str, folder: Path, tell=lambda k: None) ->
         on(0, done=done)
         out.append(f)
     let_go()
+    tidy(folder, out)
     return out
+
+
+ROOM = 1_500_000_000  # bytes of drawn parts that are kept for each shape of a video
+
+
+def tidy(folder: Path, used: list[Path], room: int = ROOM) -> None:
+    """Every change leaves the parts it replaced. The latest are kept, so taking a change back is quick; the oldest go."""
+    now = time.time()
+    for f in used:
+        os.utime(f, (now, f.stat().st_mtime))  # when it was last used; when it was drawn stays
+    left = room - sum(f.stat().st_size for f in set(used))
+    for f in sorted(set(folder.glob("*.mp4")) - set(used), key=lambda f: f.stat().st_atime, reverse=True):
+        left -= f.stat().st_size
+        if left < 0:
+            try:
+                f.unlink()
+            except OSError:
+                log.info("%s is in use and stays", f.name)
 
 
 def join(films: list[Path], sound: Path, out: Path) -> None:

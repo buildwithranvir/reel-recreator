@@ -174,6 +174,8 @@ export interface ShelfItem {
   ready: boolean;
   missing: boolean;
   copied: boolean;
+  /** how many videos are made from it */
+  used?: number;
   style?: Style | null;
 }
 

@@ -338,7 +338,7 @@ function Lane({ title, hint, L, all, act, end, none, big = false, testid }: { ti
           )}
           {picked.kind && <button type="button" className="quiet" onClick={() => act(api.directorKind(picked.id, big ? "extra" : "talking"))}>{big ? "I don’t talk in it" : "I talk in it"}</button>}
           <button type="button" className="quiet" aria-label={`Remove ${picked.name}`}
-            onClick={() => confirm(picked.copied ? `Remove “${picked.name}”? The copy in this app is deleted.` : `Remove “${picked.name}” from the list? Your file stays where it is.`) && act(api.directorRemove("clips", picked.id))}>
+            onClick={() => confirm(picked.copied ? `Remove “${picked.name}”? The copy in this app is deleted.${picked.used ? ` ${picked.used === 1 ? "One video is" : `${picked.used} videos are`} made from it: you can still watch ${picked.used === 1 ? "it" : "them"}, but not change ${picked.used === 1 ? "it" : "them"} any more.` : ""}` : `Remove “${picked.name}” from the list? Your file stays where it is.`) && act(api.directorRemove("clips", picked.id))}>
             Remove
           </button>
         </div>

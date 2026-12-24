@@ -39,7 +39,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         for s in SHELVES.values():
             if any(x["state"] == "new" or s.learn and "style" not in x for x in s.items()):
                 s.look()
-        return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
+        return {k: s.public(maker.using() if k == "clips" else None) for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
 
     @app.get("/api/director/helpers")
     def helpers() -> dict[str, Any]:

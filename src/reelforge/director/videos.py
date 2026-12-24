@@ -163,6 +163,8 @@ class Maker:
         with _lock:
             if self.now:
                 raise ReelForgeError("A video is being made already.", "Wait until it is done, or stop it.")
+            if self.other():  # before anything is written: or every press would leave an empty video behind
+                raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
             p.mkdir()
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
                       "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
@@ -170,6 +172,17 @@ class Maker:
                       "share": share_of([c["style"] for c in shelf.CREATORS.items() if c.get("style")])})
             self.start(vid)
         return vid
+
+    @staticmethod
+    def using() -> dict[str, int]:
+        """How many videos are made from a clip. Without it they can be watched, but not changed."""
+        n: dict[str, int] = {}
+        for p in root().iterdir():
+            if not p.name.startswith("deleted-") and (p / "video.json").is_file():
+                d = _load(p)
+                for c in {*d["clips"], *(d.get("extra") or [])}:
+                    n[c] = n.get(c, 0) + 1
+        return n
 
     def beat(self) -> Path:
         """The beat the next video would get, to listen to before."""

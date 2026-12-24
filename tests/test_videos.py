@@ -6,6 +6,7 @@ import time
 import pytest
 
 from reelforge.director import make, shelf, videos
+from reelforge.errors import ReelForgeError
 from tests.test_shelf import app, seen, video  # noqa: F401
 
 
@@ -298,3 +299,20 @@ def test_a_screen_that_was_left_out_is_not_promised(talk):  # noqa: F811
     assert (v["start"], v["end"], v["graphics"]) == (False, True, 2)
     v = look([{"used": True}])  # made before this was written down
     assert (v["start"], v["end"]) == (True, True)
+
+
+def test_a_clip_knows_the_videos_made_from_it_and_a_refused_start_leaves_nothing(talk):  # noqa: F811
+    c = shelf.CLIPS.items()[0]
+    assert talk.get("/api/director").json()["clips"][0]["used"] == 0
+    for n in (1, 2):
+        p = videos.root() / f"20260101-00000{n}"
+        p.mkdir(parents=True)
+        videos._save(p, {"id": p.name, "made": n, "state": "done", "done": 1, "doing": "", "name": "x", "clips": [c["path"], c["path"]], "shapes": ["wide"], "files": {}})
+    assert talk.get("/api/director").json()["clips"][0]["used"] == 2
+
+
+def test_no_empty_video_is_left_when_a_reel_is_worked_on(talk, monkeypatch):  # noqa: F811
+    maker = videos.Maker(other=lambda: True)
+    with pytest.raises(ReelForgeError):
+        maker.new(["wide"], True)
+    assert not list(videos.root().iterdir())

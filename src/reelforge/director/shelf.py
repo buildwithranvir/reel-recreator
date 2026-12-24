@@ -140,12 +140,12 @@ class Shelf:
     def thumb(self, vid: str) -> Path:
         return home() / "thumbs" / f"{re.sub(r'[^0-9a-f]', '', vid)}.jpg"
 
-    def public(self) -> list[dict]:
+    def public(self, using: dict[str, int] | None = None) -> list[dict]:
         out = []
         for x in self.items():
             p = Path(x["path"])
             out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style")}
-                       | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents})
+                       | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents, "used": (using or {}).get(x["path"], 0)})
         return out
 
     # -- looking
