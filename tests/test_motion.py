@@ -110,3 +110,8 @@ def test_started_programs_are_found_and_kept_at_full_speed():
 
 def test_a_number_with_its_unit_is_a_number():
     assert M.numbers("Used of 16GB") == {16.0} and M.numbers("4K, 2x, 60 lines") == {4000.0, 2.0, 60.0} and not M.numbers("GPT4o, h264")
+
+
+def test_a_number_in_a_name_is_no_claim_but_a_price_is():
+    assert M.numbers("Llama-3-8B.gguf") == set() and M.numbers("Biology_Notes_12.pdf") == set()
+    assert M.numbers("$20/mo") == {20.0} and M.numbers("twenty-three files") == {23} and 90.0 in M.numbers("Saves 90%")

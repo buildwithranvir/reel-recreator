@@ -96,6 +96,7 @@ def numbers(text: str) -> set[float]:
     """Every number in the text, written ("$1,200", "1.2K") or said ("twelve hundred", "two million")."""
     found: set[float] = set()
     text = text.lower()
+    text = re.sub(r"(?<![\w-])[a-z][a-z0-9.]*(?=[\w.-]*\d)(?:[-_][a-z0-9.]+)+", "name", text)  # "Llama-3-8B" is what a thing is called, not a claim
     for m in _NUM.finditer(text):
         v = float(m[1].replace(",", ""))
         tail = re.match(r"\s*(" + "|".join(_BIG) + r")\b", text[m.end():])
