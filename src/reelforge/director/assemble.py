@@ -30,6 +30,7 @@ class Clip:
     h: int
     face: tuple[float, float]  # where the head usually is, 0..1
     bright: bool               # filmed in HDR: has to be brought back to normal colours
+    yellow: float | None = None  # how yellow what should be grey is (blue: below 0); None: not measured, and then the colours stay as they are
 
 
 def _run(args: list[str], what: str, wait: float = 1800, long: float = 0) -> str:
@@ -68,7 +69,7 @@ def look_at(path: Path) -> Clip:
     if next((int(float(s["rotation"])) for s in v.get("side_data_list", []) if "rotation" in s), 0) % 180:
         w, h = h, w
     sec = float(ffmpeg.ffprobe_json(path).get("format", {}).get("duration") or 1)
-    find, at = _faces(), []
+    find, at, tint = _faces(), [], []
     k = 480 / max(w, h)
     fw, fh = int(w * k) // 2 * 2, int(h * k) // 2 * 2
     if find is not None:
@@ -78,12 +79,31 @@ def look_at(path: Path) -> Clip:
                                capture_output=True, creationflags=ffmpeg._CREATE_NO_WINDOW)
             if len(r.stdout) != fw * fh * 3:
                 continue
-            _, L = find.detect(np.frombuffer(r.stdout, np.uint8).reshape(fh, fw, 3).copy())
+            pic = np.frombuffer(r.stdout, np.uint8).reshape(fh, fw, 3).copy()
+            tint.append(cast(pic))
+            _, L = find.detect(pic)
             if L is not None:
                 b = max(L, key=lambda f: f[2] * f[3])
                 at.append(((b[0] + b[2] / 2) / fw, (b[1] + b[3] / 2) / fh))
     face = tuple(float(x) for x in np.median(np.array(at), axis=0)) if at else (0.5, 0.4)
-    return Clip(path, w, h, face, v.get("color_transfer") in ("arib-std-b67", "smpte2084"))  # type: ignore[arg-type]
+    return Clip(path, w, h, face, v.get("color_transfer") in ("arib-std-b67", "smpte2084"), round(float(np.median(tint)), 2) if tint else None)  # type: ignore[arg-type]
+
+
+def cast(pic: np.ndarray) -> float:
+    """How yellow the light is, read from walls and other things that are nearly grey. 0 when there is too little of that."""
+    import cv2
+    x = cv2.cvtColor(pic, cv2.COLOR_BGR2LAB).astype(np.float32)
+    y, a, b = x[..., 0] / 2.55, x[..., 1] - 128, x[..., 2] - 128
+    grey = (y > 30) & (y < 92) & (np.hypot(a, b) < 20) & (np.abs(a) < 7)
+    return float(np.median(b[grey])) if grey.mean() > 0.08 else 0.0
+
+
+def grade(c: Clip) -> str:
+    """Light like in the creators' videos: grey is grey, black is deep, skin has some colour. Little enough that nobody sees a filter."""
+    if c.yellow is None or c.bright:
+        return ""
+    k = max(-0.06, min(0.06, c.yellow * 0.0062))  # about half of it: warm light may stay warm
+    return f"colorbalance=bm={k:.3f}:bs={k * 0.35:.3f}:rm={-k * 0.2:.3f},curves=all='0/0 0.22/0.2 0.55/0.575 1/1',eq=saturation=1.07,"
 
 
 def framing(c: Clip, W: int, H: int, close: float) -> str:
@@ -95,7 +115,7 @@ def framing(c: Clip, W: int, H: int, close: float) -> str:
     if close > 1 and abs(W / H - c.w / c.h) < 0.02:  # only a little closer: grows around the head, which stays where it was
         x, y = min(max(c.face[0] * (w - W), 0), w - W), min(max(c.face[1] * (h - H), 0), h - H)
     tone = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p," if c.bright else ""
-    return f"{tone}scale={w}:{h}:flags=lanczos,crop={W}:{H}:{round(x)}:{round(y)},setsar=1"
+    return f"{tone}{grade(c)}scale={w}:{h}:flags=lanczos,crop={W}:{H}:{round(x)}:{round(y)},setsar=1"
 
 
 # ---- sound ----------------------------------------------------------------------------------------------------------

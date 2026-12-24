@@ -137,3 +137,10 @@ def test_every_look_can_be_painted_in_every_moment():
         for f in (0, 3, 30):
             polish.write(pic, [w], f)
         assert pic.std() > 3, look
+
+
+def test_yellow_light_is_taken_back_only_as_far_as_it_was_measured():
+    wall = lambda b: np.full((60, 80, 3), (150 - b, 150, 150), np.uint8)
+    assert assemble.cast(wall(0)) == 0 and assemble.cast(wall(20)) > 4 and assemble.cast(np.zeros((60, 80, 3), np.uint8)) == 0
+    clip = lambda y, hdr=False: assemble.Clip(None, 1920, 1080, (0.5, 0.4), hdr, y)
+    assert assemble.grade(clip(None)) == assemble.grade(clip(8, True)) == "" and "bm=0.050" in assemble.grade(clip(8)) and "bm=0.060" in assemble.grade(clip(40))

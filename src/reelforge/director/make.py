@@ -544,8 +544,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     doing.say("Finding your face in every clip, so that you are framed well")
 
     def looked(p: Path) -> assemble.Clip:
-        d = _keep(work / "seen" / f"face-{_file(p)}.json", lambda: (lambda c: [c.w, c.h, list(c.face), c.bright])(assemble.look_at(p)))
-        return assemble.Clip(p, d[0], d[1], tuple(d[2]), d[3])
+        d = _keep(work / "seen" / f"face-{_file(p)}.json", lambda: (lambda c: [c.w, c.h, list(c.face), c.bright, c.yellow])(assemble.look_at(p)))
+        return assemble.Clip(p, d[0], d[1], tuple(d[2]), d[3], d[4] if len(d) > 4 else None)
     C = []
     for i, p in enumerate(o.clips):
         doing.now(p.name, i + 1, N)
