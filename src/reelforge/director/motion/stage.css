@@ -113,7 +113,7 @@ html, body { background: transparent; overflow: hidden; }
 .st-drawing path { fill: none; stroke: var(--accent); stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; } .st-p.draw { display: grid; place-items: center; }
 .st-lay.split > .st-block.window { justify-content: flex-start; } .st-lay.split > .st-block.window > .st-in { margin: auto 0; }
 /* on dark glass the accent is mixed with light, otherwise a deep blue cannot be read */
-[data-clear] .st-title .hot, [data-clear] .bare .st-num, [data-clear] .st-block.bare .st-ic { color: color-mix(in oklab, var(--accent) 58%, #fff); }
+[data-clear]:not([data-world]) .st-title .hot, [data-clear]:not([data-world]) .bare .st-num, [data-clear]:not([data-world]) .st-block.bare .st-ic { color: color-mix(in oklab, var(--accent) 58%, #fff); }
 /* the headline mixes two letters: strong plain ones, and the word that matters in an upright book letter */
 [data-letters="bold"] .st-title .hot { font-family: "Serif", serif; font-weight: 400; font-size: 1.1em; line-height: .9; letter-spacing: -.012em; }
 /* a bar that is running carries a point of light at its tip */
@@ -123,17 +123,58 @@ html, body { background: transparent; overflow: hidden; }
 .st-block.tagged { margin-bottom: 74px; } .st-tag { position: absolute; left: 50%; top: calc(100% + 18px); translate: -50% 0; padding: 9px 22px; border-radius: 40px; font-weight: 600; font-size: .92em; line-height: 1.2; white-space: nowrap;
   background: color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--card)); color: color-mix(in srgb, var(--on-accent) calc(var(--glow) * 100%), var(--ink)); border: 1.5px solid var(--line); box-shadow: 0 12px 26px -12px var(--fall); }
 /* a fine pattern in the dark room, only near its light */
-[data-mode="dark"]:not([data-ground="colour"]) #ground:before { content: ""; position: absolute; inset: 0; background: radial-gradient(rgba(255,255,255,.16) 1.3px, transparent 1.6px) 0 0 / 38px 38px; -webkit-mask-image: radial-gradient(60% 70% at 50% 100%, #000, transparent 78%); opacity: .55; }
+[data-mode="dark"]:not([data-ground="colour"]):not([data-world]) #ground:before { content: ""; position: absolute; inset: 0; background: radial-gradient(rgba(255,255,255,.16) 1.3px, transparent 1.6px) 0 0 / 38px 38px; -webkit-mask-image: radial-gradient(60% 70% at 50% 100%, #000, transparent 78%); opacity: .55; }
 /* cards stand out from their ground: white ones on the accent colour, clearly lighter ones in the dark room */
-:root[data-mode="dark"]:not([data-clear]):not([data-ground="colour"]) { --card: #212735; --card2: #323a4c; --line: rgba(255,255,255,.17); }
+:root[data-mode="dark"]:not([data-clear]):not([data-ground="colour"]):not([data-world]) { --card: #212735; --card2: #323a4c; --line: rgba(255,255,255,.17); }
 [data-ground="colour"] .st-block:not(.solid):not(.bare) { --card: #fff; --card2: #eef1f7; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,10,40,.42); --frame: #14161c; color: #14161c; }
 [data-ground="colour"] .st-block.solid { background: #14161c; color: #fff; --accent: #fff; --on-accent: #14161c; --soft: rgba(255,255,255,.75); --card2: rgba(255,255,255,.14); } [data-ground="colour"] .st-block.solid .st-ic { background: rgba(255,255,255,.16); color: #fff; }
 [data-ground="colour"] .st-tag { background: #fff; color: #14161c; }
 /* over the footage the cards are bright: small and dark they are lost next to a face */
-[data-clear] .st-block:is(.card, .window, .phone, .pill) { --card: #fff; --card2: #edf0f6; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,0,0,.5); --frame: #14161c; color: #14161c; }
+[data-clear]:not([data-world]) .st-block:is(.card, .window, .phone, .pill) { --card: #fff; --card2: #edf0f6; --ink: #14161c; --soft: #5b6070; --line: rgba(16,20,34,.10); --rim: #fff; --fall: rgba(0,0,0,.5); --frame: #14161c; color: #14161c; }
 [data-clear] .st-lay.column { gap: 30px; }
 /* height that was left over, given to the lines inside the cards (studio.js sets --airy from 1 to 2.4) */
 [style*="--airy"] .st-block:not(.pill) > .st-in { gap: calc(15px * var(--airy)); padding-block: calc(24px * var(--airy)); }
 [style*="--airy"] .st-p.row { padding-block: calc(13px * var(--airy)); } [style*="--airy"] .st-name.only { padding-block: calc(24px * var(--airy)); }
 [style*="--airy"] .st-p.page { gap: calc(11px * var(--airy)); } [style*="--airy"] .st-bar { height: calc(24px * (0.6 + 0.4 * var(--airy))); }
 .st-block.pill { max-width: 620px; } .strict .st-t, .strict .st-name span { overflow-wrap: normal !important; }
+
+/* ---- colour worlds (motion.WORLDS): ground, cards and light in one colour */
+:root[data-world] #ground { background: var(--ground); }
+#ground .lamp { --c: var(--lamp); position: absolute; will-change: transform; background: radial-gradient(closest-side, var(--c), color-mix(in srgb, var(--c) 62%, transparent) 34%, color-mix(in srgb, var(--c) 22%, transparent) 66%, transparent); } #ground .lamp.b { --c: var(--lamp2); }
+#ground .cloth { position: absolute; inset: 0; }
+[data-falls="corners"] .lamp.a { right: -30%; top: -57%; width: 83%; height: 125%; opacity: .62; } [data-falls="corners"] .lamp.b { left: -33%; bottom: -65%; width: 80%; height: 131%; opacity: .85; }
+[data-falls="floor"] .lamp.a { left: -8%; bottom: -68%; width: 115%; height: 118%; opacity: .55; } [data-falls="floor"] .lamp.b { left: -34%; top: -61%; width: 74%; height: 112%; opacity: .7; }
+[data-falls="halo"] .lamp.a { left: 8%; top: -8%; width: 83%; height: 115%; opacity: .42; } [data-falls="halo"] .lamp.b { left: -17%; bottom: -64%; width: 134%; height: 106%; opacity: .8; }
+[data-falls="arc"] .lamp.a { left: 2%; bottom: -76%; width: 96%; height: 128%; opacity: .6; } [data-falls="arc"] .lamp.b { left: 12%; top: -65%; width: 77%; height: 112%; opacity: .85; }
+[data-falls="arc"] .cloth:before { content: ""; position: absolute; left: -12%; top: 7%; width: 124%; aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--accent); opacity: .26; -webkit-mask-image: linear-gradient(#000, transparent 24%); }
+:is([data-falls="paper"], [data-falls="grid"][data-mode="light"], [data-falls="waves"]) .lamp.a { left: -18%; top: -59%; width: 118%; height: 154%; opacity: .8; } :is([data-falls="paper"], [data-falls="grid"], [data-falls="waves"]) .lamp.b { right: -38%; bottom: -61%; width: 96%; height: 134%; opacity: .75; }
+[data-falls="grid"][data-mode="dark"] .lamp.a { left: 10%; top: -75%; width: 106%; height: 134%; opacity: .5; }
+[data-falls="grid"] .cloth { background: linear-gradient(var(--line) 1.5px, transparent 1.5px) 0 0 / 80px 80px, linear-gradient(90deg, var(--line) 1.5px, transparent 1.5px) 0 0 / 80px 80px; -webkit-mask-image: radial-gradient(75% 80% at 50% 45%, rgba(0,0,0,.65), transparent); }
+[data-falls="corners"] .cloth, [data-falls="floor"] .cloth, [data-falls="arc"] .cloth:after { background: radial-gradient(color-mix(in srgb, var(--accent) 38%, transparent) 1.5px, transparent 1.9px) 0 0 / 34px 34px; -webkit-mask-image: radial-gradient(48% 60% at 88% 4%, #000, transparent), radial-gradient(48% 60% at 6% 100%, #000, transparent); opacity: .5; }
+/* halftone waves: dots that show only along bent stripes, at the two sides, never behind the contents */
+[data-falls="waves"] .cloth:is(*) { background: radial-gradient(color-mix(in srgb, var(--ink) 34%, var(--lamp2)) 4.2px, transparent 4.8px) 0 0 / 15px 15px; opacity: .55;
+  -webkit-mask-image: repeating-radial-gradient(130% 90% at -14% 112%, transparent 0 74px, #000 112px 128px, transparent 168px 210px), linear-gradient(90deg, #000, transparent 20% 80%, #000); -webkit-mask-composite: source-in; mask-composite: intersect; }
+[data-world="cobalt"] .cloth:is(*) { background: radial-gradient(rgba(255,255,255,.75) 3.6px, transparent 4.2px) 0 0 / 15px 15px; opacity: .3; }
+/* cards: glass of the same colour, their upper edge catches the light */
+[data-world] .st-block:is(.card, .window, .pill):not([data-tone]) { --edge: color-mix(in srgb, var(--accent) 46%, var(--line)); }
+[data-world][data-mode="dark"] .st-block:is(.card, .window, .pill) { border-color: transparent; background: linear-gradient(165deg, color-mix(in srgb, var(--card2) 85%, var(--accent) 6%), var(--card) 58%) padding-box,
+  linear-gradient(165deg, color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), color-mix(in srgb, var(--accent) 60%, rgba(255,255,255,.5))), color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--line)) 34%, color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), transparent) 130%) border-box; border-width: 2px; }
+[data-world][data-mode="light"] .st-block:is(.card, .window, .pill) { box-shadow: 0 1.5px 0 #fff inset, 0 2px 5px color-mix(in srgb, var(--fall) 45%, transparent), 0 28px 54px -20px var(--fall), 0 0 calc(var(--glow) * 60px) color-mix(in srgb, var(--accent) calc(var(--glow) * 40%), transparent); }
+[data-world] .st-block.solid { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 78%, white), var(--accent) 52%, color-mix(in srgb, var(--accent) 88%, black)); }
+[data-world][data-mode="dark"] .st-block.solid { --card2: rgba(0,0,0,.13); --line: rgba(0,0,0,.18); --soft: color-mix(in srgb, var(--on-accent) 74%, var(--accent)); } [data-world][data-mode="dark"] .st-block.solid .st-ic { background: rgba(0,0,0,.14); } [data-world][data-mode="dark"] .st-block.solid .st-bar { background: rgba(0,0,0,.18); } [data-world][data-mode="dark"] .st-block.solid .st-bar i { background: var(--on-accent); } [data-world][data-mode="dark"] .st-block.solid .st-chip { background: rgba(0,0,0,.14); }
+[data-world] .st-block:not(.solid) .st-ic:not(.big) { background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 34%, var(--card)), color-mix(in srgb, var(--accent) 14%, var(--card))); box-shadow: 0 1px 0 var(--rim) inset, 0 6px 14px -8px var(--fall); }
+[data-world][data-mode="dark"] .st-ic.big { background: linear-gradient(160deg, var(--card2), var(--card)); box-shadow: 0 1px 0 var(--rim) inset, 0 10px 24px -10px var(--fall); }
+[data-world] .st-p.row { border-color: color-mix(in srgb, var(--accent) calc(var(--glow) * 100%), var(--line)); box-shadow: 0 1px 0 color-mix(in srgb, var(--rim) 40%, transparent) inset; }
+[data-world] .st-block:not(.solid) .st-chip { background: color-mix(in srgb, var(--accent) 15%, var(--card)); border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent); color: var(--ink); }
+[data-world][data-mode="dark"] .st-top i, [data-world][data-mode="dark"] .st-top i + i, [data-world][data-mode="dark"] .st-top i + i + i { background: color-mix(in srgb, var(--accent) 36%, var(--card2)); }
+/* figures and the biggest words are cut from the light itself */
+[data-world] .st-block:not(.solid) .st-num, [data-world] .st-block.bare .st-p.huge { background: linear-gradient(175deg, color-mix(in srgb, var(--accent) 62%, white) 8%, var(--accent) 62%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+[data-world][data-mode="light"] .st-block:not(.solid) .st-num, [data-world][data-mode="light"] .st-block.bare .st-p.huge { background-image: linear-gradient(175deg, color-mix(in srgb, var(--accent) 84%, white) 8%, color-mix(in srgb, var(--accent) 90%, black) 80%); }
+[data-world] .st-p.page { background: color-mix(in srgb, var(--card) 8%, #fff); }
+[data-world][data-mode="dark"] .st-p.bubble_ai { border: 1.5px solid var(--line); }
+[data-world][data-mode="dark"] .st-wire { stroke: color-mix(in srgb, var(--accent) 75%, var(--soft)); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 60%, transparent)); } [data-world] .st-end { fill: var(--ground); }
+/* the sheet beside the speaker belongs to the world too: a pane of its colour, its corner lit */
+[data-world] .st-glass { overflow: hidden; border: 2px solid color-mix(in srgb, var(--accent) 34%, var(--line)); background: radial-gradient(85% 48% at 100% 0%, color-mix(in srgb, var(--lamp) 74%, transparent), transparent), radial-gradient(90% 44% at 0% 100%, color-mix(in srgb, var(--lamp2) 85%, transparent), transparent), color-mix(in srgb, var(--ground) 93%, transparent); box-shadow: 0 1.5px 0 var(--rim) inset, 0 34px 70px -26px rgba(0,0,0,.6); }
+[data-letters="grotesk"] .st-title { font-family: "Grotesk", sans-serif; letter-spacing: -.045em; }
+[data-letters="condensed"] .st-title { font-family: "Condensed", sans-serif; letter-spacing: -.012em; line-height: .98; text-transform: uppercase; }
+[data-letters="condensed"] :is(.st-num, .st-p.huge) { font-family: "Condensed", sans-serif; letter-spacing: -.02em; } [data-letters="grotesk"] :is(.st-num, .st-p.huge) { font-family: "Grotesk", sans-serif; }

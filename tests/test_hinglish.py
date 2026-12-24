@@ -32,3 +32,26 @@ def test_misheard_words_only_when_they_sound_alike():
     out, told = mend(B(), W)
     assert " ".join(w.text for w in out) == "You answer them just comment and we'll make it. Under 60 lines" and len(told) == 1
     assert all(p.b <= q.a + 1e-6 for p, q in zip(out, out[1:]))
+
+
+def test_where_two_hearings_differ_the_sentence_decides():
+    from reelforge.director.hinglish import doubts
+    W = [Said(w, i, i + .8, 1.0, f"0:{i}") for i, w in enumerate("वो model को भेशता है। सारा काम free. just comment handle will make it".split())]
+
+    class B:
+        asked = []
+
+        def ask(self, system, text, **k):
+            self.asked.append(text)
+            return {"means": "", "real": False, "right": "भेजता", "sure": 9}
+
+    b = B()
+    out, told = doubts(b, W, [["भेशता", "भेज़ता"], ["सारा", "सारे"], ["nowhere", "anywhere"]])
+    assert " ".join(w.text for w in out) == "वो model को भेजता है। सारा काम free. just comment and I will make it"
+    assert len(b.asked) == 1 and "[[भेशता]]" in b.asked[0] and "सारा" not in b.asked[0]  # a different ending is no reason to ask
+    assert len(told) == 2 and "bhejata" in told[1] and all(p.b <= q.a + 1e-6 for p, q in zip(out, out[1:]))
+
+
+def test_what_two_hearings_have_in_common_is_not_told():
+    from reelforge.director.listen import differ
+    assert differ("I run the Model here".split(), "I ran the model, here".split()) == [["run", "ran"]]

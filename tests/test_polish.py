@@ -65,7 +65,7 @@ def test_strong_moments_keep_their_distance():
     K = [{"ids": [W[i].id, W[i + 1].id], "power": 3} for i in range(0, 48, 6)]
     sizes, pairs, push, flash = polish.moments(K, L, [(6, 9)], "wide")
     t = [p[2] for p in pairs]
-    assert pairs and all(b - a > 9 for a, b in zip(t, t[1:])) and not any(5.7 < x < 9.3 for x in t) and set(flash) <= set(t)
+    assert pairs and all(b - a > 9 for a, b in zip(t, t[1:])) and not any(5.7 < x < 9.3 for x in t) and all(any(abs(f - q) < 12 for q in t) or f in [p[0] for p in push] for f in flash) and all(b - a > 9 for a, b in zip(flash, flash[1:]))
     assert polish.moments(K, L, [], "tall")[1] == []
 
 
@@ -138,3 +138,17 @@ def test_practice_stops_at_once_when_the_user_needs_the_computer():
 def test_scraps_of_an_answer_are_not_rules():
     got = learn.sentences(["**Insets:** place the speaker in a small portrait (", "inset", "Place the list on the side of the picture, three lines at most.", "Set the headline at the top without distracting from-", "- Place the list on the side of the picture, three lines at most."])
     assert got == ["Place the list on the side of the picture, three lines at most."]
+
+
+def test_clean_cuts_fall_where_sentences_begin_and_nothing_else_moves():
+    T = polish.turns([0, 1, 3, 6, 9, 12, 15, 19.5], [(8.5, 11)], 20)
+    assert T == [(3, True), (6, False), (15, True)]
+    c = assemble.Clip("a.mp4", 1920, 1080, (0.5, 0.4), False)
+    s = polish.plan([c], [Piece(0, 0, 10, "")], [], [], [], [], [], [], [], "wide", starts=[0, 3, 7])[0]
+    assert [(k[0], round(k[1], 3), k[3]) for k in s["keys"]] == [(0, 1.03, 0), (90, 1.145, 0), (210, 1.03, 0)]
+
+
+def test_a_change_has_the_colour_of_its_graphic():
+    c = assemble.Clip("a.mp4", 1920, 1080, (0.5, 0.4), False)
+    S = polish.plan([c], [Piece(0, 0, 12, "")], [(4, 8, "g.mp4")], [], [], [], [], [], [], "wide", tints={4: "#b9e83c"})
+    assert (S[0]["cout"], S[1]["cin"], S[1]["accent"], S[1]["cout"], S[2]["cin"]) == ("#b9e83c",) * 5 and S[0]["accent"] == S[0]["cin"] == "#2a3cff"

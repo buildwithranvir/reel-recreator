@@ -20,7 +20,7 @@ RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seco
 # Whisper tidies speech by itself. Shown an untidy start, it writes down what was really said.
 UNTIDY = "Umm, so, uh, I was, I was thinking, like, hmm... let me, let me say that again. Uh, okay."
 
-VERSION = 9  # a clip heard by an older version is heard again
+VERSION = 10  # a clip heard by an older version is heard again
 # the same for speech that goes from Hindi to English and back: without it half of the Hindi is translated instead of written down
 MIXED = "Umm, so, तो मैं, मैं basically ये model run करता हूँ, uh, let me say that again. ठीक है, okay, so इसको download करो."
 # names every video about AI is full of, put right after listening. Told to the ears beforehand they do harm: whole sentences were made up
@@ -43,6 +43,7 @@ class Heard:
     loud: np.ndarray = field(repr=False)  # dB per STEP
     language: str = "en"
     seconds: float = 0
+    other: list[list[str]] = field(default_factory=list)  # [what is written down, what a second model heard there]
 
     @property
     def floor(self) -> float:
@@ -128,6 +129,34 @@ class Ears:
         return h
 
 
+    def again(self, p: Path, language: str) -> str:
+        """The clip once more, plainly and with even loudness: only what is said, to compare with."""
+        doing.say("Listening a second time, to find misheard words", p.name, by="Whisper")
+        a = even(sound(p))
+        mixed = language in ("hi", "ur", "pa")
+        parts, _ = self.model.transcribe(a, language="hi" if mixed else language, initial_prompt=MIXED if mixed else UNTIDY, vad_filter=True, beam_size=5, condition_on_previous_text=False)
+        return " ".join(s.text.strip() for s in parts)
+
+
+def even(a: np.ndarray) -> np.ndarray:
+    """Without the rumble of the room, and always equally loud."""
+    from scipy.signal import butter, sosfilt
+    a = sosfilt(butter(4, 80, "hp", fs=RATE, output="sos"), a).astype(np.float32)
+    return a * min(20.0, 0.12 / (float(np.sqrt((a ** 2).mean())) + 1e-6))
+
+
+def differ(words: list[str], other: list[str]) -> list[list[str]]:
+    """Where two hearings are not the same: [[this one, the other one], ...], short places only."""
+    from difflib import SequenceMatcher
+    flat = lambda w: re.sub(r"[^\w\u0900-\u0963]", "", w).lower()
+    A, B = [w for w in words if flat(w)], [w for w in other if flat(w)]
+    out = []
+    for how, a, b, c, d in SequenceMatcher(None, [flat(w) for w in A], [flat(w) for w in B], autojunk=False).get_opcodes():
+        if how == "replace" and b - a <= 5 and d - c <= 5:
+            out.append([" ".join(A[a:b]), " ".join(B[c:d])])
+    return out
+
+
 def hindi(w: str) -> bool:
     return bool(re.search(r"[\u0900-\u097f]", w))
 
@@ -205,13 +234,13 @@ def settle(h: Heard) -> Heard:
 def save(h: Heard, f: Path) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_name(f.name + ".tmp")
-    tmp.write_text(json.dumps({"language": h.language, "seconds": h.seconds, "words": [[w.text, w.a, w.b, w.sure] for w in h.words], "loud": [int(x) for x in np.round(h.loud * 2)]}, ensure_ascii=False), encoding="utf-8")
+    tmp.write_text(json.dumps({"language": h.language, "seconds": h.seconds, "words": [[w.text, w.a, w.b, w.sure] for w in h.words], "other": h.other, "loud": [int(x) for x in np.round(h.loud * 2)]}, ensure_ascii=False), encoding="utf-8")
     tmp.replace(f)
 
 
 def load(f: Path) -> Heard | None:
     try:
         d = json.loads(f.read_text(encoding="utf-8"))
-        return Heard([Said(*w) for w in d["words"]], np.array(d["loud"], float) / 2, d["language"], d["seconds"])
+        return Heard([Said(*w) for w in d["words"]], np.array(d["loud"], float) / 2, d["language"], d["seconds"], d.get("other", []))
     except (OSError, ValueError, KeyError, TypeError):
         return None

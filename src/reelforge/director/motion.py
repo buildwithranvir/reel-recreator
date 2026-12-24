@@ -23,7 +23,8 @@ HERE = Path(__file__).parent / "motion"
 BROWSER = Path(__file__).resolve().parents[3] / "ui" / "node_modules" / "playwright-core"
 SIZES = {"wide": (1920, 1080), "tall": (1080, 1920)}
 PLACES = ("full", "left", "right", "top", "bottom")
-FONTS = (("Display", "BricolageGrotesque-700", 700), ("Text", "Geist-500", 500), ("Text", "Geist-600", 600), ("Mono", "JetBrainsMono-500", 500), ("Serif", "DMSerifDisplay-400", 400))
+FONTS = (("Display", "BricolageGrotesque-700", 700), ("Text", "Geist-500", 500), ("Text", "Geist-600", 600), ("Mono", "JetBrainsMono-500", 500), ("Serif", "DMSerifDisplay-400", 400),
+         ("Grotesk", "SpaceGrotesk-700", 700), ("Condensed", "BarlowCondensed-700", 700))
 
 # scene -> (fields that must be there, the field that is a list and how many parts it takes, shortest time it can be read in)
 SCENES: dict[str, tuple[tuple[str, ...], tuple[str, int, int] | None, float]] = {
@@ -82,6 +83,34 @@ def theme(accent: str = "#2a3cff", mode: str = "light") -> dict:
     if on != "#ffffff" and contrast("#ffffff", out) >= 4:
         on = "#ffffff"
     return {"mode": mode, "own": base, "vars": {"accent": out, "on-accent": on}}
+
+
+# ---- colour worlds -------------------------------------------------------------------------------------------------
+# One strong colour for everything in a picture, as measured in the videos the user likes: ground, cards, lines and light all belong to it.
+# A world is only colour and light. What stands in it, and how it moves, is thought up for every moment.
+# name: (what it is good for, light or dark, how its light falls, letters, colours)
+_DARK = {"rim": "rgba(255,255,255,.20)", "fall": "rgba(0,0,0,.62)", "shade": "rgba(0,0,0,.55)", "on-accent": "#0b0b10"}
+_LIGHT = {"rim": "#ffffff", "shade": "rgba(60,50,30,.10)", "on-accent": "#ffffff", "frame": "#15161b"}
+WORLDS: dict[str, tuple[str, str, str, str, dict[str, str]]] = {
+    "violet": ("AI models, computing power, how something works inside", "dark", "arc", "grotesk", _DARK | {"ground": "#070416", "lamp": "#5a3cf0", "lamp2": "#2a1c8c", "ink": "#f6f4ff", "soft": "#aaa2d6", "card": "#1c173d", "card2": "#2b2458", "line": "rgba(158,140,255,.30)", "accent": "#a48dff", "frame": "#0b0820"}),
+    "lime": ("free, saving money, allowed, more of something", "dark", "corners", "condensed", _DARK | {"ground": "#080907", "lamp": "#a0ce3d", "lamp2": "#55701f", "ink": "#f7faef", "soft": "#a3aa95", "card": "#191d14", "card2": "#272d1e", "line": "rgba(190,230,90,.24)", "accent": "#b9e83c", "frame": "#0c0e08"}),
+    "ember": ("effort, limits, a plan that runs out, what most people get wrong", "dark", "floor", "bold", _DARK | {"ground": "#120d0a", "lamp": "#c4542c", "lamp2": "#5a2a18", "ink": "#fff6f0", "soft": "#bfa397", "card": "#2a1a13", "card2": "#3c261c", "line": "rgba(255,150,110,.26)", "accent": "#ff8a5f", "frame": "#140b07"}),
+    "cream": ("documents, notes, study, calm explaining", "light", "paper", "bold", _LIGHT | {"ground": "#ece9df", "lamp": "#ffffff", "lamp2": "#fff7e2", "ink": "#17181c", "soft": "#6b685e", "card": "#ffffff", "card2": "#f1efe7", "line": "rgba(40,34,18,.12)", "accent": "#0b63f0", "fall": "rgba(70,58,28,.30)"}),
+    "coral": ("people, fun, asking the viewer to do something", "light", "waves", "grotesk", _LIGHT | {"ground": "#ffbda6", "lamp": "#ffe0d2", "lamp2": "#ff9c7d", "ink": "#2a0f0a", "soft": "#80483a", "card": "#fff8f4", "card2": "#ffe6dc", "line": "rgba(110,30,10,.14)", "accent": "#d2361a", "fall": "rgba(140,45,20,.38)"}),
+    "ocean": ("internet, cloud, servers, data that travels", "dark", "corners", "grotesk", _DARK | {"ground": "#031216", "lamp": "#17a7b5", "lamp2": "#0b4c66", "ink": "#eefcff", "soft": "#8fb6bf", "card": "#0c272e", "card2": "#143a43", "line": "rgba(90,220,230,.26)", "accent": "#4fe3e0", "frame": "#041114"}),
+    "gold": ("the best one, winning, value, a price", "dark", "halo", "serif", _DARK | {"ground": "#0f0b04", "lamp": "#c98d1e", "lamp2": "#5b3f0c", "ink": "#fffaf0", "soft": "#bfae8a", "card": "#251c0c", "card2": "#372a13", "line": "rgba(255,205,100,.26)", "accent": "#ffc94a", "frame": "#120d05"}),
+    "mint": ("privacy, safe, runs at home, healthy, easy", "light", "grid", "bold", _LIGHT | {"ground": "#d5efe0", "lamp": "#f6fffa", "lamp2": "#b4e3c9", "ink": "#0c231a", "soft": "#4d6c5e", "card": "#ffffff", "card2": "#e6f6ed", "line": "rgba(10,80,50,.14)", "accent": "#0a7d50", "fall": "rgba(15,80,50,.28)"}),
+    "cobalt": ("one strong statement, a turning point", "dark", "waves", "bold", _DARK | {"ground": "#1c36e6", "lamp": "#5f7bff", "lamp2": "#1021a0", "ink": "#ffffff", "soft": "#c9d2ff", "card": "#1328b4", "card2": "#2a43d6", "line": "rgba(255,255,255,.30)", "accent": "#ffe14d", "frame": "#0a1666", "fall": "rgba(3,10,80,.55)"}),
+    "rose": ("problems, warnings, what goes wrong, losing something", "dark", "floor", "condensed", _DARK | {"ground": "#14060c", "lamp": "#d02a5c", "lamp2": "#5e1230", "ink": "#fff3f6", "soft": "#c89aa9", "card": "#2c101b", "card2": "#421a2a", "line": "rgba(255,120,160,.26)", "accent": "#ff7299", "frame": "#17060d"}),
+    "sky": ("apps, websites, phones, downloading and installing", "light", "corners", "grotesk", _LIGHT | {"ground": "#cfe3ff", "lamp": "#ffffff", "lamp2": "#9cc4ff", "ink": "#0d1b36", "soft": "#526484", "card": "#ffffff", "card2": "#e8f1ff", "line": "rgba(20,60,140,.14)", "accent": "#1557e6", "fall": "rgba(25,65,150,.32)"}),
+    "graphite": ("code, tools, settings, technical detail", "dark", "grid", "mono", _DARK | {"ground": "#0c0d0f", "lamp": "#5c6470", "lamp2": "#2a2f37", "ink": "#f5f6f8", "soft": "#a0a6b0", "card": "#1c1f24", "card2": "#2a2e35", "line": "rgba(255,255,255,.17)", "accent": "#6fd08c", "frame": "#08090a"}),
+}
+
+
+def world(name: str, own: str = "") -> dict:
+    """The look of one graphic. own: the user's colour, kept for the case that they choose one look for the whole video."""
+    _, mode, light, _, colours = WORLDS[name]
+    return {"mode": mode, "own": own, "world": name, "falls": light, "vars": dict(colours)}
 
 
 # ---- words ---------------------------------------------------------------------------------------------------------
@@ -210,7 +239,10 @@ def _job(s: Shot, files: dict[str, str]) -> dict:
     if s.scene == "studio":  # the room and the letters are part of the design
         room = {"paper": "light", "grid": "light", "night": "dark", "glow": "dark", "colour": "dark"}
         g = s.props["plan"].get("ground")
-        if s.clear:
+        w_ = s.props["plan"].get("world")
+        if w_ in WORLDS and not look.get("fixed"):
+            look = world(w_, look.get("own", ""))
+        elif s.clear:
             look = theme(look.get("own") or look["vars"]["accent"], "dark")
         elif g in room and not look.get("fixed"):
             look = theme(look.get("own") or look["vars"]["accent"], room[g]) | {"ground": g}

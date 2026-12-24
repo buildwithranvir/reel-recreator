@@ -92,6 +92,8 @@ def test_it_corrects_itself_and_the_best_comes_first(tmp_path, weak, asked):
                 return {"see": "", "explains": 2 if any(w in images[0].name for w in weak) else 10 if "idea2" in images[0].name else 8, "clean": 8, "beautiful": 8, "fix": "make the jar bigger"}
             if "compares" in schema["properties"]:
                 return {"meaning": "m", "compares": False, "better": "none of them", "worse": "none of them"}
+            if "means" in schema["properties"]:
+                return {k: "said" for k in schema["properties"]}
             self.asked.append(text)
             return plan()
 
@@ -222,3 +224,30 @@ def test_an_upright_picture_gets_its_small_graphics_below_the_face(tmp_path, mon
             make.graphics(None, [{"id": "x", "m": m, "place": "right", "kind": "beside"}], "", make.Order(clips=[], shapes=[shape]), shape, tmp_path, lambda *a, **k: None)
     assert seen == [("tall", "bottom"), ("wide", "right")]
     assert "as wide as" in invent.around("bottom") and invent.around("full") == ""
+
+
+def test_what_nobody_said_is_found():
+    class B:
+        def ask(self, system, text, schema=None, **k):
+            assert "Study notes" not in text and "Photosynthesis" in text
+            return {"means": "", **{k: "invented" for k in schema["properties"] if k != "means"}}
+    p = {"title": "x", "blocks": [{"id": "a", "name": "Study notes", "parts": [{"id": "a1", "kind": "row", "text": "Photosynthesis"}]}], "beats": []}
+    assert invent.invented(B(), p, "it reads my study notes") == ["Photosynthesis"]  # words that were spoken are not even asked about
+
+
+def test_every_graphic_gets_other_colours():
+    from reelforge.director import motion
+
+    class B:
+        def ask(self, *a, schema=None, **k):
+            return {k: ["violet", "lime"] for k in schema["properties"]}
+    for b in (None, B()):
+        W = invent.worlds(b, ["x"] * 9, 5)
+        assert len(W) == 9 and all(W[i] not in W[max(0, i - 3):i] for i in range(9)) and max(map(W.count, W)) <= 2
+        assert len({motion.WORLDS[w][1] for w in W}) == 2
+    assert invent.worlds(B(), ["x"], 1) == ["violet"]
+
+
+def test_two_graphics_built_alike_are_noticed():
+    p = plan()
+    assert invent.alike(p, p) == 4 and invent.alike(p, {**p, "layout": "other", "blocks": p["blocks"][:1]}) < 3

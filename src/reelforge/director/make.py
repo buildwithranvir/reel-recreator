@@ -66,11 +66,23 @@ def hear(clips: list[Path], names: list[str], work: Path, tell) -> list[Heard]:
     files = [work / "heard" / f"{_file(p)}-{_stamp(names, listen.VERSION)}.json" for p in clips]
     if next(work.glob("base-*.json"), None):  # its words and changes belong to what was heard then: hearing it anew would mix them up
         files = [max((work / "heard").glob(f"{_file(p)}-*.json"), key=lambda q: q.stat().st_mtime, default=f) for p, f in zip(clips, files)]
+    fresh: list[tuple[Path, Path]] = []
     if any(listen.load(f) is None for f in files):
         with listen.Ears() as e:
             for i, (p, f) in enumerate(zip(clips, files)):
                 if listen.load(f) is None:
                     listen.save(e.hear(p, names, lambda k, i=i: tell((i + k) / len(clips))), f)
+                    fresh.append((p, f))
+            second = e.device == "cuda"  # without a graphics card once has to be enough
+        if second and fresh:
+            try:
+                with listen.Ears("fast") as e:
+                    for p, f in fresh:
+                        h = listen.load(f)
+                        h.other = listen.differ([w.text for w in h.words], e.again(p, h.language).split())
+                        listen.save(h, f)
+            except Exception as x:  # what was heard first is complete without it
+                log.warning("the second hearing did not work: %s", x)
     return [listen.load(f) for f in files]  # type: ignore[misc]
 
 
@@ -195,10 +207,21 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
     e = e or {"graphics": {}, "look": {}}
     look = motion.theme(o.accent, o.mode)  # as it was ordered: a new colour is no reason to think again
     now = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
-    if "mode" in e["look"]:  # light or dark was chosen for this video: then every graphic is
+    if e["look"]:  # a colour, or light or dark, was asked for: then every graphic is like that
         now["fixed"] = True
     on = lambda gid, **kw: board and board.graphic(gid, **kw)
     seed = int(_stamp(story, o.version), 16) % 100000
+    base = edits.read(work / f"base-{b is not None}.json") or {}
+    tint = base.get("worlds")
+    if tint is None:  # decided once for the video, so that both shapes and later changes keep it
+        got = invent.worlds(b, [x["m"].text for x in M], seed)
+        tint = {x["id"]: w for x, w in zip(M, got)}
+        if base:
+            edits.write(work / f"base-{b is not None}.json", base | {"worlds": tint})
+    for i, x in enumerate(M):  # one that was added later
+        if x["id"] not in tint:
+            near = {tint.get(M[k]["id"]) for k in (i - 1, i + 1) if 0 <= k < len(M)}
+            tint[x["id"]] = next(w for w in list(motion.WORLDS)[(seed + i) % 6:] if w not in near)
     fulls = invent.dress(o.mode, seed, len(M))
     nth = [sum(x.get("place", "full") == "full" for x in M[:i]) for i in range(len(M))]
     rooms = [fulls[nth[i]] if x.get("place", "full") == "full" else ("night", fulls[0][1]) for i, x in enumerate(M)]
@@ -213,7 +236,7 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             continue
         words = [[w.text, round(max(0.05, w.a - m.a), 3)] for w in m.words]
         dur = round(m.b - m.a, 3)
-        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT, rooms[i], o.version, *([place] if place != 'full' else []))}.json"
+        f = work / "graphics" / f"{_stamp(m.text, q.get('long', dur), shape, look, invent.SCRIPT, rooms[i], o.version, tint[q['id']], *([place] if place != 'full' else []))}.json"
         calls = 0
 
         def at(s: str) -> None:
@@ -223,11 +246,11 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             calls += 1  # a graphic takes about nine turns of the AI: three ideas written and looked at, some corrected
 
         def think(f: Path, seed: int, used: list[str]) -> dict:
-            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i])[0]
+            t = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=used, shape=shape, place=place, theme=now, seed=seed, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:])[0]
             learn.mistakes(t.first)
             weak = lambda q: not invent.good(q) or q.verdict.get("explains", 0) < 3
             if weak(t):  # one more time with other ideas, before the moment stays bare or shows something nobody understands
-                again = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[*used, *([t.idea] if t.idea else [])], shape=shape, place=place, theme=now, seed=seed + 7001, tell=at, room=rooms[i])[0]
+                again = invent.invent(b, m.text, dur, f.with_suffix(""), story=story, words=words, used=[*used, *([t.idea] if t.idea else [])], shape=shape, place=place, theme=now, seed=seed + 7001, tell=at, room=rooms[i], world=tint[q["id"]], before=[x["plan"] for x in out if x["plan"]][-2:])[0]
                 t = max([t, again], key=lambda q: (invent.good(q), not weak(q), q.score))
             if invent.good(t):
                 t.plan["title"] = invent.headline(b, t.plan["title"], m.text, [x["plan"]["title"] for x in out if x["plan"]], "; ".join(v for k, v in invent.texts(t.plan).items() if k != "title")[:300])
@@ -405,11 +428,15 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
 
     # ---- how it is written, and where graphics come. Decided once; later only what is new is asked
     tell(0.13, "reading your script", step="plan", raw=round(raw, 1), cut=round(total, 1))
-    key = _stamp([w.text for w in heard], [round(w.a, 2) for w in heard], o.share, hinglish.ASK, hinglish.MEND, direct.CHOOSE, o.beside)
+    key = _stamp([w.text for w in heard], [round(w.a, 2) for w in heard], o.share, hinglish.ASK, hinglish.MEND, hinglish.DOUBT, direct.CHOOSE, o.beside)
     first = work / f"base-{mind is not None}.json"
     base = edits.read(first)
     if base is None:
-        d = _keep(work / f"words-{key}-{mind is not None}.json", lambda: (lambda W, told: {"words": [asdict(w) for w in W], "told": told})(*hinglish.mend(mind, hinglish.roman(mind, heard))))
+        def written() -> dict:
+            sure, first_ = hinglish.doubts(mind, heard, [q for h in H for q in h.other])
+            W, more = hinglish.mend(mind, hinglish.roman(mind, sure))
+            return {"words": [asdict(w) for w in W], "told": first_ + more}
+        d = _keep(work / f"words-{key}-{mind is not None}.json", written)
         W = _tag([Said(**w) for w in d["words"]], heard)
         read: dict[str, list[str]] = {w.id: [] for w in heard}
         for w in W:
@@ -477,7 +504,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
 
     # ---- the film
     tell(0.76, "preparing the picture", step="film", raw=round(raw, 1), cut=round(total, 1))
-    look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode))
+    look = motion.theme(e["look"].get("accent", o.accent), e["look"].get("mode", o.mode)) | ({"fixed": True} if e["look"] else {})
     doing.say("Finding your face in every clip, so that you are framed well")
 
     def looked(p: Path) -> assemble.Clip:
@@ -514,7 +541,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell) -> dict:
             c = C[p["clip"]]
             room = polish.head_room(c, p["from"] + a - p["a"], min(b, p["b"]) - a) if polish.can_cut_out() else None
             heads += polish.beside_head(a, b, l, r, polish.framed(c, *assemble.SIZES["wide"]), room, accent)
-        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words), accent=accent)
+        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words), accent=accent, starts=[q.words[0].a for q in direct.sentences(words)],
+                               tints={} if e["look"] else {g["a"]: motion.WORLDS[g["plan"]["world"]][4]["accent"] for g in made[shape] if g["plan"].get("world") in motion.WORLDS})
         doing.result(f"{len(text)} words, {len(sizes)} of them large, {len(G)} full graphics, {len(A)} beside you")
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"

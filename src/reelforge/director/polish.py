@@ -32,7 +32,7 @@ from .assemble import COLOUR, FPS, SIZES, Clip
 from .listen import Said
 
 log = logging.getLogger(__name__)
-VERSION = 2
+VERSION = 3
 SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
 SMALL = (1152, 648)    # what the person is cut out at
 SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
@@ -288,11 +288,13 @@ def framed(c: Clip, W: int, H: int) -> tuple[float, float]:
     return (c.face[0] * w - x) / W, (c.face[1] * h - y) / H
 
 
-# measured in the reels: most cuts that are dressed up carry a flash, then come zooms, then whips
-BAG = {"flash": 0.34, "zoomin": 0.20, "zoomout": 0.13, "whipl": 0.09, "whipr": 0.06, "burn": 0.08, "wipe": 0.10}
+# Measured in the creators' videos the user likes (150 cuts): two of three are plain hard cuts, then come zooms, flashes and whips.
+# Which one it is depends on what happens there: into a graphic one dives, out of it one steps back, a new thought gets a flash.
+BAG = {"in": {"zoomin": 0.42, "flash": 0.20, "whipl": 0.16, "wipe": 0.14, "burn": 0.08}, "out": {"zoomout": 0.40, "flash": 0.22, "whipr": 0.18, "wipe": 0.08, "burn": 0.12},
+       "new": {"flash": 0.40, "zoomin": 0.18, "whipl": 0.16, "whipr": 0.10, "burn": 0.16}}
 
 
-def transitions(kinds: list[str], seed: int, bag: dict[str, float] = BAG) -> list[str | None]:
+def transitions(kinds: list[str], seed: int, bag: dict[str, dict[str, float]] = BAG) -> list[str | None]:
     """How the picture goes from each segment to the next. kinds: what each segment shows, 'cut' for a join inside one thought.
     Never the same twice in a row."""
     pick, last, out = random.Random(seed), None, []
@@ -300,15 +302,38 @@ def transitions(kinds: list[str], seed: int, bag: dict[str, float] = BAG) -> lis
         if q == "cut":
             out.append(None)
             continue
-        L = [t for t in bag if t != last]
-        last = pick.choices(L, [bag[t] for t in L])[0]
+        here = bag["in" if q in ("graphic", "broll") else "out" if p in ("graphic", "broll") else "new"]
+        L = [t for t in here if t != last]
+        last = pick.choices(L, [here[t] for t in L])[0]
         out.append(last)
     return out
 
 
+NEAR, CALM = 0.115, 2.4  # how much closer a cut goes, and how long a picture stays before the next one
+
+
+def turns(starts: list[float], busy: list[tuple[float, float]], end: float) -> list[tuple[float, bool]]:
+    """Hard cuts to closer and back while nothing else happens: [(second, closer?)]. They fall where a sentence begins, and never while something else moves."""
+    out: list[tuple[float, bool]] = []
+    last, close = 0.0, False
+    for t in sorted(starts):
+        inside = next((y for x, y in busy if x - 1.0 < t < y + 0.8), None)
+        if inside is not None:
+            last = max(last, inside)
+            continue
+        if t - max([last, *(y for _, y in busy if y <= t)]) < CALM or end - t < 1.2:
+            continue
+        close = not close
+        out.append((t, close))
+        last = t
+    return out
+
+
 def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]], aside: list[tuple[float, float, Path, str]], broll: list[tuple[float, float, Clip, float]], words: list[dict],
-         behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0, accent: str = "#2a3cff", small: bool = True) -> list[dict]:
-    """Every segment with all that happens in it, in pictures counted from its own first one."""
+         behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0, accent: str = "#2a3cff", small: bool = True,
+         starts: list[float] = (), tints: dict[float, str] | None = None) -> list[dict]:
+    """Every segment with all that happens in it, in pictures counted from its own first one.
+    starts: where sentences begin. tints: the colour of the graphic that starts at a second."""
     W, H = SIZES[shape]
     fr = lambda t: round(t * FPS)
     G = [(fr(a), fr(b), p) for a, b, p in full]
@@ -350,6 +375,9 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
                 if k % 3 != 1 and i + 1 < len(seg) and seg[i + 1]["kind"] == "you":
                     s["close"], T[i] = seg[i + 1]["base"], None
     A = [(fr(a), fr(b), p, s) for a, b, p, s in aside]
+    total = sum(p.b - p.a for p in pieces)
+    cuts = [(fr(x), near) for x, near in turns(list(starts), sorted([(a, b) for a, b, *_ in [*full, *aside, *broll]] + [(a, b) for a, b, _ in accents] + [(q["a"] / FPS, q["b"] / FPS) for q in behind]), total)]
+    tint = {fr(k): v for k, v in (tints or {}).items()}
     hidden = set()
     if A and shape == "wide" and can_cut_out():
         doing.say("Looking whether your hands would cover a floating graphic", by="This app")
@@ -361,7 +389,9 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
     for i, s in enumerate(seg):
         a, n = s["a"], s["n"]
         s["tin"], s["tout"] = T[i - 1] if i else None, T[i] if i < len(T) else None
-        s["accent"] = accent
+        own = lambda k: tint.get(seg[k]["a"]) if 0 <= k < len(seg) and seg[k]["kind"] == "graphic" else None
+        s["accent"] = own(i) or accent  # the colour that flows over a change, and the ring around you, belong to the graphic
+        s["cin"], s["cout"] = own(i) or own(i - 1) or accent, own(i) or own(i + 1) or accent
         rel = lambda L: [w | {"a": w["a"] - a, "b": w["b"] - a} for w in L if w["a"] < a + n and w["b"] > a]
         if s["kind"] != "you":
             if s["kind"] == "graphic":
@@ -372,17 +402,20 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             continue
         c = clips[s["clip"]]
         face = framed(c, W, H)
-        near = s["base"]
+        base = s["base"]
+        was = lambda f: base + (NEAR if next((c for q, c in reversed(cuts) if q <= f and q >= a), False) else 0.0)
+        near = base
         keys: list[list[float]] = [[0, near, 0.0, 0]]
         marks: list[tuple[int, float, float, float]] = []
         for x, y, _, side in A:  # the speaker makes room, and comes back
             d = min(0.085, (ASIDE - 1) * ((1 - face[0]) if side == "right" else face[0]) - 0.002) * (-1 if side == "right" else 1)
             if shape == "tall":
                 d = 0.0
-            marks += [(x - 3, ASIDE if shape == "wide" else near, d, 0.26), (y - 6, near, 0.0, 0.26)]
+            marks += [(x - 3, ASIDE if shape == "wide" else was(x), d, 0.26), (y - 6, was(y), 0.0, 0.26)]
         for x, y, _ in accents:  # a push in on what matters, and out again
             if not any(fr(x) < q + 8 and fr(y) > p - 8 for p, q, *_ in A):
-                marks += [(fr(x), near + 0.085, 0.0, 0.17), (fr(y), near, 0.0, 0.30)]
+                marks += [(fr(x), was(fr(x)) + 0.10, 0.0, 0.14), (fr(y), was(fr(y)), 0.0, 0.30)]
+        marks += [(q, base + (NEAR if c else 0.0), 0.0, 0) for q, c in cuts if a + 12 < q < a + n - 12]
         for f, q, d, slow in sorted(marks):
             if f - a >= n:
                 continue
@@ -630,7 +663,15 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
     w, h = (int(W * big) // 2 * 2, int(H * big) // 2 * 2)
     cv = SimpleNamespace(w=W, h=H, xx=_canvas(W, H).xx, yy=_canvas(W, H).yy)
     rng = np.random.default_rng(1)
-    cam = lambda u: camera(s["keys"], n, s["tin"], s["tout"], u)
+    jumps = [k[0] for k in s["keys"][1:] if not k[3]]
+
+    def cam(u: float) -> tuple[float, float, float, float]:
+        f = int(np.floor(u + 0.5))  # the picture this moment belongs to: a hard cut must not smear into the picture before or after it
+        if f in jumps:
+            u = max(u, f)
+        elif f + 1 in jumps:
+            u = min(u, f + 0.49)
+        return camera(s["keys"], n, s["tin"], s["tout"], u)
     need = [(o["from"], o["from"] + o["n"]) for o in s["over"] if not o.get("front")] + [(q["a"], q["b"]) for q in s["behind"]] + [(f, f + 8) for f in s["flash"]]
     films: list[Reel] = []
     enc = None
@@ -704,9 +745,9 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                 there = 1.0 if s["open"] else _soft((i - 5) / 9)
                 pic = window(pic, you, me[0]["face"], min(went, back_), there, s["open"] if went < back_ else s["close"] or 1.0, s["accent"])
             if s["tin"] == "wipe" and i < WIPE:
-                pic = wipe(pic, WIPE + i, s["accent"], s["a"] % 97)
+                pic = wipe(pic, WIPE + i, s["cin"], s["a"] % 97)
             if s["tout"] == "wipe" and i >= n - WIPE:
-                pic = wipe(pic, i - (n - WIPE), s["accent"], (s["a"] + n) % 97)
+                pic = wipe(pic, i - (n - WIPE), s["cout"], (s["a"] + n) % 97)
             if s["tin"] in ("flash", "burn") and i < 8:
                 pic = engine.boundary(pic, s["tin"], i, True, cv, rng)
             if s["tout"] in ("flash", "burn") and i >= n - 8:
@@ -788,6 +829,8 @@ def moments(K: list[dict], L: list[tuple[float, float, list[Said]]], busy: list[
             sizes[q[0].id] = min(2, k["power"])
         if k["power"] >= 2 and free(w.a, last[2], -0.1) and all(abs(w.a - p[0]) > 5 for p in push):
             push.append((w.a, max(last[2], w.a + 0.9), k["power"]))
+            if all(abs(w.a - f) > 9 for f in flash) and len(flash) < 1 + len(push) // 2:  # every second strong word also lights the speaker up
+                flash.append(w.a)
     return sizes, sorted(pairs, key=lambda p: p[2]), sorted(push), sorted(flash)
 
 

@@ -74,6 +74,11 @@ export default ({ plan, words = [], corner = false }, c) => {
   }
 
   // ---- building
+  // how the things come in: the same way within one graphic, another way in the next
+  const COME = {
+    rise: () => ({ y: 46, s: 0.965 }), fall: () => ({ y: -54, s: 0.97 }), side: (k) => ({ x: k % 2 ? 90 : -90, s: 0.98 }),
+    settle: () => ({ s: 1.13, blur: 12 }), grow: () => ({ s: 0.9, y: 10 }),
+  };
   const stage = el("div", "st-stage", world);
   const inner = el("div", `st-lay ${P.layout || "row"}${tall ? " tall" : ""}`, stage);
   const tint = (e, n) => icon(n, 24, e);
@@ -174,7 +179,7 @@ export default ({ plan, words = [], corner = false }, c) => {
 
   const blocks = (P.blocks || []).slice(0, 6);
   blocks.forEach((b, i) => {
-    const e = el("div", `st-block ${b.look || "card"} ${b.size || "medium"}`, inner), q = mover(e, { o: 0, y: 46, s: 0.965, blur: 7 });
+    const e = el("div", `st-block ${b.look || "card"} ${b.size || "medium"}`, inner), q = mover(e, { o: 0, blur: 7, ...COME[P.enter]?.(blocks.indexOf(b)) || COME.rise() });
     Object.assign(q, { id: b.id, kind: "block", parts: [], i, b });
     nodes[b.id] = q;
     if (b.look === "window") {
@@ -268,7 +273,7 @@ export default ({ plan, words = [], corner = false }, c) => {
   const th = title ? T.offsetHeight : 0;
   css(T, { left: box.x + "px", top: box.y + "px", width: box.w + "px" });
   if (title) {
-    let f = tall ? 92 : place === "full" ? 92 : 68;
+    let f = Math.round((tall ? 92 : place === "full" ? 92 : 68) * (document.documentElement.dataset.letters === "condensed" ? 1.2 : 1));
     T.style.fontSize = f + "px";
     while (f > 40 && (T.offsetHeight > f * 2.3 || T.scrollWidth > box.w + 1)) T.style.fontSize = (f -= 4) + "px";
   }
@@ -330,7 +335,7 @@ export default ({ plan, words = [], corner = false }, c) => {
     let t = early.includes(q) ? 0.15 + 0.16 * n0++ : own;
     t = Math.min(t, Math.max(0.1, Math.min(used(q), ...kids) - 0.45)); // it is there before something happens to it
     q.t0 = t;
-    q.to({ o: 1, blur: 0 }, t, 0.45 * hand.pace, "soft").to({ y: 0, s: 1 }, t, 0.95 * hand.pace, "spring");
+    q.to({ o: 1, blur: 0 }, t, 0.45 * hand.pace, "soft").to({ x: 0, y: 0, s: 1 }, t, 0.95 * hand.pace, "spring");
     let k = 0;
     for (const m of q.parts) {
       const s = first(m.id);

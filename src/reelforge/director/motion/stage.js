@@ -22,6 +22,7 @@ window.setup = async (job) => {
   root.dataset.mode = theme.mode || "light";
   root.dataset.ground = clear ? "" : theme.ground || "";
   root.dataset.letters = theme.letters || "";
+  if (theme.world) (root.dataset.world = theme.world), (root.dataset.falls = theme.falls);
   if (clear) root.style.setProperty("--halo", "20px"); // light must not leave the sheet of glass
   if (clear) root.dataset.clear = "1";
   for (const [k, v] of Object.entries(theme.vars || {})) root.style.setProperty("--" + k, v);
@@ -33,11 +34,12 @@ window.setup = async (job) => {
   document.body.style.cssText = `width:${w}px;height:${h}px`;
   await Promise.all((theme.fonts || []).map((f) => document.fonts.load(`${f.weight} 40px "${f.name}"`, "Aa0")));
 
-  let beam = null;
+  let beam = null, lamps = [];
   if (!clear) {
     const g = el("div", "", stage);
     g.id = "ground";
-    beam = el("div", "beam", g);
+    if (theme.world) lamps = ["a", "b"].map((k) => el("div", "lamp " + k, g)), el("div", "cloth", g);
+    else beam = el("div", "beam", g);
     el("div", "edge", g);
   }
   const world = el("div", "", stage);
@@ -60,6 +62,8 @@ window.setup = async (job) => {
 
   window.seek = (t) => {
     if (beam) beam.style.transform = `rotate(24deg) translateX(${(-60 + t * 16).toFixed(2)}px)`;
+    // the light of a colour world wanders slowly
+    lamps.forEach((e, k) => (e.style.transform = `translate(${(Math.sin(t * 0.42 + k * 2.4) * 46).toFixed(1)}px, ${(Math.cos(t * 0.36 + k * 1.7) * 30).toFixed(1)}px) scale(${(1 + 0.05 * Math.sin(t * 0.55 + k)).toFixed(4)})`));
     // a camera that is never quite still: it settles in, then drifts
     if (!clear) {
       const a = at(t, 0, 1.4, ease.soft), leave = at(t, dur - 0.5, 0.5, ease.in);
