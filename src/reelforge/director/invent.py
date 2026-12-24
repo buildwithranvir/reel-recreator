@@ -379,23 +379,66 @@ def opposite(b, p: dict, line: str) -> str:
 
 
 LITERAL = """You compare what a graphic shows with what the speaker says at that moment (Hindi in English letters and English mixed).
-"means": the sentence in simple English. Then for every numbered text on screen: said = the speaker says it, in these or other words or in Hindi; part = an ordinary label of a thing the speaker names (a chat has "Send", a download has "Downloading"); invented = a subject, tool, name, file, question, number or claim the speaker does not speak of.
-Example: the speaker says "it tests me on my own study notes". "Study notes" said, "Quiz" said, "Start" part, "History of Rome" invented (no subject was named), "Biology_Notes.pdf" invented, "What is mitosis?" invented."""
+"means": the sentence in simple English. Then for every numbered text on screen:
+is: said = the speaker says it, in these or other words or in Hindi; part = an ordinary label of a thing the speaker names (a chat has "Send", a download has "Downloading"); invented = a subject, tool, name, file, question, number or claim the speaker does not speak of.
+instead: for an invented one, 1 to 4 simple English words for what the speaker really names at that place, different from all other texts on screen; empty when nothing fits or when it is not invented.
+Example: the speaker says "it tests me on my own study notes". "Study notes" said, "Quiz" said, "Start" part, "History of Rome" invented (no subject was named), instead "My own notes"; "What is mitosis?" invented, instead "Test me"."""
 
 
-def invented(b, p: dict, line: str) -> list[str]:
-    """What stands in a graphic although nobody said it."""
+def literal(b, p: dict, line: str) -> tuple[dict, list[str]]:
+    """The plan with the speaker's own words in the places where something stood that nobody said, and what is still left of that."""
     said = set(re.findall(r"[a-z0-9]+", line.lower()))
-    L = list(dict.fromkeys(t for k, t in texts(p).items() if k != "title" and t.strip() and set(re.findall(r"[a-z0-9]+", t.lower())) - said))[:14]
+    T = {k: t for k, t in texts(p).items() if k != "title" and t.strip() and t not in icons() and set(re.findall(r"[a-z0-9]+", t.lower())) - said}
+    L = list(dict.fromkeys(T.values()))[:14]
     if not L:
-        return []
-    form = {"type": "object", "additionalProperties": False, "required": ["means", *(str(i + 1) for i in range(len(L)))], "properties": {
-        "means": {"type": "string", "maxLength": 240}, **{str(i + 1): {"enum": ["said", "part", "invented"]} for i in range(len(L))}}}
+        return p, []
+    one = {"type": "object", "additionalProperties": False, "required": ["is", "instead"], "properties": {"is": {"enum": ["said", "part", "invented"]}, "instead": {"type": "string", "maxLength": 32}}}
+    form = {"type": "object", "additionalProperties": False, "required": ["means", *(str(i + 1) for i in range(len(L)))], "properties": {"means": {"type": "string", "maxLength": 240}, **{str(i + 1): one for i in range(len(L))}}}
+    doing.say("Checking that it shows only what you say")
     try:
-        got = b.ask(LITERAL, f'SPOKEN: "{line}"\nON SCREEN\n' + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(L)), schema=form, heat=0.1, most=200 + 12 * len(L))
+        got = b.ask(LITERAL, f'SPOKEN: "{line}"\nON SCREEN\n' + "\n".join(f"{i + 1}. {t}" for i, t in enumerate(L)), schema=form, heat=0.1, most=200 + 34 * len(L))
     except ValueError:
-        return []
-    return [t for i, t in enumerate(L) if got[str(i + 1)] == "invented"]
+        return p, []
+    wrong = {t: got[str(i + 1)]["instead"].strip(' ."') for i, t in enumerate(L) if got[str(i + 1)]["is"] == "invented"}
+    odd = {w for t in wrong for w in re.findall(r"[a-z]{7,}", t.lower())} - said - set(re.findall(r"[a-z]+", str(got["means"]).lower())) - {"question", "questions", "message", "download", "computer"}
+    wrong |= {t: "" for t in L if t not in wrong and odd & set(re.findall(r"[a-z]{7,}", t.lower()))}  # its relatives go with it
+    if not wrong:
+        doing.result("yes")
+        return p, []
+    q, there = json.loads(json.dumps(p)), {t.lower() for t in texts(p).values() if t not in wrong}
+
+    def new(t: str) -> str:
+        w = honest(" ".join(wrong[t].split()[:5]), motion.numbers(line))
+        if not w or w.lower() in there or w.lower() == t.lower():
+            return ""
+        there.add(w.lower())
+        return w
+    left = []
+    for x in q["blocks"]:
+        for m in list(x["parts"]):
+            if m.get("text") in wrong and m["kind"] not in ("icons", "draw", "bars"):
+                t, m["text"] = m["text"], ""
+                m["text"] = new(t)
+                if not m["text"] and m["kind"] not in WORDLESS:
+                    if len(x["parts"]) > 1:
+                        x["parts"].remove(m)
+                    else:
+                        m["text"] = t
+                        left.append(t)
+        if x.get("name") in wrong:
+            t = x["name"]
+            x["name"] = new(t)
+            if not x["name"] and not x["parts"]:
+                x["name"] = t
+                left.append(t)
+    for e in q["beats"]:
+        if e.get("text") in wrong:
+            e["text"] = new(e["text"])
+            if not e["text"] and e["act"] == "change":
+                e["act"] = "focus"
+    q = tidy(q, line)
+    doing.result("; ".join(f"“{t}” became “{w}”" if w else f"“{t}” was taken out" for t, w in wrong.items())[:300])
+    return q, left
 
 
 WORLD = """You choose the colours of the graphics in one video, as a good art director does. Each graphic gets one colour world that fits what is said in it. Graphics that follow each other look clearly different; the same world comes back only for the same subject.
@@ -603,6 +646,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q = tries[i] = Try(q.idea, small=small)
             try:
                 q.plan = tidy(b.ask(craft[i], brief(q) + fix, schema=forms[i], heat=0.7 if not r else 0.5, most=2400), line)
+                q.plan, q.free = literal(b, q.plan, line)
                 q.plan["ground"] = "night" if small else room[0] if room else free[i % len(free)]
                 q.plan["hand"] = train.hand()  # stays with this graphic, whatever is learned later
                 q.plan["letters"] = room[1] if room else hands[i % len(hands)]
@@ -649,7 +693,6 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
                 q.faults.append(f"it says the opposite of the spoken words: {q.against}")
                 if not r:
                     q.first = [*q.first, q.faults[-1]]
-            q.free = invented(b, q.plan, line)
             if q.free:
                 q.faults.append(f"the speaker never says this: {'; '.join(q.free[:5])}. Show the speaker's own words instead, or leave it out")
                 if not r:

@@ -93,7 +93,7 @@ def test_it_corrects_itself_and_the_best_comes_first(tmp_path, weak, asked):
             if "compares" in schema["properties"]:
                 return {"meaning": "m", "compares": False, "better": "none of them", "worse": "none of them"}
             if "means" in schema["properties"]:
-                return {k: "said" for k in schema["properties"]}
+                return {k: {"is": "said", "instead": ""} for k in schema["properties"]}
             self.asked.append(text)
             return plan()
 
@@ -226,13 +226,19 @@ def test_an_upright_picture_gets_its_small_graphics_below_the_face(tmp_path, mon
     assert "as wide as" in invent.around("bottom") and invent.around("full") == ""
 
 
-def test_what_nobody_said_is_found():
+def test_what_nobody_said_is_replaced_by_the_speakers_words():
     class B:
         def ask(self, system, text, schema=None, **k):
-            assert "Study notes" not in text and "Photosynthesis" in text
-            return {"means": "", **{k: "invented" for k in schema["properties"] if k != "means"}}
-    p = {"title": "x", "blocks": [{"id": "a", "name": "Study notes", "parts": [{"id": "a1", "kind": "row", "text": "Photosynthesis"}]}], "beats": []}
-    assert invent.invented(B(), p, "it reads my study notes") == ["Photosynthesis"]  # words that were spoken are not even asked about
+            assert "Study notes" not in text  # words that were spoken are not even asked about
+            L = [q.split(". ", 1)[1] for q in text.split("ON SCREEN\n")[1].split("\n")]
+            new = {"Photosynthesis": "My own notes", "What is mitosis?": "", "Send": "x"}
+            return {"means": "", **{str(i + 1): {"is": "part" if q == "Send" else "invented", "instead": new[q]} for i, q in enumerate(L)}}
+    p = {"see": "", "title": "x", "layout": "center", "links": [], "beats": [], "blocks": [{"id": "a", "look": "card", "name": "Study notes", "parts": [
+        {"id": f"a{i}", "kind": "row", "text": q} for i, q in enumerate(("Photosynthesis", "What is mitosis?", "Send"), 1)]}]}
+    q, left = invent.literal(B(), p, "it reads my study notes")
+    assert [x["text"] for x in q["blocks"][0]["parts"]] == ["My own notes", "Send"] and not left and p["blocks"][0]["parts"][0]["text"] == "Photosynthesis"
+    p["blocks"][0] |= {"name": "", "parts": [{"id": "a1", "kind": "row", "text": "What is mitosis?"}]}
+    assert invent.literal(B(), p, "it reads my study notes")[1] == ["What is mitosis?"]  # nothing would be left: the design has to be made anew
 
 
 def test_every_graphic_gets_other_colours():

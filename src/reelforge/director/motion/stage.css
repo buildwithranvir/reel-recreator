@@ -178,3 +178,6 @@ html, body { background: transparent; overflow: hidden; }
 [data-letters="grotesk"] .st-title { font-family: "Grotesk", sans-serif; letter-spacing: -.045em; }
 [data-letters="condensed"] .st-title { font-family: "Condensed", sans-serif; letter-spacing: -.012em; line-height: .98; text-transform: uppercase; }
 [data-letters="condensed"] :is(.st-num, .st-p.huge) { font-family: "Condensed", sans-serif; letter-spacing: -.02em; } [data-letters="grotesk"] :is(.st-num, .st-p.huge) { font-family: "Grotesk", sans-serif; }
+/* the one huge thing that leads a graphic stands free and is really large */
+.st-block.bare:has(> .st-in > .st-p:is(.icon, .number, .huge, .ring, .draw):only-child) { width: max-content; min-width: 0; max-width: none; } .st-block.bare > .st-in > .st-p.icon:only-child svg { width: 232px; height: 232px; stroke-width: 1.7; }
+[data-world] .st-block.bare .st-p.icon { color: var(--accent); } .st-block.bare:has(> .st-in > .st-p.icon:only-child) > .st-name { font-size: 1.35em; padding-top: 0; }
