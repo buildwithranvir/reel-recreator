@@ -676,34 +676,33 @@ def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int) -> d
 
 def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: list = (), used: list[str] = (), shape: str = "wide", place: str = "full",
            theme: dict | None = None, rounds: int = 1, seed: int = 0, tell=lambda s: None, grounds: list[str] = (), room: tuple[str, str] | None = None, world: str = "", before: list[dict] = (), orders: dict | None = None, screen: str = "") -> list[Try]:
-    """screen: start or end, when nobody speaks and it opens or closes the video (screens.py). orders: what the director wants to see (brief.py); then there is nothing to think up, only to build. before: the last graphics, which this one must not resemble. world: its colour world (motion.WORLDS). Without one, room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
+    """screen: start or end, when nobody speaks and it opens or closes the video (screens.py). orders: what the director found in the sentence (brief.py): its meaning, the things that are named, and one picture that competes with the designer's own. before: the last graphics, which this one must not resemble. world: its colour world (motion.WORLDS). Without one, room: (ground, letters) of this video. grounds, when there is none: what the graphics before this one stood on. Three ideas (two for a small one beside the speaker), each composed, drawn, looked at and corrected. Best first."""
     theme = theme or motion.theme()
     pick = random.Random(f"{seed}{line}")
     tell("thinking of ideas")
     small = place != "full"
-    if orders:
-        got = {"meaning": orders["means"], "ideas": [i + (" And the Subscribe button, which is pressed." if screen == "end" else "") for i in brief.ideas(orders)]}
-    else:
-        doing.say("Thinking of three different ideas")
-        got = think(b, line, story, used, around(place) + screens.DESIGN.get(screen, ""))
+    doing.say("Thinking of three different ideas")
+    got = think(b, line, story, used, around(place) + screens.DESIGN.get(screen, "") + (brief.facts(orders) if orders else ""))
     got["ideas"] = got["ideas"][:2 if small else 3]
+    if orders:  # the last idea is the director's own; the best one wins
+        got = {"meaning": orders["means"], "ideas": [*got["ideas"][:-1], brief.idea(orders) + (" And the Subscribe button, which is pressed." if screen == "end" else "")]}
     doing.result("; ".join(f"{i + 1}. {q}" for i, q in enumerate(got["ideas"])))
     led = lambda p: bool(p.get("blocks")) and p["blocks"][0]["look"] == "bare" and [x["kind"] for x in p["blocks"][0]["parts"]][:1] and p["blocks"][0]["parts"][0]["kind"] in HEROES
     first = bool(before) and bool(led(before[-1]))  # by turns: one of the ideas is built around one huge thing, the others are free
     forms = []
-    made = [orders[k]["made"] if orders[k]["made"] in HEROES else False for k in ("one", "two")] if orders else [False, True]  # what the director orders is not up for choice
+    made = [False, True, orders["one"]["made"] if orders and orders["one"]["made"] in HEROES else False]  # what the director orders is not up for choice
     for h in made:
         form = script_schema(line, small, bool(world), h)
         form["properties"].pop("world", None)  # it is chosen for the whole video at once
         form["required"] = [k for k in form["required"] if k != "world"]
         forms.append(form)
-    forms = forms if orders else [forms[(i % 2 == 0) != first] for i in range(3)]
+    forms = [forms[2] if orders and i == len(got["ideas"]) - 1 else forms[(i % 2 == 0) != first] for i in range(len(got["ideas"]))]
     tries = [Try(i, small=small) for i in got["ideas"]]
     craft = [SCRIPT + around(place) + screens.DESIGN.get(screen, "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick, 1), showpieces(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters
-    task = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small or world else f'\nGROUND: {room[0] if room else free[tries.index(q) % len(free)] if q in tries else free[0]}')
+    task = lambda q: f'SPOKEN: "{line}"\nMEANING: {got["meaning"]}{brief.facts(orders) if orders else ""}\nLENGTH: {dur:.1f} s\nIDEA: {q.idea}' + ("" if small or world else f'\nGROUND: {room[0] if room else free[tries.index(q) % len(free)] if q in tries else free[0]}')
     shot = lambda q: motion.Shot("studio", {"plan": q.plan, "words": [list(w) for w in words], "corner": corner(place, shape)}, dur, shape, place, place != "full", theme)
     todo = list(range(len(tries)))
     older: dict[int, list[Try]] = {i: [] for i in todo}  # a correction can also make it worse: the best version is kept

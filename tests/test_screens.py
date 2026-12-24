@@ -69,26 +69,28 @@ def test_a_button_can_be_pressed_in_both_shapes(tmp_path):
 
 
 # ---- the director
-def order(made="swarm", other="cards"):
+def order(made="swarm"):
     pic = lambda m: {"hero": "Wi-Fi", "made": m, "icon": "wifi", "happens": [{"word": "off", "thing": "Wi-Fi", "does": "is crossed out", "to": "leftover"}, {"word": "test", "thing": "notes", "does": "flies into", "to": "AI"}]}
-    return {"means": "m", "must": [{"thing": "Wi-Fi", "word": "off"}], "title": "No internet", "one": pic(made), "two": pic(other)}
+    return {"means": "m", "must": [{"thing": "Wi-Fi", "word": "off"}], "title": "No internet", "one": pic(made)}
 
 
 def test_the_director_orders_only_what_can_be_drawn():
     assert set(brief.DOES.values()) <= set(invent.ACTS) and set(brief.MADE) - {"cards", "bars"} <= set(invent.HEROES)
-    one, two = brief.ideas(order())
-    assert "icon wifi" in one and "notes flies into AI (act move_into)" in one and "leftover" not in one and one != two
+    one = brief.idea(order())
+    assert "icon wifi" in one and "notes flies into AI (act move_into)" in one and "leftover" not in one and "Wi-Fi" in brief.facts(order())
 
 
 @draws
 def test_the_designer_builds_what_the_director_orders(tmp_path):
-    """No ideas of its own, both pictures are built, and the end screen gets its button."""
+    """Its own ideas and the picture of the director compete, both keep to what was named, and the end screen gets its button."""
     asked = []
 
     class B:
         def ask(self, system, text, *, schema=None, **kw):
             P = schema["properties"]
-            assert "ideas" not in P
+            if "ideas" in P:
+                assert "NAMED IN THIS SENTENCE" in system
+                return {"meaning": "m", "ideas": ["one", "two", "three"]}
             if "explains" in P:
                 return {"see": "", "explains": 8, "clean": 8, "beautiful": 8, "fix": "", "wrong": []}
             if "blocks" in P:
@@ -97,15 +99,7 @@ def test_the_designer_builds_what_the_director_orders(tmp_path):
             return {k: {"is": "said", "instead": ""} if k != "means" else "" for k in P}
     q = json.loads(json.dumps(order()).replace('"off"', '"more"').replace('"test"', '"your"'))
     got = invent.invent(B(), LINE, 7, tmp_path, words=[[w, 0.3 + i * 0.45] for i, w in enumerate(LINE.split())], orders=q, screen="end")
-    assert invent.good(got[0]) and len(got) == 2 and "END SCREEN" in asked[0][0] and "THE DIRECTOR ORDERS" in asked[0][1] and "Subscribe button" in asked[0][1]
-
-
-def test_two_pictures_are_never_made_the_same_way():
-    class B:
-        def ask(self, *a, **k):
-            return order("core", "core")
-    q = brief.direct(B(), "my wifi is off this is a test", "script")
-    assert q["one"]["made"] != q["two"]["made"]
+    assert invent.good(got[0]) and len(got) == 3 and "END SCREEN" in asked[0][0] and "NAMED IN" in asked[0][1] and "DIRECTOR" not in asked[0][1] and "THE DIRECTOR SUGGESTS" in asked[2][1] and "Subscribe button" in asked[2][1]
 
 
 def test_a_broken_answer_of_the_director_leaves_the_moment_to_the_designer():
