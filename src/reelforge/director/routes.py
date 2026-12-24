@@ -41,6 +41,14 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
                 s.look()
         return {k: s.public() for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public()}
 
+    @app.get("/api/director/helpers")
+    def helpers() -> dict[str, Any]:
+        return videos.helpers()
+
+    @app.get("/api/director/beat.wav")
+    def beat() -> FileResponse:
+        return FileResponse(maker.beat(), media_type="audio/wav", headers={"cache-control": "no-store"})
+
     @app.post("/api/director/learning")
     async def learning(request: Request) -> dict[str, Any]:
         """Studying and practising while the computer is free: on or off."""
@@ -58,7 +66,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.post("/api/director/videos")
     async def new_video(request: Request) -> dict[str, str]:
         b = await request.json()
-        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)), b.get("start") is True, b.get("end") is True)}
+        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)), b.get("start") is True, b.get("end") is True, b.get("beat") is True)}
 
     @app.get("/api/director/videos/{vid}/board")
     def board(vid: str) -> dict[str, Any]:
@@ -107,10 +115,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
 
     @app.put("/api/director/brand")
     async def put_brand(request: Request) -> dict[str, Any]:
-        b = await request.json()
-        if "stock_key" in b:
-            shelf.save_stock_key(str(b.pop("stock_key")))
-        return shelf.save_brand(b)
+        return shelf.save_brand(await request.json())
 
     @app.post("/api/director/brand/logo/{which_logo}")
     async def put_logo(which_logo: str, file: UploadFile = File(...)) -> dict[str, Any]:

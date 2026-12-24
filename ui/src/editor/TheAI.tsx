@@ -1,8 +1,65 @@
-import { api, type Learning, type Schooling } from "../api";
+import { useEffect, useState } from "react";
+import { api, type Director, type Helpers, type Learning, type Schooling } from "../api";
 import type { Act } from "./bits";
 
+/** Who does what in a video, and how the designer gets better. */
+export default function TheAI({ d, act }: { d: Director; act: Act }) {
+  return (
+    <>
+      <Team d={d} />
+      {d.learning && <Learned l={d.learning} act={act} />}
+    </>
+  );
+}
+
+/** The programs behind a video, by the job they do. Whether they are there is read from this computer. */
+function Team({ d }: { d: Director }) {
+  const [h, setH] = useState<Helpers | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.helpers().then((x) => live && setH(x)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const films = d.videos.filter((v) => v.files.length);
+  const rest = [
+    ["Whisper", "OpenAI", "Listens to your clips and writes down every word with its exact time.", "whisper"],
+    ["Qwen 3.5", "Alibaba", "Suggests ideas to Gemma. Gemma’s own idea is used when it is better.", "qwen"],
+  ] as const;
+  const there = (k: keyof Helpers) => (!h ? "Looking for it…" : h[k] ? `On your laptop, ${h[k]!.toFixed(1)} GB` : k === "qwen" ? "Not found. Videos are made without it" : "Not found. Videos cannot be made well without it");
+  return (
+    <section aria-labelledby="team-h" className="mb-6 grid gap-x-12 gap-y-8 rounded-[28px] bg-white p-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:p-8" data-testid="team">
+      <div className="min-w-0">
+        <h2 id="team-h" className="display text-[clamp(34px,4.4vw,60px)]">Gemma designs your videos</h2>
+        <p className="mt-4 max-w-[58ch] text-[18px]">It reads what you say, invents each graphic for that sentence, looks at the result and repairs it. It also carries out what you ask for in the timeline.</p>
+        <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3">
+          {([
+            ["Full name", "Gemma 4, 12B"],
+            ["Made by", "Google"],
+            ["Where it runs", there("gemma")],
+            ["Costs", "Nothing"],
+            ["Your finished videos", String(films.length)],
+            ["Graphics in them", String(films.reduce((n, v) => n + v.graphics, 0))],
+          ] as const).map(([k, x]) => <div key={k}><dt className="text-soft">{k}</dt><dd className="font-semibold">{x}</dd></div>)}
+        </dl>
+      </div>
+      <div className="min-w-0 lg:border-l-2 lg:border-line lg:pl-10">
+        <h3 className="title">Who helps</h3>
+        <ul className="mt-4 space-y-5">
+          {rest.map(([name, by, does, k]) => (
+            <li key={k}><b className="font-semibold">{name}</b> <span className="text-soft">by {by}</span><p>{does}</p><p className="text-soft">{there(k)}</p></li>
+          ))}
+          <li><b className="font-semibold">The app itself</b><p>Cuts the clips, draws the graphics, sets the subtitles, makes the beat and checks the result.</p></li>
+        </ul>
+        <p className="mt-6 border-t-2 border-line pt-4">None of your clips or words leave this laptop.</p>
+      </div>
+    </section>
+  );
+}
+
 /** The tool studies and practises on its own while the computer is free. */
-export default function Learned({ l, act }: { l: Learning; act: Act }) {
+function Learned({ l, act }: { l: Learning; act: Act }) {
   const rules = [...(l.train?.rules ?? []), ...l.notes.full, ...l.notes.beside];
   const state = !l.on ? "Practice is off." : l.waiting ? "Waiting until your video is done." : l.working ? (l.now.what ?? "Starting…") : "Starting…";
   const p = l.train?.progress;
@@ -11,7 +68,7 @@ export default function Learned({ l, act }: { l: Learning; act: Act }) {
       <div className="on-ink rounded-[28px] bg-ink p-6 text-white lg:p-8">
         <div className="flex flex-wrap items-start justify-between gap-x-10 gap-y-5">
           <div className="min-w-0 max-w-[64ch]">
-            <h2 id="practice-h" className="display text-[clamp(32px,3.4vw,46px)]">What it learned</h2>
+            <h2 id="practice-h" className="display text-[clamp(26px,2.8vw,38px)]">How it gets better</h2>
             <p className="mt-3 text-white/75">It practises on the videos you like while your laptop is free: it designs their moments itself, compares, and keeps only what makes its next designs better. It also learns from every video it makes and from everything you change. When you start a video, practice stops at once.</p>
           </div>
           <button type="button" onClick={() => act(api.learning(!l.on))} aria-pressed={l.on} className={l.on ? "btn press h-12 hover:bg-white/15" : "go press"}>

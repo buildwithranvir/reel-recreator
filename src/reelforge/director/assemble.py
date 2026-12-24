@@ -156,31 +156,23 @@ def sounds(n: int, moves: list[tuple[float, str]]) -> np.ndarray:
     return out
 
 
-def song(folder: str) -> Path | None:
-    p = Path(folder) if folder else None
-    if not p or not p.is_dir():
-        return None
-    L = sorted(q for q in p.iterdir() if q.suffix.lower() in (".mp3", ".wav", ".m4a", ".flac", ".ogg"))
-    return L[0] if L else None
-
-
-def master(v: np.ndarray, fx: np.ndarray, noisy: bool, music: Path | None, out: Path) -> None:
-    """Clean voice, music that steps back while somebody talks, and the loudness YouTube and Instagram play at."""
+def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: Path) -> None:
+    """Clean voice, a beat that steps back while somebody talks, and the loudness YouTube and Instagram play at."""
     import soundfile as sf
     a, b = out.with_name("voice.wav"), out.with_name("fx.wav")
     sf.write(str(a), v, SR)
     sf.write(str(b), fx, SR)
     clean = "highpass=f=75," + ("afftdn=nr=10:nf=-42:tn=1," if noisy else "") + "acompressor=threshold=-21dB:ratio=2.6:attack=8:release=140:makeup=2"
     inputs, mix = ["-i", str(a), "-i", str(b)], f"[0]{clean}[v];[v][1]amix=2:normalize=0:duration=first[m]"
-    if music:
-        inputs += ["-stream_loop", "-1", "-i", str(music)]
+    if beat:
+        inputs += ["-stream_loop", "-1", "-i", str(beat)]
         mix = (f"[0]{clean},asplit[v][k];[2]loudnorm=I=-31:TP=-6,aresample={SR},aformat=channel_layouts=mono[s];[s][k]sidechaincompress=threshold=0.03:ratio=5:attack=60:release=500[d];"
                f"[v][1][d]amix=3:normalize=0:duration=first,afade=t=out:st={max(0, len(v) / SR - 1.2):.2f}:d=1.2[m]")
     doing.say("Measuring how loud the sound is", by="FFmpeg")
     said = _run([*inputs, "-filter_complex", mix + ";[m]loudnorm=I=-14:TP=-1.2:LRA=9:print_format=json[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-f", "null", "-"], "Measuring the sound", long=len(v) / SR)
     m = json.loads(said[said.rindex("{"):said.rindex("}") + 1])
     second = f"loudnorm=I=-14:TP=-1.2:LRA=9:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true" if m["input_i"] != "-inf" else "anull"
-    doing.say("Cleaning your voice and setting the loudness" + (" with the music under it" if music else ""), by="FFmpeg")
+    doing.say("Cleaning your voice and setting the loudness" + (" with the beat under it" if beat else ""), by="FFmpeg")
     _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]{second},aresample={SR}[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-ac", "2", str(out)], "Mixing the sound", long=len(v) / SR)
 
 

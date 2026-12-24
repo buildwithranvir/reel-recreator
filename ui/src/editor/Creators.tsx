@@ -21,7 +21,7 @@ export default function Creators({ d, busy, onAdd, onChoose, act }: { d: Directo
     <section aria-labelledby="creators-h">
       <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-x-10 gap-y-6 rounded-[28px] bg-ink p-6 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:p-8 on-ink">
         <div>
-          <h2 id="creators-h" className="display text-[clamp(32px,3.4vw,46px)]">Creators I like</h2>
+          <h2 id="creators-h" className="display text-[clamp(26px,2.8vw,38px)]">Whose editing do you like?</h2>
           <p className="mt-3 max-w-[52ch] text-white/75">Add long videos whose editing you love. Only their style is learned. Their footage and music are never used.</p>
           <form className="mt-6 flex gap-2" onSubmit={(e) => (e.preventDefault(), text.trim() && act(api.directorLinks(text).then(() => setText(""))))}>
             <input aria-label="Links to videos" data-testid="creator-link" spellCheck={false} className="h-12 min-w-0 flex-1 rounded-xl bg-white/15 px-4 text-white placeholder:text-white/70 focus:bg-white focus:text-ink" placeholder="Paste a YouTube link" value={text} onChange={(e) => setText(e.target.value)} />

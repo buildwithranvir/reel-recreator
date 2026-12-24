@@ -218,7 +218,7 @@ def pick(title: str) -> list[Path]:
 
 
 # ---- brand ----------------------------------------------------------------------------------------------------------
-BRAND = {"name": "", "handle": "", "accent": "#2a3cff", "mode": "light", "ending": "", "words": [], "music": ""}
+BRAND = {"name": "", "handle": "", "accent": "#2a3cff", "mode": "light", "ending": "", "words": []}
 LOGOS = ("light", "dark")  # the logo for light grounds, the logo for dark grounds
 
 
@@ -229,7 +229,8 @@ def logo(which: str) -> Path:
 
 
 def brand() -> dict:
-    return {**BRAND, **_read("brand.json", {}), "logos": {k: int(logo(k).stat().st_mtime) if logo(k).is_file() else 0 for k in LOGOS}, "stock_key": bool(stock_key())}
+    saved = _read("brand.json", {})
+    return {k: saved.get(k, v) for k, v in BRAND.items()} | {"logos": {k: int(logo(k).stat().st_mtime) if logo(k).is_file() else 0 for k in LOGOS}}
 
 
 def save_brand(b: dict) -> dict:
@@ -248,11 +249,6 @@ def save_brand(b: dict) -> dict:
     if "words" in b:
         words = b["words"] if isinstance(b["words"], list) else re.split(r"[,\n]", str(b["words"]))
         s["words"] = list(dict.fromkeys(w for w in (" ".join(str(x).split())[:60] for x in words) if w))[:300]
-    if "music" in b:
-        m = str(b["music"]).strip().strip('"')
-        if m and not Path(m).is_dir():
-            raise ReelForgeError("That music folder does not exist.", "Copy its path from the address bar of the folder.")
-        s["music"] = m
     with _lock:
         _write("brand.json", s)
     return brand()
@@ -274,16 +270,3 @@ def save_logo(which: str, data: bytes) -> None:
     tmp = out.with_suffix(".tmp")
     im.save(tmp, "PNG")
     tmp.replace(out)
-
-
-def stock_key() -> str:
-    """The free Pexels key. Kept in a file of its own: never sent back to the page, never logged, not in the backups."""
-    return str(_read("keys.json", {}).get("pexels") or "")
-
-
-def save_stock_key(key: str) -> None:
-    key = key.strip()
-    if key and not re.fullmatch(r"[A-Za-z0-9_-]{20,120}", key):
-        raise ReelForgeError("That does not look like a Pexels key.", "Copy it from pexels.com/api, under “Your API key”.")
-    with _lock:
-        _write("keys.json", {"pexels": key})

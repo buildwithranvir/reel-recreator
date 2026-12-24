@@ -12,7 +12,7 @@ export default function Rack({ videos, on, fresh, pick }: { videos: MadeVideo[];
       <ul ref={box} data-testid="made" className="thin relative -mx-5 flex gap-3 overflow-x-auto px-5 py-1.5 lg:mx-0 lg:max-h-[calc(100vh-32px)] lg:flex-col lg:gap-4 lg:overflow-y-auto lg:px-1.5">
         <li data-flip="new" className="w-[132px] shrink-0 lg:w-auto">
           <button type="button" data-testid="new-video" aria-current={on === "new" || undefined} onClick={() => pick("new", null)}
-            className={`press flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl bg-sun font-semibold hover:bg-white ${on === "new" ? "outline-[3px] outline-offset-2 outline-ink" : ""}`}>
+            className={`press flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl bg-white font-semibold hover:bg-sun ${on === "new" ? "outline-[3px] outline-offset-2 outline-ink" : ""}`}>
             <Plus className="h-7 w-7" />New video
           </button>
         </li>

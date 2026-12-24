@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { api, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape } from "../api";
-import { big, day, SHAPES, Switch, time, useShot, type Act } from "./bits";
+import { big, clock, day, SHAPES, Switch, useShot, type Act } from "./bits";
 import Board, { whole } from "./Board";
 import { morph } from "./motion";
 
@@ -45,10 +45,18 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
     );
 
   const tall = show === "tall";
-  const has = [v.graphics === 1 ? "1 graphic" : `${v.graphics} graphics`, v.broll ? `${v.broll} of your extra clips` : "", v.start ? "a start screen" : "", v.end ? "an end screen" : ""].filter(Boolean);
+  const has = [v.start && "Start screen", v.end && "End screen", v.beat && "Beat", v.broll && `${v.broll} extra clip${v.broll > 1 ? "s" : ""}`].filter(Boolean).join(", ");
+  const facts = ([
+    ["Length", v.seconds ? clock(v.seconds) : ""],
+    ["Cut from", v.raw ? clock(v.raw) : ""],
+    ["Graphics", String(v.graphics)],
+    ["Also in it", has],
+    ["Size", tall ? "1080 × 1920" : "1920 × 1080"],
+    ["Made", day(v.made)],
+  ] as const).filter(([, x]) => x);
   return (
     <div className={`p-3 lg:p-4 ${tall ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : ""}`} data-testid="made-video">
-      <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-280px)*1.7778))] max-w-full"}`}>
+      <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-318px)*1.7778))] max-w-full"}`}>
         <video key={show + v.file} ref={film} controls playsInline preload="metadata" poster={at.current ? undefined : poster || start || undefined} className="h-full w-full" src={api.videoUrl(v.id, show, false, v.file)}
           onLoadedMetadata={(e) => at.current && (e.currentTarget.currentTime = at.current)} />
       </div>
@@ -56,10 +64,11 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
         <div className={`min-w-0 ${tall ? "" : "flex-1 basis-[300px]"}`}>
           {arrived && <p className="mb-1 font-semibold text-mint" role="status">Your video is ready</p>}
           <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(26px,2.8vw,38px)]")}`}>{v.name}</h2>
-          <p className="mt-2 text-white/75">
-            Made {day(v.made)}. {v.raw && v.seconds ? `${time(v.raw)} of clips became ${time(v.seconds)}, with ` : "With "}
-            {has.length > 1 ? `${has.slice(0, -1).join(", ")} and ${has.at(-1)}` : has[0]}.
-          </p>
+          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+            {facts.map(([k, x]) => (
+              <div key={k}><dt className="text-[15px] text-white/70">{k}</dt><dd className="font-semibold tabular-nums">{x}</dd></div>
+            ))}
+          </dl>
           {!!v.notes?.length && (
             <details className="fold mt-3">
               <summary>{v.notes.length === 1 ? "1 thing" : `${v.notes.length} things`} to check yourself</summary>

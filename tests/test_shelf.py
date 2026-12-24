@@ -72,17 +72,13 @@ def test_brand(app):
     b = app.put("/api/director/brand", json={"name": "  My  channel ", "accent": "#FFD22E", "mode": "dark", "words": "GPT, RAG\nGPT, Llama"}).json()
     assert (b["name"], b["accent"], b["mode"], b["words"]) == ("My channel", "#ffd22e", "dark", ["GPT", "RAG", "Llama"])
     assert app.put("/api/director/brand", json={"accent": "red"}).status_code == 400
-    assert app.put("/api/director/brand", json={"music": "Z:/nope"}).status_code == 400
     assert app.get("/api/director").json()["brand"]["name"] == "My channel"
 
 
-def test_stock_key_never_comes_back(app):
-    key = "Zz9" * 18
-    r = app.put("/api/director/brand", json={"stock_key": key})
-    assert r.json()["stock_key"] is True and key not in r.text + app.get("/api/director").text
-    assert shelf.stock_key() == key
-    assert app.put("/api/director/brand", json={"stock_key": "no spaces allowed"}).status_code == 400
-    assert app.put("/api/director/brand", json={"stock_key": ""}).json()["stock_key"] is False
+def test_what_is_no_longer_used_is_not_kept(app):
+    shelf._write("brand.json", {"name": "Mine", "music": "C:/songs"})
+    b = app.put("/api/director/brand", json={"music": "Z:/nope", "stock_key": "x"}).json()
+    assert b["name"] == "Mine" and not {"music", "stock_key"} & set(b)
 
 
 def test_logo(app):

@@ -7,7 +7,7 @@ import Top from "./components/Top";
 import { hasFiles } from "./editor/bits";
 import BrandRoom from "./editor/BrandRoom";
 import Creators from "./editor/Creators";
-import Learned from "./editor/Learned";
+import TheAI from "./editor/TheAI";
 import MakeVideo, { firstChoice, keepChoice, type Choice } from "./editor/MakeVideo";
 import { morph } from "./editor/motion";
 import Rack from "./editor/Rack";
@@ -16,9 +16,9 @@ import Working from "./editor/Working";
 
 const AREAS = [
   ["videos", "My videos"],
-  ["creators", "Creators I like"],
+  ["creators", "Creators"],
   ["brand", "My brand"],
-  ["learned", "What it learned"],
+  ["ai", "The AI"],
 ] as const;
 type Area = (typeof AREAS)[number][0];
 const areaOf = (): Area => AREAS.find(([k]) => k === window.location.hash.split("/")[2])?.[0] ?? "videos";
@@ -139,24 +139,25 @@ export default function ReelEditor() {
 
   const v: MadeVideo | undefined = d?.videos.find((x) => x.id === on);
   return (
-    <div className="min-h-full bg-mint" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
+    <div className="room min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
       onDragEnter={(e) => hasFiles(e) && area === "videos" && d && on !== "new" && pick("new", null)}>
       <Top tone="light" at="editor" />
       <Problem error={err ?? lost} onClose={err ? () => setErr(null) : undefined} />
       <main className="overflow-x-clip px-5 pb-16 pt-3 lg:px-10">
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
-          <h1 className="display text-[clamp(40px,4.8vw,68px)]">Reel Editor</h1>
+        <h1 className="sr-only">Reel Editor</h1>
+        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-2">
           <Areas on={area} />
+          {d && <State d={d} now={now} show={() => now && (area === "videos" ? pick(now.id, null) : (setOn(now.id), (window.location.hash = "#/editor")))} />}
         </div>
-        <div className="area mt-6">
+        <div className="area mt-5">
           {!d ? (
             <Opening failed={!!lost} />
           ) : area === "creators" ? (
             <Creators d={d} busy={busy("creators")} onAdd={(f) => add("creators", f)} onChoose={() => choose("creators")} act={act} />
           ) : area === "brand" ? (
             <BrandRoom brand={d.brand} onError={setErr} onSaved={(b) => setD((x) => x && { ...x, brand: b })} />
-          ) : area === "learned" ? (
-            d.learning ? <Learned l={d.learning} act={act} /> : <p className="text-[18px]">Nothing yet.</p>
+          ) : area === "ai" ? (
+            <TheAI d={d} act={act} />
           ) : (
             <div className={d.videos.length ? "grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 lg:grid-cols-[172px_minmax(0,1fr)] xl:grid-cols-[204px_minmax(0,1fr)]" : ""}>
               {d.videos.length > 0 && <Rack videos={d.videos} on={v ? on : "new"} fresh={fresh.filter((x) => x !== on)} pick={pick} />}
@@ -177,7 +178,14 @@ export default function ReelEditor() {
   );
 }
 
-/** The four parts of this page. The dark patch slides to the one you are in. */
+/** What the laptop does for you at this moment. */
+function State({ d, now, show }: { d: Director; now: MadeVideo | undefined; show: () => void }) {
+  const l = d.learning;
+  if (now) return <button type="button" className="quiet py-1.5 tabular-nums" onClick={show}>Making “{now.name}”, {Math.floor(now.done * 100)}%</button>;
+  return <a href="#/editor/ai" className="py-1.5 text-soft underline-offset-4 hover:underline">{l?.working ? "Ready. It practises until you start a video." : "Ready. Nothing is running."}</a>;
+}
+
+/** The four parts of this page, as its headline. The line slides under the one you are in. */
 function Areas({ on }: { on: Area }) {
   const box = useRef<HTMLElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -196,10 +204,10 @@ function Areas({ on }: { on: Area }) {
     };
   }, [on]);
   return (
-    <nav ref={box} aria-label="Reel Editor" className="relative -mx-1 flex flex-wrap gap-1">
-      {at && <span aria-hidden className="absolute left-0 top-0 rounded-xl bg-white transition-[transform,width] duration-250 ease-(--ease-out-strong)" style={{ width: at.w, height: at.h, transform: `translate(${at.x}px, ${at.y}px)` }} />}
+    <nav ref={box} aria-label="Reel Editor" className="relative flex flex-wrap gap-x-3 gap-y-1 sm:gap-x-7">
+      {at && <span aria-hidden className="absolute left-0 top-0 h-1 rounded-full bg-ink transition-[transform,width] duration-250 ease-(--ease-out-strong)" style={{ width: at.w, transform: `translate(${at.x}px, ${at.y + at.h - 4}px)` }} />}
       {AREAS.map(([k, name]) => (
-        <a key={k} href={k === "videos" ? "#/editor" : `#/editor/${k}`} aria-current={k === on ? "page" : undefined} className={`relative rounded-xl px-3.5 py-2 text-[17px] font-semibold ${k === on ? "" : "underline-offset-4 hover:underline"}`}>
+        <a key={k} href={k === "videos" ? "#/editor" : `#/editor/${k}`} aria-current={k === on ? "page" : undefined} className={`display relative pb-3 pt-1 text-[clamp(20px,2.3vw,32px)] transition-colors ${k === on ? "" : "text-ink/55 hover:text-ink"}`}>
           {name}
         </a>
       ))}

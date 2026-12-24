@@ -4,7 +4,6 @@ import { api, netError, type ApiErrorBody, type Brand } from "../api";
 /** Name, logo and colour, used in every video. It saves by itself. */
 export default function MyBrand({ brand, onSaved, onError }: { brand: Brand; onSaved: (b: Brand) => void; onError: (e: ApiErrorBody | null) => void }) {
   const [f, setF] = useState(() => ({ ...brand, words: brand.words.join(", ") }));
-  const [key, setKey] = useState("");
   const [saved, setSaved] = useState(false);
   const timer = useRef(0);
   const save = (p: Promise<Brand>) =>
@@ -17,7 +16,7 @@ export default function MyBrand({ brand, onSaved, onError }: { brand: Brand; onS
         timer.current = window.setTimeout(() => setSaved(false), 2500);
       })
       .catch((e) => onError(netError(e)));
-  type Text = "name" | "handle" | "ending" | "words" | "music";
+  type Text = "name" | "handle" | "ending" | "words";
   const was = { ...brand, words: brand.words.join(", ") };
   const field = (k: Text, label: string, hint: string, placeholder = "") => (
     <label className="block">
@@ -30,11 +29,11 @@ export default function MyBrand({ brand, onSaved, onError }: { brand: Brand; onS
     <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]" aria-labelledby="brand-h">
       <div className="min-w-0 rounded-[28px] bg-white p-6 lg:p-8">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 id="brand-h" className="display text-[clamp(32px,3.4vw,46px)]">My brand</h2>
+          <h2 id="brand-h" className="title">Set this once. Every video uses it</h2>
           <span role="status" className="font-semibold">{saved && <span className="come inline-block">Saved</span>}</span>
         </div>
-        <p className="mt-2 text-soft">Set this once. Every video uses it, and it saves by itself.</p>
-        <div className="mt-7 grid grid-cols-[minmax(0,1fr)] gap-6">
+        <p className="mt-1 text-soft">It saves by itself.</p>
+        <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
             {field("name", "Channel name", "Shown on the end screen.")}
             {field("handle", "Handle", "", "@yourname")}
@@ -64,26 +63,8 @@ export default function MyBrand({ brand, onSaved, onError }: { brand: Brand; onS
       </div>
       <div className="min-w-0 lg:sticky lg:top-4">
         <Sample f={f} brand={brand} />
-        <div className="mt-6 grid gap-6 rounded-[28px] bg-white p-6 lg:p-8">
+        <div className="mt-5 rounded-[28px] bg-white p-6 lg:p-8">
           {field("words", "Words to spell right", "Names and terms you say, with commas between them.", "ChatGPT, RAG, n8n")}
-          {field("music", "Music folder", "A folder with songs you are allowed to use.", "C:\\Users\\You\\Music\\For videos")}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              save(api.saveBrand({ stock_key: key }).then((x) => (setKey(""), x)));
-            }}
-          >
-            <label className="block">
-              <span className="font-semibold">Pexels key, for free stock clips</span>
-              <span className="mt-1.5 flex gap-2">
-                <input type="password" autoComplete="off" data-testid="brand-key" className="field" value={key} placeholder={brand.stock_key ? "Saved. Paste a new one to replace it" : "Paste your key"} onChange={(e) => setKey(e.target.value)} />
-                <button type="submit" className="btn press h-auto shrink-0" disabled={!key.trim()}>Save</button>
-              </span>
-            </label>
-            <p className="mt-1 text-[15px] text-soft">
-              Free from <a className="link" href="https://www.pexels.com/api/" target="_blank" rel="noreferrer">pexels.com/api</a>. It stays on this laptop.
-            </p>
-          </form>
         </div>
       </div>
     </section>

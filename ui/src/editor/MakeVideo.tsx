@@ -8,9 +8,10 @@ export interface Choice {
   subtitles: boolean;
   start: boolean;
   end: boolean;
+  beat: boolean;
 }
 const KEY = "reel-editor.screens";
-/** The start and end screen stay as they were chosen last time. */
+/** The screens and the beat stay as they were chosen last time. */
 export function firstChoice(): Choice {
   let was: Partial<Choice> = {};
   try {
@@ -18,11 +19,11 @@ export function firstChoice(): Choice {
   } catch {
     /* nothing kept */
   }
-  return { shapes: ["wide"], subtitles: true, start: was.start === true, end: was.end === true };
+  return { shapes: ["wide"], subtitles: true, start: was.start === true, end: was.end === true, beat: was.beat !== false };
 }
 export function keepChoice(c: Choice) {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ start: c.start, end: c.end }));
+    localStorage.setItem(KEY, JSON.stringify({ start: c.start, end: c.end, beat: c.beat }));
   } catch {
     /* not allowed here: it is simply asked again */
   }
@@ -90,62 +91,102 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
     );
 
   return (
-    <section className="@container p-5 pb-0 [&_button]:scroll-mb-32 [&_label]:scroll-mb-32 lg:p-8 lg:pb-0" aria-labelledby="make-h" data-testid="make" {...drop}>
-      <h2 id="make-h" className="display text-[clamp(32px,3.4vw,46px)]">New video</h2>
-      <p className={`mt-2 max-w-[68ch] text-white/75 ${usable.length ? "low:hidden" : ""}`}>
-        {usable.length
-          ? `You talk for ${time(raw)}. Pauses, mistakes and repeated lines are cut out, then graphics are added and the sound is evened out.`
-          : "None of these clips has you talking in it. Add one that does."}
-      </p>
+    <section className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(320px,372px)]" aria-labelledby="make-h" data-testid="make" {...drop}>
+      <div className="@container min-w-0 p-5 lg:p-7">
+        <h2 id="make-h" className="display text-[clamp(26px,2.8vw,38px)]">New video</h2>
+        {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does.</p>}
+        <Lane title="You talking" hint="In the order you say it. Leave your mistakes in: if you say a line three times, the best one is kept." L={talking} all={d.clips} act={act} big testid="talking"
+          end={
+            <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"
+              className={`press flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-center font-semibold leading-tight @[560px]:h-[104px] @[560px]:w-[104px] @[560px]:flex-col @[560px]:gap-0 ${over ? "bg-white text-ink" : "bg-white/12 hover:bg-white hover:text-ink"}`}>
+              {busy ? <span className="text-[15px]" role="status">{busy}</span> : <><Plus className="h-6 w-6 @[560px]:mb-1.5" />{over ? "Let go" : "Add clips"}</>}
+            </button>
+          } />
+        <Lane title="Extra clips" hint="Shown over your voice where they fit what you say." L={extra} all={d.clips} act={act} testid="extra"
+          none="None yet. Film your laptop, your hands typing, or an AI tool on screen, and add it above." />
+        <h3 className="title mt-8">What happens when you press the button</h3>
+        <ol className="mt-3 grid gap-x-8 gap-y-3 @[560px]:grid-cols-2">
+          {([
+            ["It listens", "Every word is written down with its exact time."],
+            ["It cuts", "Pauses, mistakes and repeated lines go out."],
+            ["It designs", "New graphics are invented for what you say. This takes the longest."],
+            ["It finishes", `Picture and sound are put together${choice.subtitles ? ", subtitles go on" : ""}, and the result is checked.`],
+          ] as const).map(([a, x], i) => (
+            <li key={a} className="flex gap-3">
+              <span aria-hidden className="display w-5 shrink-0 text-[22px] text-mint">{i + 1}</span>
+              <span><b className="font-semibold">{a}.</b> <span className="text-white/75">{x}</span></span>
+            </li>
+          ))}
+        </ol>
+      </div>
 
-      <Lane title="You talking" hint="In the order you say it. Leave your mistakes in: if you say a line three times, the best one is kept." L={talking} all={d.clips} act={act} big testid="talking"
-        end={
-          <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"
-            className={`press flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-lg @[640px]:h-[104px] @[640px]:w-[132px] @[640px]:flex-col @[640px]:gap-0 px-2 text-center font-semibold leading-tight ${over ? "bg-white text-ink" : "bg-white/12 hover:bg-white hover:text-ink"}`}>
-            {busy ? <span className="text-[15px]" role="status">{busy}</span> : <><Plus className="h-6 w-6 @[640px]:mb-1.5 @[640px]:h-7 @[640px]:w-7" />{over ? "Let go" : "Add clips"}</>}
-          </button>
-        } />
-      <Lane title="Extra clips" hint="Shown over your voice where they fit what you say." L={extra} all={d.clips} act={act} testid="extra"
-        none="None yet. Film your laptop, your hands typing, or an AI tool on screen, and add it above." />
-
-      <div className="mt-8 grid gap-x-8 gap-y-5 border-t border-white/15 pt-5 low:mt-4 low:pt-3 @[900px]:grid-cols-[auto_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-col rounded-b-[26px] bg-raised p-5 [&_button]:scroll-mb-40 [&_label]:scroll-mb-40 lg:rounded-l-none lg:rounded-r-[26px] lg:p-6">
         <fieldset>
           <legend className="title">Make it for</legend>
-          <div className="mt-3 grid grid-cols-2 gap-2 @[600px]:max-w-[440px] @[900px]:w-[190px] @[900px]:grid-cols-1">
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
             {(["wide", "tall"] as const).map((s) => {
               const on = choice.shapes.includes(s);
               return (
                 <button key={s} type="button" aria-pressed={on} data-testid={`shape-${s}`} onClick={() => flip(s)}
-                  className={`press relative flex min-h-[62px] items-center gap-3 rounded-xl px-4 text-left ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
-                  <span className="hidden h-10 w-12 place-items-center @[440px]:grid"><span className={`rounded-[5px] border-[2.5px] border-current ${s === "wide" ? "h-[27px] w-12" : "h-10 w-[23px]"}`} aria-hidden /></span>
-                  <span className="leading-tight"><b className="block font-semibold">{SHAPES[s]}</b><span className={`tabular-nums ${on ? "text-soft" : "text-white/75"}`}>{s === "wide" ? "16:9" : "9:16"}</span></span>
+                  className={`press relative flex min-h-[62px] items-center gap-2 rounded-xl px-2.5 text-left ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
+                  <span aria-hidden className={`shrink-0 rounded-[4px] border-[2.5px] border-current ${s === "wide" ? "h-4 w-7" : "h-7 w-4"}`} />
+                  <span className="leading-tight"><b className="block font-semibold">{SHAPES[s]}</b><span className={`text-[15px] tabular-nums ${on ? "text-soft" : "text-white/75"}`}>{s === "wide" ? "16:9" : "9:16"}</span></span>
                   <Box on={on} />
                 </button>
               );
             })}
           </div>
         </fieldset>
-        <fieldset className="min-w-0">
+        <fieldset className="mt-5 min-w-0">
           <legend className="title">Put in the video</legend>
-          <div className="mt-3 grid gap-2 @[640px]:grid-cols-3">
-            <Option id="subtitles" name="Subtitles" say="Your words on the screen while you say them." on={choice.subtitles} set={(x) => setChoice({ ...choice, subtitles: x })}><SubtitlesMini accent={d.brand.accent} /></Option>
-            <Option id="start" name="Start screen" say="An animated opening, made for this video." on={choice.start} set={(x) => setChoice({ ...choice, start: x })}><StartMini brand={d.brand} /></Option>
-            <Option id="end" name="End screen" say="An animated ending that asks people to subscribe." on={choice.end} set={(x) => setChoice({ ...choice, end: x })}><EndMini brand={d.brand} /></Option>
+          <div className="mt-2.5 grid gap-2">
+            <Option id="subtitles" name="Subtitles" say="What you say, as text" on={choice.subtitles} set={(x) => setChoice({ ...choice, subtitles: x })}><SubtitlesMini accent={d.brand.accent} /></Option>
+            <Option id="start" name="Start screen" say="An animated opening" on={choice.start} set={(x) => setChoice({ ...choice, start: x })}><StartMini brand={d.brand} /></Option>
+            <Option id="end" name="End screen" say="Asks people to subscribe" on={choice.end} set={(x) => setChoice({ ...choice, end: x })}><EndMini brand={d.brand} /></Option>
+            <Option id="beat" name="Soft beat" say="Quiet while you talk" on={choice.beat} set={(x) => setChoice({ ...choice, beat: x })}><BeatMini /></Option>
           </div>
+          {usable.length > 0 && <Hear clips={usable.map((c) => c.name).join()} />}
         </fieldset>
-      </div>
-
-      <div className="sticky bottom-0 z-20 mt-2 flex flex-wrap items-center gap-x-6 gap-y-1.5 -mx-5 rounded-b-[26px] bg-ink px-5 py-3 sm:py-5 low:py-3 lg:-mx-8 lg:px-8">
-        <button type="button" className="go press h-14 rounded-2xl px-10 text-[20px]" data-testid="make-go" disabled={!!why} onClick={() => act(api.makeVideo(choice))}>Make it</button>
-        <p className={`min-w-[220px] flex-1 text-white/75 ${why ? "" : "max-sm:text-[15px]"}`} role="status">{why ?? "It takes about 20 to 60 minutes. You can close this page while it works."}</p>
+        <div className="sticky bottom-0 -mx-5 -mb-5 mt-auto rounded-b-[26px] bg-raised px-5 pb-5 pt-4 lg:-mx-6 lg:-mb-6 lg:rounded-bl-none lg:px-6 lg:pb-6 low:pb-3 low:pt-3">
+          <button type="button" className="go press h-14 w-full rounded-2xl text-[20px]" data-testid="make-go" disabled={!!why} onClick={() => act(api.makeVideo(choice))}>Make the video</button>
+          <p className="mt-2.5 text-[15px] text-white/75" role="status">{why ?? `${long(raw * choice.shapes.length)} You can close this page while it works.`}</p>
+        </div>
       </div>
     </section>
   );
 }
 
+/** Going by the videos made so far on this laptop: an hour and a half for two and a half minutes of clips. */
+function long(raw: number): string {
+  const halves = Math.max(1, Math.ceil((raw * 0.58) / 30));
+  return halves === 1 ? "Takes about half an hour." : halves === 2 ? "Takes about an hour." : `Takes about ${Math.floor(halves / 2)}${halves % 2 ? "½" : ""} hours.`;
+}
+
+/** The beat this video would get. It is made by the app, so it can be used anywhere. */
+function Hear({ clips }: { clips: string }) {
+  const sound = useRef<HTMLAudioElement>(null);
+  const [state, set] = useState<"off" | "opening" | "on" | "failed">("off");
+  const press = () => {
+    const a = sound.current!;
+    if (state === "on" || state === "opening") return a.pause(), set("off");
+    if (!a.src.endsWith(api.beatUrl(clips))) a.src = api.beatUrl(clips);
+    a.currentTime = 0;
+    a.volume = 0.6;
+    set("opening");
+    a.play().then(() => set("on")).catch((e) => e.name !== "AbortError" && set("failed"));
+  };
+  return (
+    <p className="mt-2 text-[15px] text-white/75">
+      <audio ref={sound} preload="none" onEnded={() => set("off")} />
+      <button type="button" className="link text-white" data-testid="beat-play" onClick={press}>{state === "on" ? "Stop the beat" : state === "opening" ? "Making the beat…" : "Listen to the beat"}</button>
+      {state === "failed" ? " It could not be played." : " Free to use anywhere."}
+    </p>
+  );
+}
+
 function Box({ on }: { on: boolean }) {
   return (
-    <span aria-hidden className={`absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-md border-2 transition-colors duration-150 ${on ? "border-ink bg-ink text-white" : "border-white/50 text-transparent"}`}>
+    <span aria-hidden className={`absolute right-2.5 top-1/2 -mt-3 grid h-6 w-6 place-items-center rounded-md border-2 transition-colors duration-150 ${on ? "border-ink bg-ink text-white" : "border-white/50 text-transparent"}`}>
       <Tick className={`h-4 w-4 transition-transform duration-150 ease-(--ease-out-strong) ${on ? "" : "scale-50"}`} />
     </span>
   );
@@ -153,11 +194,10 @@ function Box({ on }: { on: boolean }) {
 
 function Option({ id, name, say, on, set, children }: { id: string; name: string; say: string; on: boolean; set: (x: boolean) => void; children: React.ReactNode }) {
   return (
-    <label className={`press relative flex min-h-[112px] cursor-pointer flex-wrap content-start items-center gap-x-3.5 gap-y-2.5 rounded-xl p-3 pr-11 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
+    <label className={`press relative flex cursor-pointer items-center gap-3 rounded-xl p-2 pr-11 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-white ${on ? "bg-white text-ink" : "bg-white/10 hover:bg-white/20"}`}>
       <input type="checkbox" className="sr-only" data-testid={`option-${id}`} checked={on} onChange={(e) => set(e.target.checked)} />
-      <span className={`mini aspect-video w-[100px] shrink-0 rounded-md bg-[#1b1e2a] text-white transition-opacity ${on ? "" : "opacity-75"}`} aria-hidden>{children}</span>
-      <b className="min-w-0 flex-1 font-semibold leading-snug">{name}</b>
-      <span className={`-mr-8 w-full text-[15px] leading-snug ${on ? "text-soft" : "text-white/75"}`}>{say}</span>
+      <span className={`mini aspect-video w-[84px] shrink-0 rounded-md bg-[#0b211a] text-white transition-opacity ${on ? "" : "opacity-75"}`} aria-hidden>{children}</span>
+      <span className="min-w-0 leading-snug"><b className="block font-semibold">{name}</b><span className={`block text-[15px] ${on ? "text-soft" : "text-white/75"}`}>{say}</span></span>
       <Box on={on} />
     </label>
   );
@@ -167,8 +207,8 @@ function Option({ id, name, say, on, set, children }: { id: string; name: string
 function Person() {
   return (
     <svg viewBox="0 0 116 65" className="inset-0 h-full w-full">
-      <circle cx="58" cy="25" r="11" fill="#5b6178" />
-      <path d="M34 65c0-16 10-25 24-25s24 9 24 25z" fill="#5b6178" />
+      <circle cx="58" cy="25" r="11" fill="#4d7566" />
+      <path d="M34 65c0-16 10-25 24-25s24 9 24 25z" fill="#4d7566" />
     </svg>
   );
 }
@@ -196,12 +236,16 @@ function EndMini({ brand }: { brand: Brand }) {
   const logo = brand.logos.light || brand.logos.dark;
   return (
     <>
-      <span className="m-pop left-[39%] top-[12%] aspect-square w-[22%] overflow-hidden rounded-full bg-[#5b6178]">
+      <span className="m-pop left-[39%] top-[12%] aspect-square w-[22%] overflow-hidden rounded-full bg-[#4d7566]">
         {logo > 0 && <img src={api.logoUrl(brand.logos.light ? "light" : "dark", logo)} alt="" className="h-full w-full object-cover" />}
       </span>
       <span className="m-tap inset-x-[18%] bottom-[14%] grid h-[28%] place-items-center rounded-full text-[11px] font-semibold leading-none text-white" style={{ background: "#e3261b" }}>Subscribe</span>
     </>
   );
+}
+
+function BeatMini() {
+  return <>{[34, 62, 46, 78, 40, 66, 30].map((h, i) => <span key={i} className="m-pop bottom-[18%] w-[6%] origin-bottom rounded-full bg-mint" style={{ left: `${15 + i * 10.6}%`, height: `${h * 0.8}%`, animationDelay: `${i * 60}ms` }} />)}</>;
 }
 
 /** One row of clips: as wide as they are long. Press one to change it, drag it or use the buttons to move it. */
@@ -238,12 +282,12 @@ function Lane({ title, hint, L, all, act, end, none, big = false, testid }: { ti
     setMoved(ids);
   };
   return (
-    <div className={big ? "mt-7 low:mt-4" : "mt-5 low:mt-3"}>
+    <div className={big ? "mt-5" : "mt-6"}>
       <h3 className="title">{title}{L.length > 0 && <span className="font-normal text-white/75"> {time(L.reduce((n, c) => n + (c.missing ? 0 : (c.seconds ?? 0)), 0))}</span>}</h3>
-      <p className={`mt-0.5 text-white/75 ${L.length || !none ? "" : "low:-mt-6 low:pl-28"}`}>{L.length || !none ? hint : none}</p>
+      <p className={`mt-0.5 text-white/75`}>{L.length || !none ? hint : none}</p>
       {(L.length > 0 || end) && (
-        <div className="mt-3 flex flex-col gap-2 @[640px]:flex-row @[640px]:gap-1">
-          <ol ref={box} data-testid={testid} className={`thin relative flex min-w-0 gap-1 overflow-x-auto p-1 -m-1 @[640px]:flex-1 ${big ? "strip" : ""}`}>
+        <div className="mt-3 flex flex-col gap-2 @[560px]:flex-row @[560px]:gap-1">
+          <ol ref={box} data-testid={testid} className={`thin relative flex min-w-0 gap-1 overflow-x-auto p-1 -m-1 @[560px]:flex-1 ${big ? "strip" : ""}`}>
             {!L.length && <li className="grid h-[104px] flex-1 place-items-center rounded-lg border-2 border-dashed border-white/25 px-4 text-center text-white/75">No clip of you talking yet</li>}
             {row.map((c) => {
               const bad = c.missing || c.problem;

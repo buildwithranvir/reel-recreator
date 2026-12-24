@@ -355,7 +355,7 @@ function Tracks({ v, b, t, shape, sel, onGo, onPick, clips, cut, onCut }: {
                 const end = said[i + 1]?.at ?? b.seconds;
                 return (
                   <button key={x.id} type="button" data-testid="block-line" data-raw={cut ? raw(x) : undefined} title={x.text} onClick={() => onPick({ kind: "line", id: x.id }, x.at! + 0.05)} style={at(x.at!, end)}
-                    className={`absolute inset-y-1.5 overflow-hidden rounded-md bg-[#3a3e50] text-left text-[14px] leading-tight ${on("line", x.id)} ${x.wanted ? "" : "opacity-30"}`}>
+                    className={`absolute inset-y-1.5 overflow-hidden rounded-md bg-raised text-left text-[14px] leading-tight ${on("line", x.id)} ${x.wanted ? "" : "opacity-30"}`}>
                     <Still url={(end - x.at!) * px >= 40 ? api.videoFrame(v.id, x.clip, Math.round((x.from + 0.5) * 2) / 2) : ""} />
                     <span className="absolute inset-x-0 bottom-0 truncate bg-black/65 px-1.5 py-0.5">{x.text}</span>
                   </button>

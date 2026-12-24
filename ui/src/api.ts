@@ -182,9 +182,14 @@ export interface Brand {
   mode: "light" | "dark";
   ending: string;
   words: string[];
-  music: string;
   logos: { light: number; dark: number };
-  stock_key: boolean;
+}
+
+/** The AI models on this computer and their size in GB; null: not there. */
+export interface Helpers {
+  gemma: number | null;
+  qwen: number | null;
+  whisper: number | null;
 }
 
 export type Shelf = "clips" | "creators";
@@ -258,6 +263,7 @@ export interface MadeVideo {
   files: VideoShape[];
   /** has an animated opening or closing screen; older videos do not say */
   start?: boolean;
+  beat?: boolean;
   end?: boolean;
 }
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
@@ -443,12 +449,14 @@ export const api = {
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
   trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
+  helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),
+  beatUrl: (clips: string) => u(`/api/director/beat.wav?c=${encodeURIComponent(clips)}`),
   learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
-  makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean }) =>
-    rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end })).then((r) => handle<{ id: string }>(r)),
+  makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean; beat: boolean }) =>
+    rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end, beat: o.beat })).then((r) => handle<{ id: string }>(r)),
   videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   videoUrl: (id: string, shape: VideoShape, save = false, file = "") => u(`/api/director/videos/${id}/${shape}.mp4?${save ? "save=true" : `f=${file}`}`),
@@ -458,7 +466,7 @@ export const api = {
   videoFrame: (id: string, clip: number, at: number) => u(`/api/director/videos/${id}/frame?clip=${clip}&at=${at}`),
   videoGraphic: (id: string, graphic: string, shape: VideoShape, file: string) => u(`/api/director/videos/${id}/graphic?id=${encodeURIComponent(graphic)}&shape=${shape}&f=${file}`),
   directorThumb: (from: Shelf, id: string) => u(`/api/director/${from}/${id}/thumb`),
-  saveBrand: (b: Partial<Omit<Brand, "words" | "stock_key">> & { words?: string; stock_key?: string }) => rf("/api/director/brand", json("PUT", b)).then((r) => handle<Brand>(r)),
+  saveBrand: (b: Partial<Omit<Brand, "words">> & { words?: string }) => rf("/api/director/brand", json("PUT", b)).then((r) => handle<Brand>(r)),
   saveLogo: (which: "light" | "dark", form: FormData) => rf(`/api/director/brand/logo/${which}`, { method: "POST", body: form }).then((r) => handle<Brand>(r)),
   dropLogo: (which: "light" | "dark") => rf(`/api/director/brand/logo/${which}`, { method: "DELETE" }).then((r) => handle<Brand>(r)),
   logoUrl: (which: "light" | "dark", v: number) => u(`/api/director/brand/logo/${which}?v=${v}`),

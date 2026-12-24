@@ -14,7 +14,7 @@ import numpy as np
 
 from .. import ffmpeg
 from ..errors import ReelForgeError
-from . import assemble, brief, broll, captions, direct, doing, edits, hinglish, invent, learn, listen, motion, polish, roughcut, screens
+from . import assemble, beats, brief, broll, captions, direct, doing, edits, hinglish, invent, learn, listen, motion, polish, roughcut, screens
 from .listen import Heard, Said
 
 log = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ class Order:
     accent: str = "#2a3cff"
     mode: str = "dark"
     names: list[str] = field(default_factory=list)  # words that must be spelled right
-    music: str = ""
+    beat: bool = False  # a calm beat under everything, made by beats.py
     share: float = 0.4  # how much of the video graphics may fill
     beside: float = 0.35  # and how much of it has one floating next to the speaker
     subtitles: bool = True
@@ -593,16 +593,17 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         step(0.3, "mixing the sound")
         snd = work / f"sound-{shape}.wav"
         pad = lambda t: np.zeros(round(t * assemble.SR), np.float32)
-        voice, music = np.concatenate([pad(lead), v, pad(tail)]), assemble.song(o.music)
+        voice = np.concatenate([pad(lead), v, pad(tail)])
+        beat = beats.write(work / "beat.wav", beats.seed(o.clips, o.version)) if o.beat else None
         air = assemble.sounds(len(voice), [(t + lead, k) for t, k in polish.heard_in(segments, pairs, A)])
-        if not music:
+        if not beat:
             for g in made[shape]:
                 if g["id"] in ("start", "end") and (g["a"], g["b"]) in drawn:
                     x = screens.tune(g["b"] - g["a"], assemble.SR, g["id"], screens.hits(g), len(words))
                     at = round((g["a"] + lead) * assemble.SR)
                     x = x[:max(0, len(air) - at)]
                     air[at:at + len(x)] += x
-        assemble.master(voice, air, any(h.floor > -62 for h in H), music, snd)
+        assemble.master(voice, air, any(h.floor > -62 for h in H), beat, snd)
         films = polish.draw(segments, shape, work / f"film-{shape}", lambda k: step(0.35 + 0.45 * k, "drawing the film"))
         step(0.82, "writing the video")
         f = work / f"final-{shape}.mp4"
