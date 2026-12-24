@@ -155,3 +155,15 @@ def test_no_long_stretch_stays_bare_even_when_the_share_is_used_up():
     side = direct.asides(S, [], [], 0.1, total)
     ends = [0.0, *(x for m in side for x in (m.a, m.b)), total]
     assert max(b - a for a, b in zip(ends[::2], ends[1::2])) <= direct.BARE + 1.5
+
+
+def test_a_small_card_fills_its_picture_in_the_timeline(tmp_path):
+    from reelforge import ffmpeg
+    from reelforge.director import make
+    f = tmp_path / "card.mov"
+    ffmpeg.ffmpeg(["-f", "lavfi", "-i", "color=black@0:s=1080x1920:r=30:d=0.5,format=rgba,drawbox=x=300:y=1200:w=480:h=240:color=red@1:t=fill:replace=1", "-c:v", "qtrle", str(f)], what="test")
+    x, y, w, h = make.filled(f)
+    assert 260 <= x <= 300 and 1160 <= y <= 1200 and 780 <= x + w <= 830 and 1440 <= y + h <= 1490
+    small = make.preview(f)
+    s = next(s for s in ffmpeg.ffprobe_json(small)["streams"] if s.get("width"))
+    assert small.suffix == ".mp4" and (s["width"], s["height"]) == (960, 540)

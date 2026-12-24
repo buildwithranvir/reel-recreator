@@ -343,7 +343,7 @@ function Tracks({ v, b, t, shape, sel, onGo, onPick, clips, cut, onCut }: {
                     className={`absolute inset-y-1.5 overflow-hidden rounded-md text-left text-[14px] leading-tight ${on("graphic", g.id)} ${gone(g) ? "border-2 border-dashed border-white/40 text-white/75" : g.state === "done" ? "bg-sun text-ink" : g.state === "making" ? "text-white" : "border-2 border-dashed border-sun/60 text-white/90"}`}>
                     {g.state === "making" && !gone(g) && <span aria-hidden className="alive absolute inset-0 rounded-md bg-sun/45" />}
                     {has ? <Still url={`${api.videoGraphic(v.id, g.id, shape, g.files[shape]!)}&still=true`} />
-                      : <span className="relative block p-1.5">{gone(g) ? (name ? `${name}, removed` : "Removed") : g.state === "making" ? (name ?? doing?.what ?? "Being made") : g.state === "empty" ? "You are seen" : name ?? "Waiting"}</span>}
+                      : <span className="relative block p-1.5">{gone(g) ? (name ? `${name}, removed` : "Removed") : g.state === "making" ? (name ?? doing?.what ?? "Being made") : g.state === "empty" ? (name ? "Left out" : "You are seen") : name ?? "Waiting"}</span>}
                     {has && name && <span className="absolute inset-x-0 bottom-0 overflow-hidden bg-black/80 px-1 py-0.5 text-[13px] text-white">{name}</span>}
                   </button>
                 );

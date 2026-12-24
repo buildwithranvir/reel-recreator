@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import re
+import subprocess
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -306,14 +307,32 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
     return out
 
 
+def filled(f: Path) -> tuple[int, int, int, int] | None:
+    """Where in a see-through film anything is ever seen: x, y, width, height."""
+    s = next(s for s in ffmpeg.ffprobe_json(f)["streams"] if s.get("width"))
+    W, H = s["width"], s["height"]
+    w, h = W // 8, H // 8
+    r = subprocess.run([ffmpeg.require("ffmpeg"), "-v", "error", "-i", str(f), "-vf", f"fps=5,alphaextract,scale={w}:{h}:flags=area", "-pix_fmt", "gray", "-f", "rawvideo", "-"], capture_output=True)
+    seen = np.frombuffer(r.stdout, np.uint8)
+    seen = seen[:len(seen) // (w * h) * w * h].reshape(-1, h, w)
+    if not len(seen) or not (on := seen.max(0) > 40).any():
+        return None
+    ys, xs = np.flatnonzero(on.any(1)), np.flatnonzero(on.any(0))
+    x0, y0 = max(0, int(xs[0]) * 8 - 24), max(0, int(ys[0]) * 8 - 24)
+    x1, y1 = min(W, int(xs[-1]) * 8 + 32), min(H, int(ys[-1]) * 8 + 32)
+    return x0, y0, (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
+
+
 def preview(f: Path) -> Path:
-    """What the timeline shows of a see-through graphic: browsers cannot play the real file."""
+    """What the timeline shows of a see-through graphic: browsers cannot play the real file. Only the part with something in it, or a card in an upright video would be a dot."""
     if f.suffix != ".mov":
         return f
-    out = f.with_name(f"{f.stem}-seen.mp4")
+    out = f.with_name(f"{f.stem}-near.mp4")
     if not out.is_file():
         half = out.with_suffix(".part.mp4")
-        ffmpeg.ffmpeg(["-i", str(f), "-filter_complex", "color=0x2b2f3a:s=960x540:r=30[g];[0]scale=960:540:force_original_aspect_ratio=decrease[v];[g][v]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", str(half)], what="picture for the timeline")
+        part = filled(f)
+        crop = "crop={2}:{3}:{0}:{1},".format(*part) if part else ""
+        ffmpeg.ffmpeg(["-i", str(f), "-filter_complex", f"color=0x2b2f3a:s=960x540:r=30[g];[0]{crop}scale=960:540:force_original_aspect_ratio=decrease[v];[g][v]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", str(half)], what="picture for the timeline")
         half.replace(out)
     return out
 
