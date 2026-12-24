@@ -287,3 +287,14 @@ def test_a_video_that_is_being_watched_is_deleted_whole_or_not_at_all(talk):  # 
         assert "played" in r.json()["error"]["message"] and (p / "video.json").is_file() and (p / "work" / "a.json").is_file()
         assert talk.delete(f"/api/director/videos/{p.name}").status_code == 200
     assert not p.exists() and talk.get("/api/director").json()["videos"] == []
+
+
+def test_a_screen_that_was_left_out_is_not_promised(talk):  # noqa: F811
+    p = videos.root() / "20260101-000000"
+    p.mkdir(parents=True)
+    d = {"id": p.name, "made": 1, "state": "done", "done": 1, "doing": "", "name": "x", "clips": [], "shapes": ["wide"], "files": {}, "start": True, "end": True}
+    look = lambda G: (videos._save(p, d | {"graphics": {"wide": G}}), talk.get("/api/director").json()["videos"][0])[1]
+    v = look([{"id": "start", "used": False}, {"id": "0:1", "used": True}, {"id": "end", "used": True}])
+    assert (v["start"], v["end"], v["graphics"]) == (False, True, 2)
+    v = look([{"used": True}])  # made before this was written down
+    assert (v["start"], v["end"]) == (True, True)

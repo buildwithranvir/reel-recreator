@@ -271,8 +271,9 @@ class Maker:
             if d["state"] in ("working", "waiting") and self.now != d["id"]:  # the app was closed meanwhile
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
+            shown = {g["id"] for g in G if g["used"]} if d["state"] == "done" and G and all("id" in g for g in G) else {q for q in ("start", "end") if d.get(q)}  # what was ordered may have been left out
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"start": bool(d.get("start")), "end": bool(d.get("end")), "beat": bool(d.get("beat")), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+                       | {"start": "start" in shown, "end": "end" in shown, "beat": bool(d.get("beat")), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod

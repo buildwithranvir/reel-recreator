@@ -298,10 +298,10 @@ def graphics(b, M: list[dict], story: str, o: Order, shape: str, work: Path, tel
             if more["plan"] and (film := draw([x := got | more], o, shape, work, now)):
                 got = x
         if got["plan"] and not film:
-            got["plan"], note = {}, "It could not be drawn cleanly, so you are seen here."
+            got["plan"], note = {}, "It could not be drawn cleanly, so " + ("this screen was left out." if screen else "you are seen here.")
         out.append(got)
         files = next((g.get("files", {}) for g in board.d["graphics"] if g["id"] == q["id"]), {}) if board else {}
-        on(q["id"], state="done" if film else "empty", see=got["see"], words=invent.texts(got["plan"]), note=note or ("" if film else "None of the ideas was good enough, so you are seen here."),
+        on(q["id"], state="done" if film else "empty", see=got["see"], words=invent.texts(got["plan"]), note=note or ("" if film else "None of the ideas was good enough, so " + ("this screen was left out." if screen else "you are seen here.")),
            files=files | ({shape: str(preview(film[0][2]))} if film else {}))
     return out
 
@@ -536,7 +536,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
             made[shape] = graphics(mind, M, base["story"], o, shape, work, lambda k, s, g, n=n: tell(0.15 + 0.6 * (n + k) / len(o.shapes), s, step="graphics",
                 graphic=g | {"shape": o.shapes[n], "at": n * len(M) + g["n"] - 1, "total": len(M) * len(o.shapes)}), e, board, fresh, orders)
         fresh()
-    notes += [f"check: {g['note']}" for g in board.d["graphics"] if g.get("note") and g["state"] != "gone"]
+    where = lambda g: {"start": "Start screen", "end": "End screen"}.get(g["id"]) or "“" + " ".join(g["text"].split()[:7]) + "…”"
+    notes += [f"check: {where(g)}: {g['note']}" for g in board.d["graphics"] if g.get("note") and g["state"] != "gone"]
 
     # ---- the film
     tell(0.76, "preparing the picture", step="film", raw=round(raw, 1), cut=round(total, 1))
@@ -617,7 +618,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     notes += check_words(Path(next(iter(out.values()))), H, cut.pieces, longer["lead"][next(iter(out))])
     fresh()
     board.put(**longer, wanted=edits.wanted(e))
-    r = {"files": out, "seconds": round(total + max(longer["lead"].values()) + max(longer["tail"].values()), 2), "raw": round(raw, 2), "graphics": {k: [dict(a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
+    r = {"files": out, "seconds": round(total + max(longer["lead"].values()) + max(longer["tail"].values()), 2), "raw": round(raw, 2), "graphics": {k: [dict(id=g["id"], a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}
     learn.from_video(work, made, notes)
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
