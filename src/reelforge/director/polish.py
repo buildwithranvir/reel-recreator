@@ -94,6 +94,8 @@ def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape
         if low_:
             room = 0.9 * W
         row: list[dict] = []
+        if design and words:
+            design.begin(words[0].id)
         for w in words:
             k = keys.get(w.id, 0)
             t = clean(w.text) if w is words[-1] else w.text
@@ -388,11 +390,13 @@ BAG = {"in": {"zoomin": 0.42, "flash": 0.20, "whipl": 0.16, "wipe": 0.14, "burn"
        "new": {"flash": 0.40, "zoomin": 0.18, "whipl": 0.16, "whipr": 0.10, "burn": 0.16}}
 
 
-def transitions(kinds: list[str], seed: int, bag: dict[str, dict[str, float]] = BAG) -> list[str | None]:
+def transitions(kinds: list[str], seed: int, bag: dict[str, dict[str, float]] = BAG, at: list[int] = ()) -> list[str | None]:
     """How the picture goes from each segment to the next. kinds: what each segment shows, 'cut' for a join inside one thought.
-    Never the same twice in a row."""
+    Never the same twice in a row. at: where each segment begins; the choice hangs on that, so taking out one graphic does not change the transitions after it."""
     pick, last, out = random.Random(seed), None, []
-    for p, q in zip(kinds, kinds[1:]):
+    for i, (p, q) in enumerate(zip(kinds, kinds[1:]), 1):
+        if at:
+            pick = random.Random(f"{seed}|{at[i]}")
         if q == "cut":
             out.append(None)
             continue
@@ -454,7 +458,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             before_["n"] += s["n"]
             seg.remove(s)
     before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
-    T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed)
+    T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed, at=[s["a"] for s in seg])
     if small and shape == "wide":  # the speaker stays, small, while a graphic fills the picture
         shown = [i for i, s in enumerate(seg) if s["kind"] == "graphic"]
         for k, i in enumerate(shown):

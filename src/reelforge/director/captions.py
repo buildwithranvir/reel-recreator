@@ -68,14 +68,20 @@ class Design:
         L = {k: v for k, v in of.items() if k != not_ and v > 0} or of
         return self.pick.choices(list(L), list(L.values()))[0]
 
+    def begin(self, word_id: str) -> None:
+        """A new line. What it looks like hangs on the line itself, not on how many came before it: when a graphic is taken out, the lines after it stay as they are and need not be drawn again."""
+        self.pick = random.Random(f"{self.seed}|{word_id}")
+
     def arrives(self, strong: bool) -> str:
-        """The way a line's words come in. A plain cut is the most common one in the reels; for speech it is softened to a short blur, and never three alike in a row."""
+        """The way a line's words come in. A plain cut is the most common one in the reels; for speech it is softened to a short blur, and rarely two alike in a row.
+        A line only steps aside for what the one before it wanted by itself, so a change never runs on through all lines after it."""
         c = dict(self.l["come"])
         c["blur"] = c.pop("cut", 0) * 0.45 + c.pop("fade", 0)
         if strong:
             c["blur"] *= 0.3
-        self.move = self._one(c, self.move)
-        return self.move
+        wish, before = self._one(c), self.move
+        self.move = wish
+        return self._one(c, before) if wish == before else wish
 
     def strong(self, word_id: str, number: bool, text: str = "") -> dict:
         """Letters and material of a word that matters."""
@@ -83,8 +89,10 @@ class Design:
         L = list(LOOKS.get(feel, LOOKS["plain"]))
         if feel == "plain" and self.pick.random() < self.l["through"]:
             L = ["glass"]
-        look = self.pick.choice([x for x in L if x != self.was] or [x for x in ("satin", "glass", "accent") if x != self.was])
+        look, before = self.pick.choice(L), self.was
         self.was = look
+        if look == before:
+            look = self.pick.choice([x for x in L if x != before] or [x for x in ("satin", "glass", "accent") if x != before])
         font = self.cast.get(feel, self.cast["plain"])
         return {"look": look, "font": font if spells(font, text) else FONTS["sans"][0]}
 

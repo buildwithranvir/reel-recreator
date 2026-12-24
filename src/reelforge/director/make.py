@@ -495,6 +495,9 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     words = plainly
     for q in e["words"]:
         words = reword(words, q["ids"], q["text"])
+    if "seed" not in base:  # decides letters and transitions: once for the whole life of the video, or cutting one line would change them everywhere
+        base["seed"] = len(words)
+        edits.write(first, base)
     M = place([*({"ids": q["ids"], "mine": True} for q in e["added"]), *base["moments"]], plainly, total) if mind else []
     for q in M:  # a cut elsewhere moves a graphic by a hair: that is no reason to think it up again
         now = round(q["m"].b - q["m"].a, 3)
@@ -593,7 +596,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         for w, *_ in ((p[0],) for p in pairs):
             sizes.pop(w.id, None)
         accent = e["look"].get("accent", o.accent)
-        design = captions.Design(learn.captions(), tuple(int(accent.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)), seed=len(words), feels={i: k["feel"] for k in K for i in k["ids"]})
+        design = captions.Design(learn.captions(), tuple(int(accent.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)), seed=base["seed"], feels={i: k["feel"] for k in K for i in k["ids"]})
         wide = polish.across_when(K, L, [*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown), *((a, b) for _, _, a, b in pairs)]) if shape == "wide" and polish.can_cut_out() else []
         for w, *_ in wide:  # it stands huge behind you: the line below stays calm
             sizes.pop(w.id, None)
@@ -608,7 +611,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
             c = C[p["clip"]]
             room = polish.head_room(c, p["from"] + a - p["a"], min(b, p["b"]) - a) if polish.can_cut_out() else None
             heads += polish.beside_head(a, b, l, r, polish.framed(c, *assemble.SIZES["wide"]), room, accent)
-        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=len(words), accent=accent, starts=[q.words[0].a for q in direct.sentences(words)],
+        segments = polish.plan(C, cut.pieces, G, A, over, text, heads, push, flash, shape, seed=base["seed"], accent=accent, starts=[q.words[0].a for q in direct.sentences(words)],
                                tints={} if e["look"] else {g["a"]: motion.WORLDS[g["plan"]["world"]][4]["accent"] for g in made[shape] if g["plan"].get("world") in motion.WORLDS})
         doing.result(f"{len(text)} words, {len(sizes)} of them large, {len(G)} full graphics, {len(A)} beside you")
         step(0.3, "mixing the sound")
