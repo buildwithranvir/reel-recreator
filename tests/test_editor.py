@@ -432,16 +432,22 @@ def test_training_order_and_stopping(home):
         (trainer.home() / "reels" / n).write_bytes(n.encode())
     a, b = trainer.reels()
     assert t._next() == a
-    done = lambda p, gain: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, gain=gain, state="done", result=None, code=trainer.CODE)}))  # noqa: E731
-    done(a, 3)
+    done = lambda p, best: t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=s["reels"].get(trainer.rid(p), {}).get("passes", 0) + 1, best=best, state="done", result=None)}))  # noqa: E731
+    done(a, 85)
     assert t._next() == b
-    done(b, 3)
-    assert t._next() == a  # it helped: once more
-    done(a, 0)
-    done(b, 0)
-    assert t._next() is None  # nothing more to learn from these
+    done(b, 60)
+    assert t._next() == a  # one loop is never enough
+    done(a, 85)
+    done(b, 62)
+    assert t._next() == b  # a: two loops and a decent score; b: not decent yet
+    done(b, 63)
+    assert t._next() is None and trainer.Trainer(lambda: False)._next() is None  # three loops are the end, also after a restart
     (trainer.home() / "reels" / "c.mp4").write_bytes(b"new")
     assert t._next().name == "c.mp4"
+    done(trainer.home() / "reels" / "c.mp4", 90)
+    done(trainer.home() / "reels" / "c.mp4", 90)
+    assert t._next() is None and t.again("a.mp4") and t._next() == a  # Train again: that one, and only that one
+    assert not t.again("nope.mp4")
     t.pause(True)
     assert t._next() is None and t.public()["status"] == "paused"
 
@@ -455,7 +461,7 @@ def test_a_thumbs_down_teaches_it_and_it_tries_again(client, home):
     E = {"shots": [{"src": "a.mp4", "t": 1.0, "tr": "flash"}], "words": [{"style": "glass"}]}
     trainer.result(p).with_suffix(".json").write_text(json.dumps(E), encoding="utf-8")
     t = trainer.Trainer(lambda: False)
-    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=1, state="done", gain=0, result={"score": 82.0, "when": 1}, code=trainer.CODE)}))
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, best=82, state="done", gain=0, result={"score": 82.0, "when": 1}, code=trainer.CODE)}))
     assert t._next() is None
     before = taste._raw()["tr"]["flash"]
     got = client.post("/api/training/reels/r.mp4/verdict", json={"good": False, "parts": ["transitions", "nonsense"]}).json()
@@ -530,8 +536,7 @@ def test_its_edits_can_be_watched(client, home):
     p = trainer.home() / "reels" / "my reel.mp4"
     p.write_bytes(b"reel")
     t = trainer.Trainer(lambda: False)
-    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0, code=trainer.CODE)}))
-    assert t._next() == p  # practised before edits were kept: once more
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, best=80, state="done", gain=0, code=trainer.CODE)}))
     t._change(lambda s: s["reels"][trainer.rid(p)].update(result={"score": 80.0, "when": 1}))
     assert t._next() is None and client.get("/api/training").json()["reels"][0]["result"] is None  # no video there
     assert client.get("/api/training/reels/my reel.mp4/result").status_code == 404
@@ -596,14 +601,14 @@ def test_training_forgives_a_hiccup(home, monkeypatch):
             raise SystemExit
         if p.name == "a.mp4":
             raise RuntimeError("out of memory")
-        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=1, gain=0, state="done", result=None, code=trainer.CODE))
+        t._change(lambda s: s["reels"].setdefault(trainer.rid(p), {}).update(passes=seen.count(p.name), state="done", result=None))
 
     monkeypatch.setattr(t, "_practise", practise)
     monkeypatch.setattr(trainer.time, "sleep", lambda s: None)
     monkeypatch.setattr(t.wake, "wait", lambda s: (_ for _ in ()).throw(SystemExit))
     with pytest.raises(SystemExit):
         t._loop()
-    assert seen == ["a.mp4", "b.mp4", "a.mp4", "a.mp4"]  # the others first, three tries, then it stops
+    assert seen == ["a.mp4", "b.mp4", "a.mp4", "a.mp4", "b.mp4", "b.mp4"]  # the others first, three tries; three loops for the other one, then it stops
     assert [r["state"] for r in t.public()["reels"]] == ["failed", "done"]
 
 
@@ -835,18 +840,15 @@ def test_links_are_checked_and_queued(client, monkeypatch):
     assert client.post("/api/training/links", json={"text": "nothing here"}).status_code == 400
 
 
-def test_a_better_editor_or_a_long_rest_means_another_pass(home, monkeypatch):
+def test_a_new_version_or_a_long_rest_does_not_start_it_again(home, monkeypatch):
     from reelforge.editor import trainer
 
     p = trainer.home() / "reels" / "a.mp4"
     p.write_bytes(b"a")
     t = trainer.Trainer(lambda: False)
-    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=2, state="done", gain=0, result={"score": 1}, code="old")}))
-    assert t._next() == p
-    t._change(lambda s: (s["reels"][trainer.rid(p)].update(code=trainer.CODE), s["curve"].append(dict(when=trainer.time.time(), reel="a", start=1, end=1, avg=1))))
-    assert t._next() is None
+    t._change(lambda s: s["reels"].update({trainer.rid(p): dict(passes=10, best=60, state="done", code="old")}))
     monkeypatch.setattr(trainer.time, "time", lambda: 2e10)
-    assert t._next() == p
+    assert t._next() is None
 
 
 def test_it_learns_from_what_you_changed_in_capcut(home, tmp_path):

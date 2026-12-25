@@ -34,7 +34,7 @@ VIDEO = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 ROUNDS = 5
 PARTS = ("clips", "text", "transitions", "effects", "zooms")
 LONGEST = 90 * 60  # seconds: a reel that takes longer is given up, and counts as a try
-ENOUGH = .4  # a pass that brings less than this (points on average) was the last
+LOOPS, DECENT = 3, 80  # training on a reel ends after this many loops, or after two with this score (0 to 100; the 17 reels so far came to 78 to 88)
 LABELS = Path(__file__).with_name("cutlabels.npz")
 
 
@@ -62,7 +62,6 @@ def code() -> str:
 
 
 CODE = code()
-REST = 12 * 3600  # seconds: after a pass that brought nothing, it starts again this much later anyway
 
 
 def result(p: Path) -> Path:
@@ -156,6 +155,12 @@ def remember_cuts(name: str, video: Path, E: dict) -> None:
 
 # ------------------------------------------------------------------ practising
 
+def finished(r: dict) -> bool:
+    """A reel has had its loops: two when the score is decent by then, else three, however it came out. Only a 👎 or Train again opens it once more."""
+    n = r.get("passes", 0) - r.get("base", 0)
+    return not r.get("redo") and (n >= LOOPS or n >= 2 and (r.get("best") or 0) >= DECENT)
+
+
 class Trainer:
     """One thread. busy(): is the user's own work waiting or running?"""
 
@@ -193,7 +198,7 @@ class Trainer:
             out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
                         "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error"),
                         "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict"),
-                        "judge": r.get("judge")})
+                        "judge": r.get("judge"), "finished": finished(r), "loops": r.get("passes", 0) - r.get("base", 0)})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
         film: dict[str, dict] = {}
@@ -263,33 +268,24 @@ class Trainer:
 
     # ---- which reel next
     def _next(self) -> Path | None:
-        """New reels first; then another pass over all of them, as long as the last pass helped."""
+        """The reel that is trained on now: one with a 👎, then new ones, then those whose loops are not done. None: everything is finished, and it stops."""
         s = self.state()
         if s["paused"]:
             return None
-        have = [(p, s["reels"].get(rid(p), {})) for p in reels()]
-        fit = [(p, r) for p, r in have if r.get("state") != "failed"]
-        new = [p for p, r in fit if not r.get("passes")]
-        if new:  # one that went wrong waits until the others had their turn
-            return min(new, key=lambda q: s["reels"].get(rid(q), {}).get("tries", 0))
-        if not fit:
+        open_ = [(p, r) for p in reels() if (r := s["reels"].get(rid(p), {})).get("state") != "failed" and not finished(r)]
+        if not open_:
             return None
-        again = [p for p, r in fit if r.get("redo")]  # the user did not like it
-        if again:
-            return again[0]
-        unseen = [p for p, r in fit if "result" not in r]  # practised before its edits were kept
-        if unseen:
-            return unseen[0]
-        old = [p for p, r in fit if r.get("code") != CODE]  # the editor got better since
-        if old:
-            return old[0]
-        low = min(r["passes"] for _, r in fit)
-        behind = [p for p, r in fit if r["passes"] == low]
-        if len(behind) < len(fit):  # a pass is under way
-            return behind[0]
-        gain = np.mean([r.get("gain", 0.0) for _, r in fit])
-        last = max((q["when"] for q in s.get("curve", ())), default=0)
-        return behind[0] if gain > ENOUGH and low < 8 or last and time.time() - last > REST else None
+        # one that went wrong waits until the others had their turn
+        return min(open_, key=lambda q: (not q[1].get("redo"), q[1].get("passes", 0), q[1].get("tries", 0)))[0]
+
+    def again(self, name: str) -> bool:
+        """Train again was pressed on one reel: its loops are counted from here."""
+        p = next((q for q in reels() if q.name == name), None)
+        if p is None:
+            return False
+        self._change(lambda s: s["reels"].setdefault(rid(p), {}).update(base=s["reels"].get(rid(p), {}).get("passes", 0), state="waiting", tries=0))
+        self.wake.set()
+        return True
 
     def _loop(self) -> None:
         time.sleep(5)
