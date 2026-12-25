@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,22 @@ speed.keep()
 setup_logging()
 configure_model_cache()
 os.environ["REELFORGE_CAPCUT_INSTALL"] = "0"  # never write into the real CapCut drafts folder from tests
+
+
+def _guard_the_real_lists() -> None:
+    """A step in the background can outlive its test, and then the real folder is the current one again: it must not write there."""
+    from reelforge.director import shelf
+    real, write = shelf.home().resolve(), shelf._write
+
+    def careful(name: str, data) -> None:
+        if shelf.home().resolve() == real:
+            time.sleep(0.05)  # dropped: the step goes on, for the next test uses it too
+            return
+        write(name, data)
+    shelf._write = careful
+
+
+_guard_the_real_lists()
 
 
 @pytest.fixture(autouse=True)
