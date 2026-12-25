@@ -623,7 +623,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     @app.delete("/api/training/reels/{name}")
     def drop_training(name: str) -> dict[str, bool]:
         if not coach.remove(name):
-            raise ReelForgeError("It is practising on this reel right now.", "Pause training first.")
+            raise ReelForgeError("It is training on this reel right now.", "Pause training first.")
         return {"ok": True}
 
     def arrived(p: Path) -> None:  # a reel from a link: checked, then given to training

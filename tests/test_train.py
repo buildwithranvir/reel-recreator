@@ -88,7 +88,7 @@ def test_the_rules_of_the_book_are_told_before_every_design():
 def test_the_page_can_see_what_runs_how_far_it_is_and_what_follows():
     train._run.clear()
     assert train.progress(0, 0)["now"] is None
-    train.begin("practice", title="Practice round 1 of 3")
+    train.begin("practice", title="Training round 1 of 3")
     seen = [train.progress(0, 0)["now"]["done"]]
     for _ in range(3):
         train.tick()

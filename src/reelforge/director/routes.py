@@ -76,7 +76,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         from . import train
         p = train.picture(which) if which in ("ours", "theirs") else None
         if not p or not p.is_file():
-            raise ReelForgeError("There is no practice picture yet.")
+            raise ReelForgeError("There is no training picture yet.")
         return FileResponse(p, media_type="image/jpeg", headers={"cache-control": "no-store"})
 
     @app.post("/api/director/videos")

@@ -53,7 +53,7 @@ export default function Creators({ to, d, busy, onAdd, onChoose, act }: { to: "c
       {L.length > 0 ? (
         <>
           <div className="mt-8 flex flex-wrap items-baseline justify-between gap-x-10 gap-y-2">
-            <p role="status">{learned === L.length ? `It has learned from ${L.length === 1 ? "this one" : `all ${L.length}`}.` : `It has learned from ${learned} of ${L.length}. ${d.learning?.on ? "The rest follow while no video is being made." : "Practice is off: switch it on under The AI, or the rest is not studied."}`}</p>
+            <p role="status">{learned === L.length ? `It has learned from ${L.length === 1 ? "this one" : `all ${L.length}`}.` : `It has learned from ${learned} of ${L.length}. ${d.learning?.on ? "The rest follow while no video is being made." : "Training is off: switch it on under The AI, or the rest is not studied."}`}</p>
             <p className="flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-soft">What fills the screen:{PARTS.map(([k, name, colour]) => <span key={k} className="flex items-center gap-2"><span aria-hidden className={`h-3 w-5 rounded-[3px] outline outline-ink/25 ${colour}`} />{name}</span>)}</p>
           </div>
           <ul ref={box} className={`relative mt-5 grid gap-x-5 gap-y-9 ${tall ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6" : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"}`}>

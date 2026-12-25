@@ -21,7 +21,7 @@ test("step by step: drop a reel, see it separated, learn which clips are needed"
   await expect(page.getByText("No edit yet")).toBeVisible();
 
   await page.getByRole("link", { name: "All recreated reels" }).click();
-  await page.getByRole("link", { name: "Its practice" }).click();
+  await page.getByRole("link", { name: "Its training" }).click();
   await expect(page.getByTestId("train-status")).toContainText("Nothing to learn yet");
 
   await page.goto("/#/recreate");

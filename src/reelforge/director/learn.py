@@ -350,11 +350,12 @@ def practise(b, folder: Path, seed: int) -> dict:
     """One made-up moment, designed as in a real video, judged, and learned from."""
     from . import invent, train
     train.begin("own")
+    doing.source()
     train.tick("Thinking of a sentence", to=0)
     pick = random.Random(seed)
     place = "full" if seed % 2 else pick.choice(["left", "right"])
     topic = pick.choice(TOPICS)
-    doing.say("Thinking of a sentence to practise with", topic)
+    doing.say("Thinking of a sentence to train with", topic)
     line = b.ask(SAY, f"Topic: {topic}. Write ONE spoken sentence of {'9 to 15' if place != 'full' else '15 to 24'} words from the middle of such a video that explains something concrete. Only the sentence.",
                  schema={"type": "object", "additionalProperties": False, "required": ["line"], "properties": {"line": {"type": "string", "maxLength": 200}}}, heat=1.0, most=120)["line"]
     W, t = [], 0.12
@@ -437,7 +438,9 @@ class Learner:
                             reels()
                         for c in (new := to_study()):
                             tall = c.get("shape") == "tall"
+                            doing.source(shelf.called(c))
                             study(mind, Path(c["path"]), c["id"], REEL if tall else 5, tall)
+                        doing.source()
                         shapes = {"tall" if c.get("shape") == "tall" else "wide" for c in new}
                         if not all(sentences(know()["notes"].get(q) or []) for q in ("full", "beside")):
                             shapes.add("wide")

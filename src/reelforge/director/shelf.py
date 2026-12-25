@@ -288,3 +288,9 @@ def save_logo(which: str, data: bytes) -> None:
     tmp = out.with_suffix(".tmp")
     im.save(tmp, "PNG")
     tmp.replace(out)
+
+
+def called(c: dict) -> str:
+    """A video to learn from, as the page names it: reel “…”, YouTube video “…”."""
+    kind = "reel" if any(r["id"] == c["id"] for r in REELS.items()) else "YouTube video" if c["name"].startswith("youtube-") else "video"
+    return f"{kind} “{c.get('title') or Path(c['name']).stem}”"

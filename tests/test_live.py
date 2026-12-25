@@ -84,3 +84,24 @@ def test_the_graphics_of_a_video(tmp_path):
     assert live.pieces(f) == []
     f.write_text('{"graphics": [{"state": "done", "text": "a"}, {"state": "gone", "text": "b"}, {"state": "making", "text": "c"}]}', encoding="utf-8")
     assert live.pieces(f) == [{"state": "done", "text": "a"}, {"state": "making", "text": "c"}]
+
+
+def test_the_page_says_who_trains_and_from_which_video(app, monkeypatch):
+    wide, reel = {"id": "a", "name": "youtube-x.mp4", "title": "Ten tools", "path": "C:/a.mp4"}, {"id": "b", "name": "instagram-y.mp4", "path": "C:/b.mp4"}
+    monkeypatch.setattr(shelf.CREATORS, "items", lambda: [wide])
+    monkeypatch.setattr(shelf.REELS, "items", lambda: [reel])
+    assert shelf.called(wide) == "YouTube video “Ten tools”" and shelf.called(reel) == "reel “instagram-y”"
+    from reelforge.director import train
+    assert train.source_of({"video": "C:/a.mp4"}) == "YouTube video “Ten tools”" and train.source_of({"video": "C:/gone.mp4"}) == ""
+    log = []
+    with doing.told(lambda x: doing.note(log, x)):
+        doing.source(shelf.called(wide))
+        doing.say("Thinking")
+        doing.now("writing", by="Gemma")
+        doing.say("Drawing", by="The drawing engine")
+    school = type("S", (), {"working": True, "log": log, "on": lambda self: True, "taken": lambda self: False})()
+    d = live.public(type("M", (), {"now": None, "learner": school})())
+    assert (d["jobs"][0]["title"], d["jobs"][0]["source"]) == ("Gemma is training", "YouTube video “Ten tools”") and d["feed"][0]["source"] == "YouTube video “Ten tools”"
+    with doing.told(lambda x: doing.note(log, x)):
+        doing.say("Something else")
+    assert "source" not in log[-1]  # it does not stay for the next piece of work

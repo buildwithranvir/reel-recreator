@@ -28,7 +28,7 @@ import ReportCard from "./components/ReportCard";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
-  done: "Practised",
+  done: "Trained",
   failed: "Could not be read",
 };
 
@@ -42,7 +42,7 @@ function Fold({ title, open, children }: { title: string; open?: boolean; childr
   );
 }
 
-/** Train the model: reels and clips go in, it practises by itself. */
+/** Train the model: reels and clips go in, it trains by itself. */
 export default function Train() {
   const [t, setT] = useState<Training | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
@@ -90,7 +90,7 @@ export default function Train() {
   const avg = t?.week.avg ?? null;
 
   return (
-    <Shell at="train" title="Practice for Recreate" about="It recreates the reels you add here with your clips, checks its own work and tries again.">
+    <Shell at="train" title="Training for Recreate" about="This trains the reel copier, not Gemma. It learns from the reels you add here: it recreates them with your clips, checks its own work and tries again.">
       <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
       {clips && (
         <Library
@@ -122,7 +122,7 @@ export default function Train() {
                 {t.now
                   ? `${t.now.reel.replace(/\.[^.]+$/, "")}. ${t.now.text}`
                   : t.status === "paused"
-                    ? "It won’t practise until you resume."
+                    ? "It won’t train until you resume."
                     : t.status === "waiting"
                       ? "It starts as soon as your own edits are done."
                       : !t.reels.length
@@ -152,7 +152,7 @@ export default function Train() {
                   <br />
                   {t.week.was != null && t.week.was < avg
                     ? `up from ${Math.round(t.week.was)} this week`
-                    : `${t.week.rounds} practice runs this week`}
+                    : `${t.week.rounds} training runs this week`}
                 </span>
               </div>
             )}
@@ -240,7 +240,7 @@ export default function Train() {
                 >
                   <h2 className="title">Its edits appear here</h2>
                   <p className="mt-1 text-soft">
-                    The first one is ready when it has practised a reel, in
+                    The first one is ready when it has trained on a reel, in
                     about fifteen minutes.
                   </p>
                 </section>
@@ -294,7 +294,7 @@ export default function Train() {
                               className={`shrink-0 text-[14px] ${on ? "text-white/70" : "text-soft"}`}
                             >
                               {r.state === "now"
-                                ? "Practising"
+                                ? "Training"
                                 : (STATE[r.state] ?? "Waiting")}
                             </span>
                           )}
@@ -334,7 +334,7 @@ export default function Train() {
               <section className="border-t-2 border-line py-5">
                 <h2 className="title">This week</h2>
                 <dl className="mt-3 grid grid-cols-3 gap-3">
-                  <Num n={t.week.rounds} label="practice runs" />
+                  <Num n={t.week.rounds} label="training runs" />
                   <Num n={`+${t.week.gain}`} label="points a run" />
                   <Num n={t.week.lessons} label="things learned" />
                 </dl>
@@ -414,7 +414,7 @@ function Dot({ state, verdict }: { state: string; verdict?: boolean }) {
               : "border-2 border-[#c4c6cf]";
   const label =
     state === "now"
-      ? "practising"
+      ? "training"
       : verdict === true
         ? "you liked it"
         : verdict === false
@@ -604,7 +604,7 @@ function Judge({
       <p className="max-w-[52ch] text-[15px]">
         {verdict.good
           ? "👍 You liked this. "
-          : "👎 You didn’t like this. It practises this reel again first. "}
+          : "👎 You didn’t like this. It trains on this reel again first. "}
         {said && said.length > 0 && (
           <span className="text-soft">{said.join(" ")} </span>
         )}

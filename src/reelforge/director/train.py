@@ -79,9 +79,9 @@ def hand() -> dict[str, float]:
 # ---- what it is doing right now, for the bar on the page ----------------------------------------------------------------
 USUAL = {"practice": 28.0, "exam": 27.0, "own": 32.0}  # seconds for one part, until it has been measured on this computer
 PARTS = {"practice": 4, "exam": 1 + 3 * EXAM, "own": 9}
-SAID = {"practice": ("Practice round", "It designs a moment from a video you like without seeing it, then compares the two."),
-        "exam": ("Exam", "It designs the same fixed moments again, to find out whether a change in its rules really helps."),
-        "own": ("Practice with a sentence of its own", "It makes up a sentence and designs a graphic for it, as in a real video.")}
+SAID = {"practice": ("Training round", "Gemma designs a moment from a video you like without seeing it, then compares the two."),
+        "exam": ("Exam", "Gemma designs the same fixed moments again, to find out whether a change in its rules really helps."),
+        "own": ("Training with a sentence of its own", "Gemma makes up a sentence and designs a graphic for it, as in a real video.")}
 _run: dict = {}
 
 
@@ -433,6 +433,7 @@ def idea_for(b, s: dict, m: dict) -> str:
 def sit(b, s: dict, exam: list[dict], book: list[str], u: dict, name: str) -> list[dict]:
     out = []
     for i, m in enumerate(exam):
+        doing.source(source_of(m))
         doing.say(f"Exam, moment {i + 1} of {len(exam)}")
         tick(f"{'Rules as they are' if name == 'base' else 'With the change'}, moment {i + 1} of {len(exam)}", to=_run.get("done", 0))
         r = attempt(b, m, book, u, idea_for(b, s, m), home() / "exam" / name, f"{name}-{i}", 100 + i)
@@ -458,6 +459,12 @@ def candidate(b, s: dict) -> str:
     return L[0] if L and L[0] not in s["rules"] else ""
 
 
+def source_of(m: dict) -> str:
+    """The video a moment was taken from, as the page names it."""
+    from . import shelf
+    return next((shelf.called(c) for c in [*shelf.REELS.items(), *shelf.CREATORS.items()] if c["path"] == m["video"]), "")
+
+
 def practise(b, s: dict, L: list[dict], u: dict) -> dict:
     from . import invent, learn
     pick = random.Random(f"{s['turn']}{time.time()}")
@@ -466,6 +473,7 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
         times[r["id"]] = times.get(r["id"], 0) + 1
     fewest = min(times.get(m["id"], 0) for m in L)
     m = pick.choice([m for m in L if times.get(m["id"], 0) == fewest])
+    doing.source(source_of(m))
     doing.say("Thinking of ideas for a moment", m["line"][:120])
     idea = pick.choice(invent.think(b, m["line"])["ideas"])
     tick("Designing, drawing and comparing")
@@ -480,6 +488,7 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
 
 def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
     """A new rule, or the book without one of its old ones, against the book as it is."""
+    doing.source()
     fresh = not s["base"] or s["base"].get("engine") != engine() or s["base"]["rules"] != s["rules"] or [r["id"] for r in s["base"]["L"]] != [m["id"] for m in exam]
     begin("exam", 1 + 3 * len(exam) * (2 if fresh else 1))
     if fresh:
@@ -498,11 +507,13 @@ def examine(b, s: dict, exam: list[dict], u: dict) -> dict:
         if not rule:
             return {}
         book = [*s["rules"], rule]
+    doing.source()
     doing.say("Trying the rules without an old one" if out else "Trying a new rule", rule)
     tick()
     if _run:
         _run["title"] = f"Exam {'without an old rule' if out else 'for a new rule'}: {rule}"
     L = sit(b, s, exam, book, u, "trial")
+    doing.source()
     was, now = mean(s["base"]["L"]), mean(L)
     up = sum(a["mark"] > q["mark"] for a, q in zip(L, s["base"]["L"]))
     kept = now >= was if out else now >= was + BETTER and up * 2 >= len(L)  # a rule that does not help has no place in the book
@@ -528,7 +539,7 @@ def step(b, creators: list[dict]) -> str:
     u = usual(A)
     what = "exam" if s["turn"] % (TRIALS + 1) == TRIALS else "practice"
     if what == "practice":
-        begin("practice", title=f"Practice round {s['turn'] % (TRIALS + 1) + 1} of {TRIALS}")
+        begin("practice", title=f"Training round {s['turn'] % (TRIALS + 1) + 1} of {TRIALS}")
         tick("Thinking of ideas", to=0)
         r = practise(b, s, L, u)
         if r["plan"] and not r["faults"]:

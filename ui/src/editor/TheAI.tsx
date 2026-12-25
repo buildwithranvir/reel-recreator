@@ -9,7 +9,7 @@ export default function TheAI({ d, act }: { d: Director; act: Act }) {
     <>
       <Live on={!!d.learning?.on} act={act} />
       <div className="rounded-[26px] bg-white p-5 lg:p-7">
-        {d.learning && <Learned l={d.learning} />}
+        {d.learning && <Learned l={d.learning} d={d} />}
         <Team />
       </div>
     </>
@@ -52,16 +52,20 @@ function Fold({ title, n, children }: { title: string; n?: number; children: Rea
   );
 }
 
-/** The tool studies and practises on its own while the computer is free. */
-function Learned({ l }: { l: Learning }) {
+/** Gemma studies and trains on its own while the computer is free. */
+function Learned({ l, d }: { l: Learning; d: Director }) {
   const rules = [...(l.train?.rules ?? []), ...l.notes.tall_full, ...l.notes.tall_beside, ...l.notes.full, ...l.notes.beside];
   const next = l.on ? (l.train?.progress?.next ?? []) : [];
   return (
     <section aria-labelledby="practice-h" data-testid="practice">
-      <h2 id="practice-h" className="display text-[26px]">What it has learned</h2>
-      <p className="mt-2 max-w-[68ch] text-soft">While your laptop is free it practises on the videos you like and keeps only what makes its next designs better. It also learns from what you change.</p>
-      <dl className="mb-7 mt-6 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-        {([["Reels studied", l.reels], ["Long videos studied", l.studied], ["Practice designs", l.practised + (l.train?.rounds ?? 0)], ["Kept as good examples", l.good]] as const).map(([k, n]) => (
+      <h2 id="practice-h" className="display text-[26px]">What Gemma trains on</h2>
+      <p className="mt-2 max-w-[68ch] text-soft">Gemma studies the reels and YouTube videos you add, then designs moments from the YouTube videos itself and compares. What helps is saved as rules and examples that it uses in your videos.</p>
+      <div className="mt-6 grid gap-x-12 gap-y-6 lg:grid-cols-2" data-testid="sources">
+        <Sources name="Reels" L={d.reels} none="None yet. Paste some on the Reels page." />
+        <Sources name="YouTube videos" L={d.creators} none="None yet. Paste some on the Long videos page." />
+      </div>
+      <dl className="mb-7 mt-8 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
+        {([["Reels studied", l.reels], ["Long videos studied", l.studied], ["Training designs", l.practised + (l.train?.rounds ?? 0)], ["Kept as good examples", l.good]] as const).map(([k, n]) => (
           <div key={k} className="flex flex-col-reverse justify-end"><dt className="text-soft">{k}</dt><dd className="display text-[34px] tabular-nums">{n}</dd></div>
         ))}
       </dl>
@@ -73,6 +77,16 @@ function Learned({ l }: { l: Learning }) {
         <Fold key={k} title={k} n={L.length}><ul className="max-w-[80ch] list-disc space-y-2 pl-5">{L.map((x) => <li key={x} className="break-words">{x}</li>)}</ul></Fold>
       ))}
     </section>
+  );
+}
+
+/** The videos it learns from, by name. */
+function Sources({ name, L, none }: { name: string; L: Director["reels"]; none: string }) {
+  return (
+    <div className="min-w-0">
+      <h3 className="title">{name} <span className="font-normal tabular-nums text-soft">{L.length}</span></h3>
+      {L.length ? <ul className="mt-2 space-y-1">{L.map((c) => <li key={c.id} className="truncate" title={c.title || c.name}>{c.title || c.name}{!c.learned && <span className="text-soft">, not studied yet</span>}</li>)}</ul> : <p className="mt-2 text-soft">{none}</p>}
+    </div>
   );
 }
 
@@ -91,7 +105,7 @@ function Exams({ t }: { t: Schooling }) {
                 {L.map((m, i) => <span key={i} className={`max-w-10 flex-1 rounded-t-md ${i === L.length - 1 ? "bg-mint" : "bg-ink/20"}`} style={{ height: `${Math.max(4, m.mark * 10)}%` }} />)}
               </div>
             </>
-          ) : <p className="mt-2 text-soft">The first exam comes after a few practice rounds.</p>}
+          ) : <p className="mt-2 text-soft">The first exam comes after a few training rounds.</p>}
           <p className="mt-4">{t.rounds} rounds on {t.moments} moments from the videos you like. {t.of > 0 && `Its design was judged better in ${t.won} of the last ${t.of}.`}</p>
         </div>
         <div className="min-w-0">

@@ -216,6 +216,8 @@ export interface LiveJob {
   /** 0 to 1; null: it cannot be told */
   done: number | null;
   part: string;
+  /** training: the reel or YouTube video it learns from */
+  source: string;
   /** every graphic of the video and how far it is */
   pieces: { state: "waiting" | "making" | "done" | "empty"; text: string }[];
   video: string | null;
@@ -225,7 +227,7 @@ export interface LiveJob {
 export interface Going {
   at: number;
   jobs: LiveJob[];
-  feed: { what: string; about: string | null; result: string | null; at: number; took: number; by: string | null; graphic: number | null; from: string }[];
+  feed: { what: string; about: string | null; result: string | null; at: number; took: number; by: string | null; graphic: number | null; source: string | null; from: string }[];
   practice: "on" | "off" | "waits" | "starts";
   /** null: the program that runs the AI does not answer */
   models: { name: string; gb: number; card: number }[] | null;
@@ -246,7 +248,7 @@ export interface Director {
   outside?: string[];
 }
 
-/** What the tool has learned so far, and what it practises right now. */
+/** What the tool has learned so far, and what it trains on right now. */
 export interface Learning {
   on: boolean;
   working: boolean;

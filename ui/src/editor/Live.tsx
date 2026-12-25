@@ -43,7 +43,7 @@ export default function Live({ on, act }: { on: boolean; act: Act }) {
   const now = useNow();
   const rest = x && [
     !x.jobs.some((j) => j.video) && "No video of yours is being made.",
-    x.practice === "off" ? "Practice is off." : x.practice === "waits" ? "Practice waits until the other work is done." : x.practice === "starts" ? "Practice is about to begin." : "",
+    x.practice === "off" ? "Gemma’s training is off." : x.practice === "waits" ? "Gemma’s training waits until the other work is done." : x.practice === "starts" ? "Gemma’s training is about to begin." : "",
   ].filter(Boolean).join(" ");
   return (
     <section aria-labelledby="live-h" className="on-ink mb-5 rounded-[26px] bg-ink p-5 text-white lg:p-7" data-testid="live">
@@ -52,7 +52,7 @@ export default function Live({ on, act }: { on: boolean; act: Act }) {
           <span aria-hidden className={`h-3 w-3 rounded-full ${lost ? "bg-coral" : x?.jobs.length ? "alive bg-mint" : "bg-white/40"}`} />
           {lost ? "The app does not answer" : "Right now"}
         </h2>
-        <button type="button" onClick={() => act(api.learning(!on))} aria-pressed={on} className={on ? "btn press hover:bg-white/15" : "go press"}>{on ? "Stop practising" : "Start practising"}</button>
+        <button type="button" onClick={() => act(api.learning(!on))} aria-pressed={on} className={on ? "btn press hover:bg-white/15" : "go press"}>{on ? "Stop training" : "Start training"}</button>
       </div>
       {x && (
         <div className={`mt-5 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
@@ -100,6 +100,7 @@ function Job({ j, now }: { j: LiveJob; now: number }) {
       </div>
       {j.done !== null && <Bar k={j.done} name="All of it" main />}
       <div className="mt-4 rounded-2xl bg-raised p-5">
+        {j.id === "practice" && <p className="mb-3 text-[18px]" data-testid="source">{j.source ? <>Learning from the {j.source}</> : j.what === "Getting ready" ? "Getting the AI ready" : j.part.startsWith("Exam") ? "Testing itself on moments from your YouTube videos" : "Working without a video"}</p>}
         {j.part && <p className="mb-1 text-white/75">{j.part}</p>}
         <div key={`${j.what}${j.at}`} className="come">
           <p className="text-[21px] font-semibold leading-snug">{j.what || "Between two steps"}</p>
@@ -162,6 +163,7 @@ function Feed({ x }: { x: Going }) {
             <li key={`${f.at}${f.from}${f.what}`} className="come border-t border-white/15 py-3 first:border-t-0 first:pt-0">
               <p className="flex justify-between gap-5"><span>{f.graphic ? `Graphic ${f.graphic}: ${f.what.charAt(0).toLowerCase()}${f.what.slice(1)}` : f.what}</span><time className="shrink-0 tabular-nums text-white/75">{when(f.at)}</time></p>
               {(f.result || f.about) && <p className="line-clamp-3 text-white/75" title={f.result || f.about || ""}>{cap(f.result || f.about || "")}</p>}
+              {f.source && <p className="text-[15px] text-white/75">From the {f.source}</p>}
               {many && <p className="text-[15px] text-white/60">{f.from}</p>}
             </li>
           ))}

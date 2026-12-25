@@ -125,7 +125,7 @@ def pieces(board: Path) -> list[dict]:
 def _job(id: str, title: str, since: float | None, last: dict | None = None, **more) -> dict:
     """last: what it said last. Only that counts as going on, everything before is in the feed."""
     x = last if last and last.get("live") else {}
-    return {"id": id, "title": title, "since": since, "what": x.get("what") or "", "about": x.get("about") or "", "detail": x.get("detail") or "", "by": x.get("by") or "",
+    return {"id": id, "title": title, "since": since, "what": x.get("what") or "", "about": x.get("about") or "", "detail": x.get("detail") or "", "by": x.get("by") or "", "source": x.get("source") or "",
             "at": x.get("at"), "n": x.get("n"), "of": x.get("of"), "done": None, "part": "", "pieces": [], "video": None, "outside": False} | more
 
 
@@ -149,9 +149,10 @@ def public(maker, worker=None, coach=None) -> dict:
     school = maker.learner
     if school.working:
         t = train.progress(0, 0)["now"]
-        jobs.append(_job("practice", "Practice", train._run.get("since"), school.log[-1] if school.log else None, part=t["title"] if t else "", done=t["done"] / 100 if t else None))
+        who = next((x["by"] for x in reversed(school.log) if x.get("by") in ("Gemma", "Qwen")), "Gemma")
+        jobs.append(_job("practice", f"{who} is training", train._run.get("since"), school.log[-1] if school.log else None, part=t["title"] if t else "", done=t["done"] / 100 if t else None))
         jobs[-1]["what"] = jobs[-1]["what"] or "Getting ready"
-    logs.append(("Practice", school.log))
+    logs.append(("Training", school.log))
 
     for x in _outside():
         if x["runs"]:
@@ -170,7 +171,7 @@ def public(maker, worker=None, coach=None) -> dict:
     if coach and (c := dict(coach.now)):
         jobs.append(_job("coach", f"Training on the reel {c.get('reel', '')}", None, what=c.get("text") or "Working", done=c.get("part"), by="This app"))
 
-    feed = [{k: x.get(k) for k in ("what", "about", "result", "at", "took", "by", "graphic")} | {"from": who} for who, L in logs for x in [dict(y) for y in reversed(list(L))] if not x.get("live") and x.get("at")]
+    feed = [{k: x.get(k) for k in ("what", "about", "result", "at", "took", "by", "graphic", "source")} | {"from": who} for who, L in logs for x in [dict(y) for y in reversed(list(L))] if not x.get("live") and x.get("at")]
     for x in feed:
         x["at"] = round(x["at"] + (x["took"] or 0), 1)  # when it was done, not when it began
     feed.sort(key=lambda x: -x["at"])

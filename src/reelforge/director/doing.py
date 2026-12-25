@@ -25,7 +25,12 @@ def told(f: Callable[[dict], None]) -> Iterator[None]:
     try:
         yield
     finally:
-        _here.f = None
+        _here.f, _here.source = None, ""
+
+
+def source(text: str = "") -> None:
+    """Which video is being learned from. It stays with everything that is said until the next one."""
+    _here.source = text
 
 
 def _tell(d: dict) -> None:
@@ -35,7 +40,7 @@ def _tell(d: dict) -> None:
 
 def say(what: str, about: str = "", by: str = "") -> None:
     """A new thing begins."""
-    _tell({"what": what, "about": about, "by": by})
+    _tell({"what": what, "about": about, "by": by, "source": getattr(_here, "source", "")})
 
 
 def now(detail: str = "", n: float | None = None, of: float | None = None, by: str = "") -> None:

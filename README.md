@@ -32,7 +32,7 @@ flowchart TB
     D --> E(["4 · Your edit"])
     E -->|"you write: less zoom, bigger captions"| M[(Its memory)]
     M -->|every edit from now on| D
-    T["Train the model:<br/>give it reels, it practises alone"] --> M
+    T["Train the model:<br/>give it reels, it trains alone"] --> M
 
     classDef go fill:#ffd22e,stroke:#0e0f16,color:#0e0f16
     classDef step fill:#2a3cff,stroke:#0e0f16,color:#ffffff
@@ -209,7 +209,7 @@ flowchart LR
     class A,B,C,F step
 ```
 
-Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Its practice**, with a Forget button.
+Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Its training**, with a Forget button.
 
 ---
 
