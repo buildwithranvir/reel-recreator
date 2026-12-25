@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { api, netError, type ApiErrorBody, type Director, type MadeVideo, type Shelf } from "./api";
 import Guard from "./components/Guard";
 import Problem from "./components/Problem";
-import Top from "./components/Top";
+import Shell from "./components/Shell";
 import { hasFiles } from "./editor/bits";
 import BrandRoom from "./editor/BrandRoom";
 import Creators from "./editor/Creators";
@@ -14,15 +13,18 @@ import Rack from "./editor/Rack";
 import Watch from "./editor/Watch";
 import Working from "./editor/Working";
 
-const AREAS = [
-  ["videos", "My videos"],
-  ["reels", "Reels"],
-  ["creators", "Creators"],
-  ["brand", "My brand"],
-  ["ai", "The AI"],
-] as const;
-type Area = (typeof AREAS)[number][0];
-const areaOf = (): Area => AREAS.find(([k]) => k === window.location.hash.split("/")[2])?.[0] ?? "videos";
+const AREAS = {
+  videos: ["My videos", ""],
+  reels: ["Reels", "Paste reels you love. It downloads and studies them by itself, and your upright videos follow their style."],
+  creators: ["Long videos", "Add long videos whose editing you love. Your wide videos follow their style."],
+  brand: ["My brand", "Set this once. Every video uses it, and it saves by itself."],
+  ai: ["The AI", "Gemma designs your videos on this laptop, for free. Your clips and words never leave it."],
+} as const;
+type Area = keyof typeof AREAS;
+const areaOf = (): Area => {
+  const k = window.location.hash.split("/")[2];
+  return k && Object.hasOwn(AREAS, k) ? (k as Area) : "videos";
+};
 const making = (d: Director | null) => d?.videos.find((v) => v.state === "working" || v.state === "waiting");
 
 /** Raw clips in, an edited video out. One stage; the rack beside it says what stands on it. */
@@ -85,9 +87,7 @@ export default function ReelEditor() {
       const next = areaOf();
       setArea((old) => {
         if (old === next) return old;
-        const at = (a: Area) => AREAS.findIndex(([k]) => k === a);
-        const right = at(next) > at(old);
-        queueMicrotask(() => morph(() => setArea(next), null, right ? "right" : "left"));
+        queueMicrotask(() => morph(() => setArea(next), null, "right"));
         return old;
       });
     };
@@ -140,17 +140,9 @@ export default function ReelEditor() {
 
   const v: MadeVideo | undefined = d?.videos.find((x) => x.id === on);
   return (
-    <div className="room min-h-full" onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
+    <Shell at={area} title={AREAS[area][0]} about={AREAS[area][1]} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
       onDragEnter={(e) => hasFiles(e) && area === "videos" && d && on !== "new" && pick("new", null)}>
-      <Top tone="light" at="editor" />
       <Problem error={err ?? lost} onClose={err ? () => setErr(null) : undefined} />
-      <main className="overflow-x-clip px-5 pb-16 pt-3 lg:px-10">
-        <h1 className="sr-only">Reel Editor</h1>
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-2">
-          <Areas on={area} />
-          {d && <State d={d} now={now} show={() => now && (area === "videos" ? pick(now.id, null) : (setOn(now.id), (window.location.hash = "#/editor")))} />}
-        </div>
-        <div className="area mt-5">
           {!d ? (
             <Opening failed={!!lost} />
           ) : area === "creators" || area === "reels" ? (
@@ -160,7 +152,7 @@ export default function ReelEditor() {
           ) : area === "ai" ? (
             <TheAI d={d} act={act} />
           ) : (
-            <div className={d.videos.length ? "grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 lg:grid-cols-[172px_minmax(0,1fr)] xl:grid-cols-[204px_minmax(0,1fr)]" : ""}>
+            <div className={d.videos.length ? "grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 xl:grid-cols-[164px_minmax(0,1fr)] 2xl:grid-cols-[204px_minmax(0,1fr)]" : ""}>
               {d.videos.length > 0 && <Rack videos={d.videos} on={v ? on : "new"} fresh={fresh.filter((x) => x !== on)} pick={pick} />}
               <div className="on-ink min-w-0 rounded-[26px] bg-ink text-white">
                 {!v ? (
@@ -173,46 +165,7 @@ export default function ReelEditor() {
               </div>
             </div>
           )}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-/** What the laptop does for you at this moment. */
-function State({ d, now, show }: { d: Director; now: MadeVideo | undefined; show: () => void }) {
-  const l = d.learning;
-  if (now) return <button type="button" className="quiet py-1.5 tabular-nums" onClick={show}>Making “{now.name}”, {Math.floor(now.done * 100)}%</button>;
-  return <a href="#/editor/ai" className="py-1.5 text-soft underline-offset-4 hover:underline">{d.outside?.length ? `Running in the background: ${d.outside[0]}` : l?.working ? "Ready. It practises until you start a video." : "Ready. Nothing is running."}</a>;
-}
-
-/** The five parts of this page, as its headline. The line slides under the one you are in. */
-function Areas({ on }: { on: Area }) {
-  const box = useRef<HTMLElement>(null);
-  const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
-  useEffect(() => {
-    const see = () => {
-      const a = box.current?.querySelector<HTMLElement>("[aria-current]");
-      if (a) flushSync(() => setAt({ x: a.offsetLeft, y: a.offsetTop, w: a.offsetWidth, h: a.offsetHeight }));
-    };
-    const id = requestAnimationFrame(see);
-    const o = new ResizeObserver(() => requestAnimationFrame(see));
-    // the words get their final width only when the letters are loaded
-    for (const x of [box.current, ...(box.current?.children ?? [])]) if (x instanceof HTMLAnchorElement || x === box.current) x && o.observe(x);
-    return () => {
-      cancelAnimationFrame(id);
-      o.disconnect();
-    };
-  }, [on]);
-  return (
-    <nav ref={box} aria-label="Reel Editor" className="relative flex flex-wrap gap-x-3 gap-y-1 sm:gap-x-7">
-      {at && <span aria-hidden className="absolute left-0 top-0 h-1 rounded-full bg-ink transition-[transform,width] duration-250 ease-(--ease-out-strong)" style={{ width: at.w, transform: `translate(${at.x}px, ${at.y + at.h - 4}px)` }} />}
-      {AREAS.map(([k, name]) => (
-        <a key={k} href={k === "videos" ? "#/editor" : `#/editor/${k}`} aria-current={k === on ? "page" : undefined} className={`display relative pb-3 pt-1 text-[clamp(20px,2.3vw,32px)] transition-colors ${k === on ? "" : "text-ink/55 hover:text-ink"}`}>
-          {name}
-        </a>
-      ))}
-    </nav>
+    </Shell>
   );
 }
 

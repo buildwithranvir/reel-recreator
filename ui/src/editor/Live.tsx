@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Going, type LiveJob } from "../api";
-import { clock, useNow } from "./bits";
+import { clock, useNow, type Act } from "./bits";
 
 /** Asked again one second after each answer, and only while somebody looks at the page. */
 function useLive(): { x: Going | null; lost: boolean } {
@@ -38,7 +38,7 @@ const long = (s: number) => {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Everything that goes on in the tool at this moment, and what it did just before. */
-export default function Live() {
+export default function Live({ on, act }: { on: boolean; act: Act }) {
   const { x, lost } = useLive();
   const now = useNow();
   const rest = x && [
@@ -46,19 +46,16 @@ export default function Live() {
     x.practice === "off" ? "Practice is off." : x.practice === "waits" ? "Practice waits until the other work is done." : x.practice === "starts" ? "Practice is about to begin." : "",
   ].filter(Boolean).join(" ");
   return (
-    <section aria-labelledby="live-h" className="on-ink mb-6 rounded-[28px] bg-ink p-6 text-white lg:p-8" data-testid="live">
-      <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
-        <div>
-          <h2 id="live-h" className="display text-[clamp(34px,4.4vw,60px)]">Right now</h2>
-          <p className="mt-2 flex items-center gap-2.5 text-white/75">
-            <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${lost ? "bg-coral" : x ? "alive bg-mint" : "bg-white/40"}`} />
-            {lost ? "The app does not answer. Trying again every second." : x ? "Live, renewed every second" : "Asking the app…"}
-          </p>
-        </div>
-        {x && <Machine x={x} />}
+    <section aria-labelledby="live-h" className="on-ink mb-5 rounded-[26px] bg-ink p-5 text-white lg:p-7" data-testid="live">
+      <div className="flex flex-wrap items-center justify-between gap-x-12 gap-y-4">
+        <h2 id="live-h" className="display flex items-center gap-3 text-[26px]">
+          <span aria-hidden className={`h-3 w-3 rounded-full ${lost ? "bg-coral" : x?.jobs.length ? "alive bg-mint" : "bg-white/40"}`} />
+          {lost ? "The app does not answer" : "Right now"}
+        </h2>
+        <button type="button" onClick={() => act(api.learning(!on))} aria-pressed={on} className={on ? "btn press hover:bg-white/15" : "go press"}>{on ? "Stop practising" : "Start practising"}</button>
       </div>
       {x && (
-        <div className={`mt-7 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
+        <div className={`mt-5 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
           <div className="min-w-0">
             {x.jobs.length ? (
               <ul className="space-y-8">{x.jobs.map((j) => <Job key={j.id} j={j} now={now} />)}</ul>
@@ -68,6 +65,7 @@ export default function Live() {
           <Feed x={x} />
         </div>
       )}
+      {x && <Machine x={x} />}
     </section>
   );
 }
@@ -84,8 +82,8 @@ function Machine({ x }: { x: Going }) {
   for (const m of x.models ?? []) if (m.name !== "Gemma" && m.name !== "Qwen") L.push([m.name, "In memory"]);
   if (x.card) L.push(["Graphics card", `${x.card.busy}% busy, ${x.card.heat} °C`], ["Its memory", `${x.card.used.toFixed(1)} of ${x.card.room.toFixed(1)} GB`]);
   return (
-    <dl className="flex flex-wrap gap-x-9 gap-y-3" data-testid="machine">
-      {L.map(([k, t]) => <div key={k}><dt className="text-white/75">{k}</dt><dd className="font-semibold tabular-nums">{t}</dd></div>)}
+    <dl className="mt-7 flex flex-wrap gap-x-9 gap-y-2 border-t border-white/15 pt-4 text-[15px]" data-testid="machine">
+      {L.map(([k, t]) => <div key={k} className="flex gap-2"><dt className="text-white/75">{k}</dt><dd className="tabular-nums">{t}</dd></div>)}
     </dl>
   );
 }
@@ -159,7 +157,7 @@ function Feed({ x }: { x: Going }) {
     <div className="min-w-0">
       <h3 className="title" id="feed-h">Just done</h3>
       {x.feed.length ? (
-        <ol tabIndex={0} aria-labelledby="feed-h" data-testid="feed" className="thin mt-3 max-h-[440px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
+        <ol tabIndex={0} aria-labelledby="feed-h" data-testid="feed" className="thin mt-3 max-h-[300px] overflow-y-auto pr-3 [overflow-wrap:anywhere]">
           {x.feed.map((f) => (
             <li key={`${f.at}${f.from}${f.what}`} className="come border-t border-white/15 py-3 first:border-t-0 first:pt-0">
               <p className="flex justify-between gap-5"><span>{f.graphic ? `Graphic ${f.graphic}: ${f.what.charAt(0).toLowerCase()}${f.what.slice(1)}` : f.what}</span><time className="shrink-0 tabular-nums text-white/75">{when(f.at)}</time></p>

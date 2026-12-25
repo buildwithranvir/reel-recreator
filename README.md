@@ -209,7 +209,7 @@ flowchart LR
     class A,B,C,F step
 ```
 
-Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Train the model**, with a Forget button.
+Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Its practice**, with a Forget button.
 
 ---
 

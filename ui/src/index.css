@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
-/* Every step has its own colour, so you always know where you are: drop is blue, the reel in pieces is black, clips are yellow,
-   the edit is white, training is coral, the Reel Editor is green. */
+/* All pages stand in one green room (Shell). Only a reel that is being recreated has a colour for each step:
+   the reel in pieces is black, clips are yellow, the edit is white. */
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-400.ttf"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-500.ttf"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Onest"; src: url("/fonts/Onest-600.ttf"); font-weight: 600 700; font-display: swap; }
@@ -20,6 +20,7 @@
   --color-mint: #5fe3ae;
   --color-now: #f2382c;
   --color-raised: #23252f;
+  --color-side: #d6e5dd;
 }
 
 :root { color-scheme: light; }
@@ -27,7 +28,6 @@ html, body, #root { height: 100%; }
 body { font-size: 16px; line-height: 1.45; color: var(--color-ink); background: #fff; -webkit-font-smoothing: antialiased; }
 /* what is seen when a phone pulls the page past its end */
 html:has(#root > .room) { background: #e6efea; }
-html:has(#root > .bg-coral) { background: var(--color-coral); }
 button, select, summary { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: default; }
 h1, h2, h3 { text-wrap: balance; }
@@ -51,7 +51,7 @@ h1, h2, h3 { text-wrap: balance; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
 
-/* ---- Reel Editor. Its own classes only: nothing here changes the other pages. */
+/* ---- The room. */
 @custom-variant low (@media (max-height: 800px) and (min-width: 1024px)); /* a small laptop window */
 :root {
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
@@ -64,6 +64,7 @@ h1, h2, h3 { text-wrap: balance; }
   --color-line: #d3e0d9;
   --color-sun: #f7cf4a;
   --color-raised: #1b3b31;
+  --color-side: #d6e5dd;
   background: #e6efea;
   color: var(--color-ink);
 }
@@ -97,10 +98,8 @@ html:is([data-move="right"], [data-move="left"]) .area { view-transition-name: a
 html:is([data-move="right"], [data-move="left"]) :is([data-film], .strip) { view-transition-name: none; }
 html:is([data-move="right"], [data-move="left"])::view-transition-old(area) { animation: area-out 120ms ease-out both; }
 html[data-move="right"]::view-transition-new(area) { animation: area-in-right 260ms var(--ease-out-strong) both; }
-html[data-move="left"]::view-transition-new(area) { animation: area-in-left 260ms var(--ease-out-strong) both; }
 @keyframes area-out { to { opacity: 0; } }
-@keyframes area-in-right { from { opacity: 0; transform: translateX(28px); } }
-@keyframes area-in-left { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes area-in-right { from { opacity: 0; transform: translateY(8px); } }
 
 /* The small screens in the choices. They play once, when chosen or pointed at. */
 .mini { position: relative; overflow: hidden; container-type: inline-size; }

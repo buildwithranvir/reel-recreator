@@ -8,9 +8,9 @@ export default function Rack({ videos, on, fresh, pick }: { videos: MadeVideo[];
   const box = useRef<HTMLUListElement>(null);
   useFlip(box);
   return (
-    <nav aria-label="Videos" className="min-w-0 lg:sticky lg:top-4 lg:-ml-1.5 lg:-mt-1.5">
-      <ul ref={box} data-testid="made" className="thin relative -mx-5 flex gap-3 overflow-x-auto px-5 py-1.5 lg:mx-0 lg:max-h-[calc(100vh-32px)] lg:flex-col lg:gap-4 lg:overflow-y-auto lg:px-1.5">
-        <li data-flip="new" className="w-[132px] shrink-0 lg:w-auto">
+    <nav aria-label="Videos" className="min-w-0 xl:sticky xl:top-4 xl:-ml-1.5 xl:-mt-1.5">
+      <ul ref={box} data-testid="made" className="thin relative -mx-5 flex gap-3 overflow-x-auto px-5 py-1.5 xl:mx-0 xl:max-h-[calc(100vh-32px)] xl:flex-col xl:gap-4 xl:overflow-y-auto xl:px-1.5">
+        <li data-flip="new" className="w-[132px] shrink-0 xl:w-auto">
           <button type="button" data-testid="new-video" aria-current={on === "new" || undefined} onClick={() => pick("new", null)}
             className={`press flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-xl bg-white font-semibold hover:bg-sun ${on === "new" ? "outline-[3px] outline-offset-2 outline-ink" : ""}`}>
             <Plus className="h-7 w-7" />New video
@@ -29,7 +29,7 @@ function Tile({ v, on, fresh, pick }: { v: MadeVideo; on: boolean; fresh: boolea
   const pic = useRef<HTMLSpanElement>(null);
   const p = Math.floor(v.done * 100);
   return (
-    <li data-flip={v.id} className="w-[132px] shrink-0 lg:w-auto">
+    <li data-flip={v.id} className="w-[132px] shrink-0 xl:w-auto">
       <button type="button" aria-current={on || undefined} title={v.name} onClick={() => pick(v.id, film ? pic.current : null)} className="press block w-full text-left">
         <span ref={pic} className={`relative block aspect-video overflow-hidden rounded-xl bg-ink text-white ${on ? "outline-[3px] outline-offset-2 outline-ink" : ""}`}>
           {shot && <img src={shot} alt="" draggable={false} className="come h-full w-full object-cover" />}

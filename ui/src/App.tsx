@@ -5,13 +5,13 @@ import ReelEditor from "./ReelEditor";
 import Start from "./Start";
 import Train from "./Train";
 
-type Place = { page: "start" } | { page: "train" } | { page: "editor" } | { page: "project"; id: string; step: Step | null };
+type Place = { page: "recreate" } | { page: "train" } | { page: "editor" } | { page: "project"; id: string; step: Step | null };
 
 function placeOf(): Place {
   const [page, id, step] = window.location.hash.replace(/^#\/?/, "").split("/");
-  if (page === "train" || page === "editor") return { page };
+  if (page === "train" || page === "recreate") return { page };
   if ((page === "project" || page === "job") && id) return { page: "project", id, step: (["reel", "clips", "edit"] as const).find((s) => s === step) ?? null };
-  return { page: "start" };
+  return { page: "editor" };
 }
 
 export function go(path: string) {
@@ -42,7 +42,7 @@ export default function App() {
   if (up === null) return <p className="p-10" role="status">Opening Reel Recreator…</p>;
   if (!up && (HOSTED || place.page !== "project")) return <Start up={false} jobs={[]} onJobs={refresh} />;
   if (place.page === "train") return <Train />;
-  if (place.page === "editor") return <ReelEditor />;
   if (place.page === "project") return <Project key={place.id} id={place.id} step={place.step} down={!up} onJobs={refresh} />;
-  return <Start up jobs={jobs} onJobs={refresh} />;
+  if (place.page === "recreate") return <Start up jobs={jobs} onJobs={refresh} />;
+  return <ReelEditor />;
 }

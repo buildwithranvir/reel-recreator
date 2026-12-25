@@ -29,10 +29,9 @@ export default function MyBrand({ brand, onSaved, onError }: { brand: Brand; onS
     <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]" aria-labelledby="brand-h">
       <div className="min-w-0 rounded-[28px] bg-white p-6 lg:p-8">
         <div className="flex items-baseline justify-between gap-4">
-          <h2 id="brand-h" className="title">Set this once. Every video uses it</h2>
+          <h2 id="brand-h" className="title">Name and look</h2>
           <span role="status" className="font-semibold">{saved && <span className="come inline-block">Saved</span>}</span>
         </div>
-        <p className="mt-1 text-soft">It saves by itself.</p>
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-2">
             {field("name", "Channel name", "Shown on the end screen.")}

@@ -11,7 +11,7 @@ import {
 } from "./api";
 import { go } from "./App";
 import Problem from "./components/Problem";
-import Top from "./components/Top";
+import Shell from "./components/Shell";
 
 const isVideo = (f: File) =>
   f.type.startsWith("video/") || /\.(mp4|mov|m4v|mkv|webm|avi)$/i.test(f.name);
@@ -97,120 +97,53 @@ export default function Start({
     }
   }
 
+  if (!up)
+    return (
+      <div className="room grid min-h-full content-center justify-items-center gap-8 px-5 py-12">
+        <p className="display text-[25px]" translate="no">REEL RECREATOR</p>
+        <Offline />
+      </div>
+    );
   return (
-    <div
-      className={`flex min-h-full flex-col ${jobs.length ? "" : "bg-blue"}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        if (up) setDrag(true);
-      }}
-      onDragLeave={(e) =>
-        !e.currentTarget.contains(e.relatedTarget as Node) && setDrag(false)
-      }
+    <Shell
+      at="recreate"
+      title="Recreate a reel"
+      about="Give it a finished reel and your own clips. It makes the same edit with your clips."
+      onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrag(false)}
       onDrop={(e) => {
         e.preventDefault();
         setDrag(false);
-        if (up) take(e.dataTransfer.files?.[0]);
+        take(e.dataTransfer.files?.[0]);
       }}
     >
-      <div className="bg-blue text-white">
-        <Top tone="dark" at="recreate" />
-        <Problem error={err} onClose={() => setErr(null)} />
-        <main className="grid items-center gap-x-14 gap-y-10 px-5 pb-12 pt-4 lg:min-h-[calc(100vh-150px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)] lg:px-10">
-          <div>
-            <h1 className="display text-[clamp(48px,7.4vw,108px)]">
-              Any reel.
-              <br />
-              Your clips.
-            </h1>
-            <ol className="mt-8 space-y-2.5 text-[18px]">
-              {STEPS.map((s, i) => (
-                <li key={s} className="flex items-center gap-3">
-                  <span
-                    className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[15px] font-semibold tabular-nums ${i ? "bg-white/20" : "bg-sun text-ink"}`}
-                  >
-                    {i + 1}
-                  </span>
-                  {s}
-                </li>
-              ))}
-            </ol>
-          </div>
-          {up ? (
-            <div>
-              <button
-                type="button"
-                data-testid="reel-drop"
-                disabled={busy}
-                onClick={() => input.current?.click()}
-                className={`flex h-[min(56vh,480px)] min-h-[300px] w-full flex-col items-center justify-center rounded-[36px] text-ink transition-colors ${drag ? "bg-white" : "bg-sun hover:bg-white"}`}
-              >
-                <svg
-                  viewBox="0 0 64 64"
-                  className="h-24 w-24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden
-                >
-                  <path d="M32 8v32M19 28l13 13 13-13M10 46v6a5 5 0 0 0 5 5h34a5 5 0 0 0 5-5v-6" />
-                </svg>
-                <span className="display mt-6 text-[clamp(30px,3.4vw,46px)]">
-                  {busy
-                    ? "Adding it…"
-                    : drag
-                      ? "Let go"
-                      : "Drop your reel here"}
-                </span>
-                <span className="mt-2 text-[18px]">
-                  {busy ? "One moment" : "or click to choose a video"}
-                </span>
-              </button>
-              <form
-                className="mt-3 flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  fromLink();
-                }}
-              >
-                <input
-                  data-testid="reel-link"
-                  aria-label="Link to a reel"
-                  spellCheck={false}
-                  className="h-12 min-w-0 flex-1 rounded-full bg-white/15 px-5 text-[16px] text-white placeholder:text-white/70 focus:bg-white focus:text-ink"
-                  placeholder="or paste a link to a reel"
-                  value={link}
-                  onChange={(e) => setLink(e.target.value)}
-                />
-                <button
-                  type="submit"
-                  className="btn-main h-12 shrink-0 bg-sun text-ink hover:bg-white"
-                  disabled={busy || !link.trim()}
-                >
-                  {busy && link ? "Getting it…" : "Go"}
-                </button>
-              </form>
-            </div>
-          ) : (
-            <Offline />
-          )}
-          <input
-            ref={input}
-            data-testid="reel-input"
-            type="file"
-            accept="video/*"
-            className="hidden"
-            aria-label="Choose a reel"
-            onChange={(e) => take(e.target.files?.[0])}
-          />
-        </main>
-      </div>
-
+      <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
+      <section className="on-ink grid items-center gap-x-10 gap-y-7 rounded-[26px] bg-ink p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8">
+        <ol className="space-y-3 text-[18px] lg:pl-4">
+          {STEPS.map((s, i) => (
+            <li key={s} className="flex items-center gap-3">
+              <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[15px] font-semibold tabular-nums ${i ? "bg-white/15" : "bg-mint text-ink"}`}>{i + 1}</span>
+              {s}
+            </li>
+          ))}
+        </ol>
+        <div>
+          <button type="button" data-testid="reel-drop" disabled={busy} onClick={() => input.current?.click()}
+            className={`press flex min-h-[min(44vh,360px)] w-full flex-col items-center justify-center rounded-[20px] px-6 text-center text-ink ${drag ? "bg-white" : "bg-sun hover:bg-white"}`}>
+            <span className="display text-[clamp(28px,3.2vw,44px)]">{busy ? "Adding it…" : drag ? "Let go" : "Drop your reel here"}</span>
+            <span className="mt-2">{busy ? "One moment" : "or click to choose a video"}</span>
+          </button>
+          <form className="mt-3 flex gap-2" onSubmit={(e) => (e.preventDefault(), fromLink())}>
+            <input data-testid="reel-link" aria-label="Link to a reel" spellCheck={false} placeholder="Or paste a link to a reel" value={link} onChange={(e) => setLink(e.target.value)}
+              className="h-12 min-w-0 flex-1 rounded-xl bg-white/15 px-4 text-white placeholder:text-white/70 focus:bg-white focus:text-ink" />
+            <button type="submit" className="go press" disabled={busy || !link.trim()}>{busy && link ? "Getting it…" : "Go"}</button>
+          </form>
+        </div>
+        <input ref={input} data-testid="reel-input" type="file" accept="video/*" className="hidden" aria-label="Choose a reel" onChange={(e) => take(e.target.files?.[0])} />
+      </section>
       {jobs.length > 0 && (
-        <section className="px-5 py-10 lg:px-10">
-          <h2 className="display text-[34px]">Your reels</h2>
+        <section className="mt-9">
+          <h2 className="display text-[26px]">Your recreated reels</h2>
           <ul className="mt-5 grid grid-cols-2 gap-x-5 gap-y-7 md:grid-cols-3 xl:grid-cols-5">
             {jobs.map((j) => (
               <li key={j.id} data-testid="project" className="min-w-0">
@@ -253,7 +186,7 @@ export default function Start({
           </ul>
         </section>
       )}
-    </div>
+    </Shell>
   );
 }
 
@@ -261,7 +194,7 @@ export default function Start({
 function Offline() {
   const [url, setUrl] = useState(engineUrl() || DEFAULT_ENGINE);
   return (
-    <div data-testid="connect" className="rounded-[36px] bg-white p-8 text-ink">
+    <div data-testid="connect" className="w-full max-w-[560px] rounded-[26px] bg-white p-8 text-ink">
       <h2 className="display text-[34px]">First, open it on your computer</h2>
       <p className="mt-4 text-[17px]">
         Double-click the Reel Recreator icon on your desktop. This page connects

@@ -22,7 +22,7 @@ const LINK_STATE: Record<string, string> = {
   failed: "Failed",
 };
 import Problem from "./components/Problem";
-import Top from "./components/Top";
+import Shell from "./components/Shell";
 import { Library } from "./panels";
 import ReportCard from "./components/ReportCard";
 
@@ -32,13 +32,12 @@ const STATE: Record<string, string> = {
   failed: "Could not be read",
 };
 
-/** While it rests, the reels it worked on before are one click away instead of filling the page. */
-function Earlier({ shut, n, children }: { shut: boolean; n: number; children: React.ReactNode }) {
-  if (!shut || !n) return <>{children}</>;
+/** What is only sometimes interesting is one click away instead of filling the page. */
+function Fold({ title, open, children }: { title: string; open?: boolean; children: React.ReactNode }) {
   return (
-    <details className="fold rounded-[28px] bg-white/25 p-5" data-testid="earlier">
-      <summary className="text-[18px]">{n === 1 ? "1 earlier reel" : `${n} earlier reels`} and their edits</summary>
-      <div className="space-y-4 pt-5">{children}</div>
+    <details className="fold border-t-2 border-line first:border-t-0" open={open}>
+      <summary className="py-4 text-[18px]">{title}</summary>
+      <div className="space-y-4 pb-6 pt-1">{children}</div>
     </details>
   );
 }
@@ -91,9 +90,8 @@ export default function Train() {
   const avg = t?.week.avg ?? null;
 
   return (
-    <div className="min-h-full bg-coral">
-      <Top tone="light" at="train" />
-      <Problem error={err} onClose={() => setErr(null)} />
+    <Shell at="train" title="Practice for Recreate" about="It recreates the reels you add here with your clips, checks its own work and tries again.">
+      <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
       {clips && (
         <Library
           clips={clips}
@@ -102,23 +100,13 @@ export default function Train() {
           onError={(e) => setErr(e)}
         />
       )}
-      <main className="px-5 pb-16 pt-6 lg:px-10">
-        <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
-          <h1 className="display huge">Train the model</h1>
-          <p className="max-w-[46ch] pb-1 text-[17px]">
-            It recreates every reel you give it with your clips, checks its own
-            work, fixes what is weak and tries again. You don’t have to press
-            anything.
-          </p>
-        </div>
-
         {t && (
           <section
             aria-live="polite"
             data-testid="train-status"
-            className="mt-6 grid items-center gap-x-8 gap-y-4 rounded-[28px] bg-ink px-6 py-5 text-white md:grid-cols-[minmax(0,1fr)_auto_auto]"
+            className="on-ink flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[26px] bg-ink px-5 py-5 lg:px-7 text-white"
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 basis-64">
               <h2 className="display text-[26px]">
                 {t.status === "training"
                   ? "Training now"
@@ -180,9 +168,67 @@ export default function Train() {
           </section>
         )}
 
-        <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-          <div className="min-w-0 space-y-4">
-            <Earlier shut={!!t && t.status === "paused"} n={t?.reels.length ?? 0}>
+        <div className="mt-5 grid gap-5 xl:grid-cols-2">
+            <section className="rounded-[26px] bg-white p-5 lg:p-7">
+              <h2 className="title">Give it more</h2>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Drop
+                  title="Reels"
+                  hint={t ? `${t.reels.length} so far` : ""}
+                  testid="train-reels"
+                  onFiles={(f) => add(f, "reels")}
+                />
+                <Drop
+                  title="Your clips"
+                  hint={t ? `${t.clips} so far` : ""}
+                  testid="train-clips"
+                  onFiles={(f) => add(f, "clips")}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="manage-clips"
+                className="link mt-2 text-[15px]"
+                onClick={openLibrary}
+              >
+                Manage my clips: favourites, never use, tags
+              </button>
+              <Links t={t} onAdded={load} onError={setErr} />
+            </section>
+
+            {t && t.film.length > 0 && (
+              <section
+                data-testid="film-next"
+                className="rounded-[26px] bg-white p-5 lg:p-7"
+              >
+                <h2 className="title">Film these next</h2>
+                <p className="mt-1 text-soft">
+                  The shots your clips are missing most.
+                </p>
+                <ol className="mt-3 space-y-3">
+                  {t.film.slice(0, 3).map((f, i) => (
+                    <li key={f.title} className="flex gap-3">
+                      <span className="display grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[15px] text-white">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <b className="font-semibold">{f.title}</b>
+                        <span className="text-[14px]">
+                          {" "}
+                          in {f.reels} {f.reels === 1 ? "reel" : "reels"}
+                        </span>
+                        <p className="text-[15px] leading-snug">{f.tip}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
+        </div>
+        <div className="mt-5 rounded-[26px] bg-white px-5 py-2 lg:px-7">
+          {t && t.reels.length > 0 && (
+            <Fold key={t.status === "paused" ? "shut" : "open"} open={t.status !== "paused"} title={t.reels.length === 1 ? "1 reel and its edit" : `${t.reels.length} reels and their edits`}>
             {sel ? (
               <Viewer key={sel.name} r={sel} onDone={load} onError={setErr} />
             ) : (
@@ -190,7 +236,7 @@ export default function Train() {
               t.reels.length > 0 && (
                 <section
                   data-testid="results"
-                  className="rounded-[28px] bg-white p-6"
+                  className="rounded-[18px] bg-wash p-5"
                 >
                   <h2 className="title">Its edits appear here</h2>
                   <p className="mt-1 text-soft">
@@ -202,7 +248,7 @@ export default function Train() {
             )}
 
             {t && t.reels.length > 0 && (
-              <section className="rounded-[28px] bg-white p-3 sm:p-4">
+              <section>
                 <h2 className="sr-only">Every reel</h2>
                 <ul className="grid gap-1 sm:grid-cols-2 2xl:grid-cols-3">
                   {t.reels.map((r) => {
@@ -282,75 +328,17 @@ export default function Train() {
                 )}
               </section>
             )}
-            </Earlier>
-          </div>
-
-          <aside className="min-w-0 space-y-4">
-            <section className="rounded-[28px] bg-white p-5">
-              <h2 className="title">Give it more</h2>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Drop
-                  title="Reels"
-                  hint={t ? `${t.reels.length} so far` : ""}
-                  testid="train-reels"
-                  onFiles={(f) => add(f, "reels")}
-                />
-                <Drop
-                  title="Your clips"
-                  hint={t ? `${t.clips} so far` : ""}
-                  testid="train-clips"
-                  onFiles={(f) => add(f, "clips")}
-                />
-              </div>
-              <button
-                type="button"
-                data-testid="manage-clips"
-                className="link mt-2 text-[15px]"
-                onClick={openLibrary}
-              >
-                Manage my clips: favourites, never use, tags
-              </button>
-              <Links t={t} onAdded={load} onError={setErr} />
-            </section>
-
-            {t && t.film.length > 0 && (
-              <section
-                data-testid="film-next"
-                className="rounded-[28px] bg-sun p-5"
-              >
-                <h2 className="title">Film these next</h2>
-                <p className="mt-1 text-[15px]">
-                  The shots your clips are missing most.
-                </p>
-                <ol className="mt-3 space-y-3">
-                  {t.film.slice(0, 4).map((f, i) => (
-                    <li key={f.title} className="flex gap-3">
-                      <span className="display grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[15px] text-sun">
-                        {i + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <b className="font-semibold">{f.title}</b>
-                        <span className="text-[14px]">
-                          {" "}
-                          in {f.reels} {f.reels === 1 ? "reel" : "reels"}
-                        </span>
-                        <p className="text-[15px] leading-snug">{f.tip}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
+            </Fold>
+          )}
             {t && t.week.rounds > 0 && (
-              <section className="rounded-[28px] bg-ink p-5 text-white">
+              <section className="border-t-2 border-line py-5">
                 <h2 className="title">This week</h2>
                 <dl className="mt-3 grid grid-cols-3 gap-3">
                   <Num n={t.week.rounds} label="practice runs" />
                   <Num n={`+${t.week.gain}`} label="points a run" />
                   <Num n={t.week.lessons} label="things learned" />
                 </dl>
-                <p className="mt-3 text-[14px] text-white/70">
+                <p className="mt-3 text-[15px] text-soft">
                   {t.week.liked + t.week.disliked
                     ? `You liked ${t.week.liked} of the ${t.week.liked + t.week.disliked} edits you judged.`
                     : "Judge a few of its edits: your 👍 and 👎 teach it the most."}
@@ -358,11 +346,8 @@ export default function Train() {
               </section>
             )}
 
-            <section
-              data-testid="memory"
-              className="rounded-[28px] bg-white p-5"
-            >
-              <h2 className="title">What it remembers</h2>
+          <div data-testid="memory">
+            <Fold title="What it remembers">
               {!rules.length && !t?.lessons.length && (
                 <p className="mt-1 text-soft">
                   Changes you ask for, and what it learns by itself, are kept
@@ -396,8 +381,7 @@ export default function Train() {
               )}
               {!!t?.lessons.length && (
                 <>
-                  <details className="fold mt-3">
-                    <summary>What it learned by itself</summary>
+                  <h3 className="mt-3 text-[15px] font-semibold">Learned by itself</h3>
                   <ul className="text-[15px]">
                     {t.lessons.slice(0, 8).map((l, i) => (
                       <li key={i} className="py-1">
@@ -405,15 +389,13 @@ export default function Train() {
                       </li>
                     ))}
                   </ul>
-                  </details>
                 </>
               )}
               <GoBack onDone={load} onError={setErr} />
-            </section>
-          </aside>
+            </Fold>
+          </div>
         </div>
-      </main>
-    </div>
+    </Shell>
   );
 }
 
@@ -592,7 +574,7 @@ function Num({ n, label }: { n: number | string; label: string }) {
     <div>
       <dt className="sr-only">{label}</dt>
       <dd className="display text-[30px] tabular-nums leading-none">{n}</dd>
-      <dd className="mt-1 text-[14px] text-white/70">{label}</dd>
+      <dd className="mt-1 text-[14px] text-soft">{label}</dd>
     </div>
   );
 }
@@ -781,10 +763,9 @@ function Links({
             }
           />
           <span>
-            Use my browser’s login for reels that need one{" "}
+            Use my browser’s login to download{" "}
             <span className="text-soft">
-              (Brave, Firefox, Edge or Chrome on this computer, only to
-              download)
+              Some Instagram reels need it
             </span>
           </span>
         </label>

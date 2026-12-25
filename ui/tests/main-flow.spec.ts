@@ -8,7 +8,7 @@ const reel = process.env.E2E_REEL ?? path.resolve(__dirname, "..", "..", ".scrat
 test("step by step: drop a reel, see it separated, learn which clips are needed", async ({ page }) => {
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
-  await page.goto("/");
+  await page.goto("/#/recreate");
   await page.getByTestId("reel-input").setInputFiles(reel);
 
   await expect(page.getByTestId("next")).toBeVisible({ timeout: 5 * 60 * 1000 });
@@ -20,10 +20,11 @@ test("step by step: drop a reel, see it separated, learn which clips are needed"
   await page.getByTestId("step-edit").click();
   await expect(page.getByText("No edit yet")).toBeVisible();
 
-  await page.getByRole("link", { name: "Train the model" }).click();
+  await page.getByRole("link", { name: "All recreated reels" }).click();
+  await page.getByRole("link", { name: "Its practice" }).click();
   await expect(page.getByTestId("train-status")).toContainText("Nothing to learn yet");
 
-  await page.goto("/#/");
+  await page.goto("/#/recreate");
   await expect(page.getByTestId("project")).toHaveCount(1);
   expect(problems).toEqual([]);
 });

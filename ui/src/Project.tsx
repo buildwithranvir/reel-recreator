@@ -168,7 +168,7 @@ export default function Project({
     <div
       className={`flex min-h-full flex-col ${GROUND[now]} ${now === "edit" ? "lg:h-full" : ""}`}
     >
-      <Top tone={dark ? "dark" : "light"} at="recreate">
+      <Top tone={dark ? "dark" : "light"}>
         <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 max-sm:order-4 max-sm:basis-full max-sm:gap-x-0 max-sm:text-[15px] lg:ml-auto">
           {STEPS.map(([k, label], i) => (
             <li key={k}>
