@@ -49,17 +49,23 @@ async function open(job) {
   await p.evaluate((j) => window.setup(j), job);
   const c = await ctx.newCDPSession(p);
   await c.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
+  let was = null, last = null;
   const shot = async (t) => {
-    await p.evaluate((x) => void window.seek(x), t);
+    // subtitles and cards stand still most of the time: a picture in which nothing moved is not taken again
+    const now = await p.evaluate(([x, calm]) => (window.seek(x), calm ? [...document.querySelectorAll("[style]")].map((e) => e.style.cssText).join("|") : null), [t, job.scene === "placed"]);
     if (errs.length) throw new Error(errs[0]);
+    if (now !== null && now === was) return last;
     const r = await c.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true });
-    return Buffer.from(r.data, "base64");
+    was = now;
+    return (last = Buffer.from(r.data, "base64"));
   };
   return { p, shot };
 }
 
 function encoder(job) {
-  const enc = job.clear
+  const enc = job.clear && job.scene === "placed"
+    ? ["-c:v", "qtrle", "-pix_fmt", "argb"] // only what changes is written: much quicker for things that stand still
+    : job.clear
     ? ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]
     : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p", "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
   const f = spawn("ffmpeg", ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(job.fps), "-i", "-", ...enc, job.out], { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });

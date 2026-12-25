@@ -560,11 +560,11 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     first = work / f"base-{mind is not None}.json"
     base = edits.read(first)
     if base is None:
-        def written() -> dict:
+        def write_down() -> dict:
             sure, first_ = hinglish.doubts(mind, heard, [q for h in H for q in h.other])
             W, more = hinglish.mend(mind, hinglish.roman(mind, sure))
             return {"words": [asdict(w) for w in W], "told": first_ + more}
-        d = _keep(work / f"words-{key}-{mind is not None}.json", written)
+        d = _keep(work / f"words-{key}-{mind is not None}.json", write_down)
         W = _tag([Said(**w) for w in d["words"]], heard)
         read: dict[str, list[str]] = {w.id: [] for w in heard}
         for w in W:

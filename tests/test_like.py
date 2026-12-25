@@ -1,5 +1,6 @@
 """The same reel again with the user in it: what is measured in a reel, whose line is whose, and when everything comes."""
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -148,3 +149,40 @@ def test_the_words_of_a_copied_card_can_be_changed_and_nothing_else_is_promised(
             edits.do({"do": what, "id": "r1", "text": "make it blue"}, board)
     edits.do({"do": "graphic_gone", "id": "r1"}, board)(d)
     assert d["graphics"]["r1"]["gone"]
+
+
+def test_subtitles_on_a_bar_keep_their_bar_and_their_letters(tmp_path):
+    """The bar reaches further than the letters are high, and the reader cuts through the tails of the letters."""
+
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+
+    from reelforge.models import BBox
+    from reelforge.paths import models_dir
+    face = models_dir() / "fonts" / "google" / "Inter-500.ttf"
+    if not face.is_file():
+        pytest.skip("the fonts are not installed")
+    W, H, say = 1280, 720, "they only copy what you type"
+    f = ImageFont.truetype(str(face), 34)
+    x0, y0, x1, y1 = f.getbbox(say)
+    left, top = (W - x1) // 2, 600
+    pic = Image.fromarray(np.random.default_rng(1).integers(0, 90, (H, W, 3), np.uint8))
+    d = ImageDraw.Draw(pic)
+    d.rounded_rectangle((left - 44, top + y0 - 6, left + x1 + 44, top + y1 + 6), 6, fill="white")
+    d.text((left, top), say, font=f, fill="black")
+    out = cv2.VideoWriter(str(tmp_path / "r.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (W, H))
+    for _ in range(150):
+        out.write(np.asarray(pic)[:, :, ::-1])
+    out.release()
+    read = lambda img: [SimpleNamespace(text=say, conf=0.99, box=BBox(x=left / W, y=(top + y0) / H, w=x1 / W, h=(y1 - y0 - 6) / H))]
+    words = [Said(w, 0.2 + 0.7 * i, 0.8 + 0.7 * i, 1.0) for i, w in enumerate(say.split())]
+    c = pattern.captions(tmp_path / "r.mp4", (W, H), words, read, 5.0)
+    assert c["font"].split("-")[0] in ("Inter", "InterTight", "Geist") and c["bar"] and c["bar"]["colour"] > "#f0f0f0"
+    assert abs(c["bar"]["side"] * W - 44) < 5 and c["bar"]["up"] * H < 12 and c["bar"]["down"] * H < 12
+
+
+def test_the_same_writing_has_the_same_letters_everywhere():
+    card = lambda near: SimpleNamespace(text=[{"t": "Final Round", "near": near}])
+    L = [card({"Inter-500": 0.8, "Geist-600": 0.78}), card({"Inter-500": 0.7, "Geist-600": 0.71}), SimpleNamespace(text=[{"t": "?", "near": {}}])]
+    pattern.dress(L)
+    assert [q.text[0]["font"] for q in L] == ["Inter-500", "Inter-500", "Geist-600"] and "near" not in L[0].text[0]

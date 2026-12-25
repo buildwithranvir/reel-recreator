@@ -309,16 +309,29 @@ def _ink(m: np.ndarray) -> np.ndarray:
     return m[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(ys) else m[:0, :0]
 
 
-def letters(mask: np.ndarray, text: str) -> str:
-    """The typeface that covers the same ink, among those the drawing engine can use."""
+def dress(L: list[Thing]) -> None:
+    """Gives every writing its typeface, among those the drawing engine can use. The same writing has the same letters wherever it stands."""
+    by: dict[str, list[dict]] = {}
+    for t in L:
+        for p in t.text:
+            by.setdefault(p["t"].lower(), []).append(p)
+    for q in by.values():
+        S = [p.pop("near") for p in q]
+        font = max(FACES, key=lambda f: sum(s.get(f, -1.0) for s in S)) if any(S) else "Geist-600"
+        for p in q:
+            p["font"] = font
+
+
+def alike(mask: np.ndarray, text: str) -> dict[str, float]:
+    """How well each typeface covers the ink, 1 at most."""
     import cv2
     from PIL import Image, ImageDraw, ImageFont
 
     from ..paths import models_dir
     ink = _ink(mask)
-    best = (-1.0, "Geist-600")
+    out: dict[str, float] = {}
     if ink.size < 60 or not text.strip():
-        return best[1]
+        return out
     H, W = 64, max(8, round(64 * ink.shape[1] / ink.shape[0]))
     want = cv2.resize(ink.astype(np.float32), (W, H), interpolation=cv2.INTER_AREA)
     for f in FACES:
@@ -336,9 +349,8 @@ def letters(mask: np.ndarray, text: str) -> str:
             continue
         shape = (got.shape[1] / got.shape[0]) / (ink.shape[1] / ink.shape[0])
         have = cv2.resize(got.astype(np.float32), (W, H), interpolation=cv2.INTER_AREA)
-        near = float(np.minimum(want, have).sum() / max(1e-6, np.maximum(want, have).sum())) - 0.6 * abs(np.log(shape))
-        best = max(best, (near, f))
-    return best[1]
+        out[f] = float(np.minimum(want, have).sum() / max(1e-6, np.maximum(want, have).sum())) - 0.6 * abs(np.log(shape))
+    return out
 
 
 def inside(video: Path, t: Thing, size: tuple[int, int], read, folder: Path, name: str) -> Thing:
@@ -385,7 +397,7 @@ def inside(video: Path, t: Thing, size: tuple[int, int], read, folder: Path, nam
         if len(ys) < 12:
             continue
         b, v, a, u = b + ys.min(), b + ys.max() + 1, a + xs.min(), a + xs.max() + 1
-        t.text.append({"t": d.text.strip(), "x": a / w, "y": b / h, "w": (u - a) / w, "h": (v - b) / h, "colour": dominant_text_color(c[:, :, ::-1], d.box), "font": letters(m[b:v, a:u], d.text.strip())})
+        t.text.append({"t": d.text.strip(), "x": a / w, "y": b / h, "w": (u - a) / w, "h": (v - b) / h, "colour": dominant_text_color(c[:, :, ::-1], d.box), "near": alike(m[b:v, a:u], d.text.strip())})
     # everything else that is not ground
     rest = m.copy()
     for d in t.text:
@@ -429,7 +441,7 @@ def _hex(c) -> str:
 
 
 # ---- the whole reel --------------------------------------------------------------------------------------------------
-VERSION = 1
+VERSION = 2
 BAND = 0.045  # captions of one reel stand at the same height, give or take this much
 
 
@@ -504,7 +516,16 @@ def captions(video: Path, size: tuple[int, int], words: list, read, seconds: flo
         if not len(F):
             continue
         said = flat("".join(w.text for w in spoken if t - 3.5 < w.b and w.a < t + 3.5))
-        for d in read(F[0]):
+        # once it is clear where they stand only that strip is read: a screen full of small print takes a minute
+        known = [d.box.y + d.box.h / 2 for _, d in hits]
+        strip = next((v for v in known if sum(abs(v - q) < BAND for q in known) >= 4), None)
+        look = F[0]
+        if strip is not None:
+            n = look.shape[0]
+            look = np.full_like(F[0], 128)  # the whole picture stays: the reader blows a narrow strip up to several times its size
+            up, down = max(0, round((strip - 2 * BAND) * n)), round((strip + 2 * BAND) * n)
+            look[up:down] = F[0][up:down]
+        for d in read(look):
             s = flat(d.text)
             if d.conf > 0.7 and len(s) > 2 and fuzz.partial_ratio(s, said) > 78:
                 hits.append((float(t), d))
@@ -522,7 +543,7 @@ def captions(video: Path, size: tuple[int, int], words: list, read, seconds: flo
     for t, d in sorted(L, key=lambda q: -len(q[1].text))[:6]:
         pic = frames(video, t, t + 0.04, W, H, 30)[0]
         pad = d.box.h * 1.3
-        x0, y0, x1, y1 = (round(v) for v in (max(0, d.box.x - pad * H / W) * W, max(0, d.box.y - pad) * H, min(1, d.box.x + d.box.w + pad * H / W) * W, min(1, d.box.y + d.box.h + pad) * H))
+        x0, y0, x1, y1 = (round(v) for v in (max(0, d.box.x - 2.5 * pad * H / W) * W, max(0, d.box.y - pad) * H, min(1, d.box.x + d.box.w + 2.5 * pad * H / W) * W, min(1, d.box.y + d.box.h + pad) * H))
         c = pic[y0:y1, x0:x1]
         own = BBox(x=(d.box.x * W - x0) / c.shape[1], y=(d.box.y * H - y0) / c.shape[0], w=d.box.w * W / c.shape[1], h=d.box.h * H / c.shape[0])
         colour = dominant_text_color(c[:, :, ::-1], own)
@@ -534,7 +555,6 @@ def captions(video: Path, size: tuple[int, int], words: list, read, seconds: flo
         ys, xs = np.nonzero(m)
         if len(ys) < 40:
             continue
-        font = letters(m, d.text)
         # a bar behind it: right beside the letters everything has one colour, which is not theirs
         rim = np.concatenate([c[ys.min():ys.max(), max(0, xs.min() - 6):max(1, xs.min() - 2)].reshape(-1, 3), c[ys.min():ys.max(), xs.max() + 3:xs.max() + 7].reshape(-1, 3)]).astype(np.float32)
         bar = None
@@ -546,19 +566,24 @@ def captions(video: Path, size: tuple[int, int], words: list, read, seconds: flo
             left = xs.min() - next((q for q in range(cx, -1, -1) if not on[cy, q]), -1)
             down = next((q for q in range(ys.max(), c.shape[0]) if not on[q, cx]), c.shape[0]) - ys.max()
             if up < ys.min() and left < xs.min() and down < c.shape[0] - ys.max():  # it ends somewhere: not simply a calm wall
-                bar = {"colour": _hex(g), "up": up / H, "down": down / H, "side": left / W}
-        fonts.append(font)
-        looks.append({"colour": colour, "size": _font_size(font, d.text, ys.max() - ys.min() + 1) / H, "bar": bar, "y": (y0 + (ys.min() + ys.max()) / 2) / H})
+                top, end = ys.min() - up + 3, ys.max() + down - 3
+                m[top:end, a:u] = ink[top:end, a:u]  # the reader often cuts through the tails of y and p: on a bar everything of that colour is writing
+                was = ys
+                ys, xs = np.nonzero(m)
+                bar = {"colour": _hex(g), "up": (up - (was.min() - ys.min())) / H, "down": (down - (ys.max() - was.max())) / H, "side": left / W}
+        fonts.append(alike(m, d.text))
+        looks.append({"colour": colour, "text": d.text, "high": int(ys.max() - ys.min() + 1), "bar": bar, "y": (y0 + (ys.min() + ys.max()) / 2) / H})
     if not looks:
         return None
-    font = max(set(fonts), key=fonts.count)
-    mine = [q for q, f in zip(looks, fonts) if f == font]
+    font = max(FACES, key=lambda f: sum(q.get(f, -1.0) for q in fonts))  # all samples together: a single one is easily mistaken
+    for q in looks:
+        q["size"] = _font_size(font, q["text"], q["high"]) / H
     bars = [q["bar"] for q in looks if q["bar"]]
     med = lambda k, L: round(float(np.median([q[k] for q in L])), 4)
     text = [d.text for _, d in L]
     big = [s for s in text if any(c.isalpha() for c in s)]
     count = float(np.median([len(s.split()) for s in text]))
-    return {"font": font, "size": med("size", mine), "colour": max((q["colour"] for q in looks), key=[q["colour"] for q in looks].count), "x": round(float(np.median([d.box.x + d.box.w / 2 for _, d in L])), 3), "y": med("y", looks), "rows": max(1, min(3, rows)),
+    return {"font": font, "size": med("size", looks), "colour": max((q["colour"] for q in looks), key=[q["colour"] for q in looks].count), "x": round(float(np.median([d.box.x + d.box.w / 2 for _, d in L])), 3), "y": med("y", looks), "rows": max(1, min(3, rows)),
             "bar": {"colour": bars[0]["colour"], "up": med("up", bars), "down": med("down", bars), "side": med("side", bars)} if len(bars) * 2 > len(looks) else None,
             "case": "upper" if np.mean([s.upper() == s for s in big] or [0]) > 0.6 else "lower" if np.mean([sum(c.isupper() for c in s) <= 0.12 * len(s) for s in big] or [0]) > 0.8 and np.mean([s[0].islower() for s in big] or [0]) > 0.5 else "as said",
             "stops": float(np.mean([s.rstrip()[-1:] in ".,!?" for s in text])) > 0.25, "words": max(1, round(count)), "wide": round(float(np.percentile([d.box.w for _, d in L], 90)), 3), "seen": times}
@@ -634,6 +659,7 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
             t = inside(video, Thing(s["a"], s["b"], 0.0, 0.0, 1.0, 1.0), size, ocr, folder, f"s{round(s['a'] * 10)}")
             if t.text or t.pictures:
                 L.append(t)
+    dress(L)
     for t in L:
         moments(video, t, size)
     out = {"version": VERSION, "size": list(size), "fps": fps, "seconds": round(pr.duration, 3), "scenes": scenes, "captions": look, "things": []}
