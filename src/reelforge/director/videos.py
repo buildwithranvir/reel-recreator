@@ -153,7 +153,8 @@ class Maker:
     def busy(self) -> bool:
         return self.now is not None
 
-    def new(self, shapes: list[str], subtitles: bool = True, start: bool = False, end: bool = False, beat: bool = False) -> str:
+    def new(self, shapes: list[str], subtitles: bool = True, start: bool = False, end: bool = False, beat: bool = False, like: str | None = None) -> str:
+        """like: the reel of the list that is made again with the user in it."""
         clips = [c for c in shelf.CLIPS.items() if c.get("kind") == "talking"]
         if any(c["state"] == "new" for c in shelf.CLIPS.items()):
             raise ReelForgeError("Your clips are still being looked at.", "Try again in a moment.")
@@ -161,6 +162,15 @@ class Maker:
             raise ReelForgeError("There is no clip in which you talk.", "Add your recording under My clips.")
         if gone := [c["name"] for c in clips if not Path(c["path"]).is_file()]:
             raise ReelForgeError(f"{gone[0]} was moved or deleted.", "Remove it from the list, or put it back.")
+        reel = None
+        if like:
+            reel = shelf.REELS.get(like)
+            if reel["state"] == "new":
+                raise ReelForgeError("The reel is still being looked at.", "Try again in a moment.")
+            if reel.get("problem") or not Path(reel["path"]).is_file():
+                raise ReelForgeError("This reel cannot be read any more.", "Add it again.")
+            shapes = ["tall" if reel.get("shape") == "tall" else "wide"]  # the same frame as the reel
+            start = end = beat = False  # it opens and ends as the reel does
         shapes = [s for s in ("wide", "tall") if s in shapes]
         if not shapes:
             raise ReelForgeError("Choose a shape first.", "YouTube, Reels, or both.")
@@ -176,7 +186,7 @@ class Maker:
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
                       "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
                       "shapes": shapes, "subtitles": subtitles, "start": start, "end": end, "brand": {k: b[k] for k in ("name", "handle", "ending")}, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "beat": beat,
-                      "share": share_of(styles(shapes))})
+                      "share": share_of(styles(shapes)), "like": {"id": reel["id"], "path": reel["path"], "title": shelf.called(reel)} if reel else None})
             self.start(vid)
         return vid
 
@@ -254,7 +264,7 @@ class Maker:
                 self.learner.wait()  # it stops practising at the next letter
             free_gpu_memory()
             open_, name = thinker()
-            o = make.Order(clips=[Path(c) for c in d["clips"]], shapes=d["shapes"], accent=d["accent"], mode=d["mode"], names=d["words"], beat=d.get("beat", False), share=d["share"], subtitles=d["subtitles"], start=d.get("start", False), end=d.get("end", False), brand=d.get("brand", {}), version=d.get("version", 0), extra=[Path(c) for c in d.get("extra", []) if Path(c).is_file()])
+            o = make.Order(clips=[Path(c) for c in d["clips"]], shapes=d["shapes"], accent=d["accent"], mode=d["mode"], names=d["words"], beat=d.get("beat", False), share=d["share"], subtitles=d["subtitles"], start=d.get("start", False), end=d.get("end", False), brand=d.get("brand", {}), version=d.get("version", 0), extra=[Path(c) for c in d.get("extra", []) if Path(c).is_file()], like=Path(d["like"]["path"]) if d.get("like") else None)
             with doing.told(said_):
                 r = make.make(o, p / "work", open_, tell, director() if name == "Gemma" else None)
                 while edits.Edits(p / "work").read()["v"] != r.get("v", 0):  # something was changed in the last moment
@@ -269,7 +279,7 @@ class Maker:
                     f.unlink()
                 except OSError:
                     log.info("%s is still being watched", f.name)
-            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])))
+            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"))
         except Stopped:
             _change(p, state="stopped", doing="", done=round(far[0], 3))
         except ReelForgeError as e:
@@ -293,7 +303,7 @@ class Maker:
             G = next(iter((d.get("graphics") or {}).values()), [])
             shown = {g["id"] for g in G if g["used"]} if d["state"] == "done" and G and all("id" in g for g in G) else {q for q in ("start", "end") if d.get(q)}  # what was ordered may have been left out
             out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"start": "start" in shown, "end": "end" in shown, "beat": bool(d.get("beat")), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+                       | {"start": "start" in shown, "end": "end" in shown, "beat": bool(d.get("beat")), "like": d["like"] and {"id": d["like"]["id"], "title": d["like"]["title"], "there": Path(d["like"]["path"]).is_file()} if d.get("like") else None, "copied": d.get("copied"), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod

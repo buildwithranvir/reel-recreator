@@ -39,6 +39,7 @@ SCENES: dict[str, tuple[tuple[str, ...], tuple[str, int, int] | None, float]] = 
     "tokens": (("text",), None, 4.0),
     "code": (("lines",), ("lines", 1, 12), 3.5),
     "browser": (("image",), None, 3.0),
+    "placed": (("things",), ("things", 1, 40), 0.3),  # measured in a reel, see pattern.py
     "studio": (("plan",), None, 1.0),  # what the AI composes itself, see invent.py
 }
 
@@ -259,6 +260,20 @@ def _job(s: Shot, files: dict[str, str]) -> dict:
         props["image"], stamp = f"/f/{d}{p.suffix.lower()}", d
     folder = models_dir() / "fonts" / "google"
     fonts = []
+    if s.scene == "placed":
+        props = json.loads(json.dumps(props))
+        for q in props["things"]:
+            for p in q.get("pictures") or []:
+                f = Path(p.pop("file"))
+                if not f.is_file():
+                    raise MotionError("a cut-out picture is missing")
+                d = hashlib.sha1(f.read_bytes()).hexdigest()
+                files[d + ".png"], p["image"] = str(f), f"/f/{d}.png"
+        for f in sorted({p["font"] for q in props["things"] for p in [*(q.get("text") or []), *([q] if q.get("line") else [])]}):
+            if not (folder / f"{f}.ttf").is_file():
+                raise MotionError(f"the letters {f} are missing")
+            files[f"{f}.ttf"] = str(folder / f"{f}.ttf")
+            fonts.append({"name": f, "url": f"/f/{f}.ttf", "weight": 400})
     for name, f, weight in FONTS:
         if (folder / f"{f}.ttf").is_file():
             files[f"{f}.ttf"] = str(folder / f"{f}.ttf")

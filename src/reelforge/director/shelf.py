@@ -223,6 +223,11 @@ CREATORS = Shelf("creators", listen=False, learn=True)
 REELS = Shelf("reels", listen=False, learn=True)  # upright and short: what is learned from them is for upright videos
 
 
+def liked() -> list[dict]:
+    """Everything the AI trains on, reels first: only what was looked at already and is still there."""
+    return [x for s in (REELS, CREATORS) for x in s.items() if x["state"] == "seen" and not x.get("problem") and Path(x["path"]).is_file()]
+
+
 def pick(title: str) -> list[Path]:
     """The computer's own window for choosing files. It gives their real place, so nothing has to be copied."""
     code = ("import sys,tkinter as t;from tkinter import filedialog as f;r=t.Tk();r.withdraw();r.attributes('-topmost',1);"

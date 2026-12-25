@@ -481,14 +481,14 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
                     s["close"], T[i] = seg[i + 1]["base"], None
     A = [(fr(a), fr(b), p, s) for a, b, p, s in aside]
     total = sum(p.b - p.a for p in pieces)
-    cuts = [(fr(x), near) for x, near in turns(list(starts), sorted([(a, b) for a, b, *_ in [*full, *aside, *broll]] + [(a, b) for a, b, _ in accents] + [(q["a"] / FPS, q["b"] / FPS) for q in behind]), total)]
+    cuts = [(fr(x), near) for x, near in turns(list(starts), sorted([(a, b) for a, b, *_ in [*full, *(q for q in aside if q[3] != "as"), *broll]] + [(a, b) for a, b, _ in accents] + [(q["a"] / FPS, q["b"] / FPS) for q in behind]), total)]
     tint = {fr(k): v for k, v in (tints or {}).items()}
     hidden = set()
-    lower = {str(p): lowered(p, (y - x) / FPS) for x, y, p, _ in A} if shape == "tall" else {}
+    lower = {str(p): lowered(p, (y - x) / FPS) for x, y, p, side in A if side != "as"} if shape == "tall" else {}  # "as": it stands where it stood in the reel, whatever is there
     if A and shape == "wide" and can_cut_out():
         doing.say("Looking whether your hands would cover a floating graphic", by="This app")
         for x, y, _, side in A:  # behind the shoulder looks best, but it has to be readable
-            for s in seg:
+            for s in seg if side != "as" else ():
                 u, v = max(x, s["a"]), min(y, s["a"] + s["n"])
                 if s["kind"] == "you" and v - u > 5 and in_the_way(clips[s["clip"]], s["ss"] + (u - s["a"]) / FPS, (v - u) / FPS, side) > 0.05:
                     hidden.add((x, y))
@@ -514,12 +514,14 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         keys: list[list[float]] = [[0, near, 0.0, 0]]
         marks: list[tuple[int, float, float, float]] = []
         for x, y, _, side in A:  # the speaker makes room, and comes back
+            if side == "as":
+                continue
             d = min(0.085, (ASIDE - 1) * ((1 - face[0]) if side == "right" else face[0]) - 0.002) * (-1 if side == "right" else 1)
             if shape == "tall":
                 d = 0.0
             marks += [(x - 3, ASIDE if shape == "wide" else 1.0, d, 0.26), (y - 6, was(y), 0.0, 0.26)]
         for x, y, _ in accents:  # a push in on what matters, and out again
-            if not any(fr(x) < q + 8 and fr(y) > p - 8 for p, q, *_ in A):
+            if not any(fr(x) < q + 8 and fr(y) > p - 8 for p, q, _, side in A if side != "as"):
                 marks += [(fr(x), was(fr(x)) + 0.10, 0.0, 0.14), (fr(y), was(fr(y)), 0.0, 0.30)]
         marks += [(q, base + (NEAR if c else 0.0), 0.0, 0) for q, c in cuts if a + 12 < q < a + n - 12]
         for f, q, d, slow in sorted(marks):
@@ -530,7 +532,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             else:
                 keys.append([f - a, q, d, slow])
         s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": keys, "words": rel(words), "behind": rel(behind),
-              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or (x, y) in hidden, "to": lower.get(str(p))} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
+              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or side == "as" or (x, y) in hidden, "to": lower.get(str(p))} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
     return seg
 
 

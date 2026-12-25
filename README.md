@@ -15,35 +15,39 @@
 
 ---
 
-Reel Recreator does two things with a reel you have downloaded:
+Give it a reel you like and your own clips. It builds that reel again, with you in it.
 
-| | What you get |
+| Your clips | What you get |
 |---|---|
-| **Recreate it** | The same song, cuts, zooms, transitions and captions, edited with **your own clips**. A finished video and a CapCut project. |
-| **Separate it** | The original in pieces: music, vocals, captions as editable text in the matching font, and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft. |
+| **You talk in them** | Your voice and your words, with the reel's graphics, tool logos, subtitles and order, each at the moment you say the same thing. Pauses and mistakes are cut out. |
+| **Nobody talks** | The reel's own song, cuts, zooms, transitions and captions, with your clips. A finished video and a CapCut project. |
+| **No reel chosen** | Graphics are invented for what you say, upright or wide. |
 
-Both live on one page. Everything runs on your own computer: no video is uploaded anywhere.
+It can also [take a reel apart](#separate-the-layers): music, vocals, editable captions and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft.
+
+The creator's face, voice, footage, @name and own logo never go into your video. Everything runs on your own computer: no video is uploaded anywhere.
 
 ```mermaid
 flowchart TB
-    A(["1 · Drop a reel"]) --> B["2 · It gets separated:<br/>shots, sound, captions"]
-    B --> C["3 · It tells you which clips to film"]
-    C --> D["It edits, then checks its own work"]
-    D --> E(["4 · Your edit"])
-    E -->|"you write: less zoom, bigger captions"| M[(Its memory)]
-    M -->|every edit from now on| D
-    T["Train the model:<br/>give it reels, it trains alone"] --> M
+    A(["1 · Choose a reel"]) --> B["It is measured: every card, logo<br/>and subtitle, where, when and how"]
+    C(["2 · Add your clips"]) --> D["Mistakes and pauses are cut out"]
+    B --> E["Your lines are matched to the reel's"]
+    D --> E
+    E --> F["Everything is drawn again in its place<br/>and compared with the original"]
+    F --> G(["3 · Your reel, next to the original"])
+    G -->|"you write what to change"| F
 
     classDef go fill:#ffd22e,stroke:#0e0f16,color:#0e0f16
     classDef step fill:#2a3cff,stroke:#0e0f16,color:#ffffff
-    class A,E,M go
-    class B,C,D,T step
+    class A,C,G go
+    class B,D,E,F step
 ```
 
 ## Contents
 
 - [How to use it](#how-to-use-it)
-- [How it works](#how-it-works): [finding cuts](#finding-fast-cuts), [the shot list](#the-shot-list), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [memory](#telling-it-what-to-change)
+- [Making a reel again](#making-a-reel-again)
+- [Reels without talking](#how-it-works): [finding cuts](#finding-fast-cuts), [the shot list](#the-shot-list), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [memory](#telling-it-what-to-change)
 - [Train the model](#train-the-model)
 - [Separate the layers](#separate-the-layers)
 - [Install](#install)
@@ -55,31 +59,34 @@ flowchart TB
 
 ## How to use it
 
-```mermaid
-sequenceDiagram
-    actor You
-    participant App as Reel Recreator
-    You->>App: Drop a reel
-    App-->>You: Every shot, the vocals, the music, the captions
-    App-->>You: "You need 6 more clips", with how to film each one
-    You->>App: Add them, press Make my edit
-    App->>App: Edit, look for mistakes, fix them
-    App-->>You: Your edit
-    You->>App: "less zoom and bigger captions"
-    App->>App: Change it, and remember it
-    App-->>You: Your edit, changed
-```
-
-| Step | What you see |
+| Page | What it is for |
 |---|---|
-| **1 · Drop** (blue) | One big place to drop the reel |
-| **2 · Separated** (black) | Every shot, the vocals and music, the captions. Optionally the whole original as a CapCut or Premiere Pro project |
-| **3 · Add clips** (yellow) | How many clips you need, each next to the shot it is for. Skip any you like |
-| **4 · Your edit** (white) | Watch it, compare it with the original, write what to change, or click a shot or word on the timeline |
+| **My reels** | Choose or paste a reel, add your clips, press one button. Your videos are listed below it |
+| **Learns from** | Reels and YouTube videos whose editing you like |
+| **My brand** | Your name, colours and logo. They stand where the creator's stood |
+| **The AI** | What is running right now, and the training |
+
+Put all clips in together: you talking, extra shots, screen recordings. They are sorted by themselves. The finished video plays in step with the original, with a list of things to check.
+
+---
+
+## Making a reel again
+
+| Step | How |
+|---|---|
+| **Read the reel** | Cards, logos, windows and subtitles are found by comparing frames. Place, size, round corners, colours, typeface, and how each one arrives and leaves are measured |
+| **Match the words** | A language model on your computer pairs your sentences with the reel's. Something shown on a word appears when you say that word |
+| **Draw it again** | Cards and subtitles are drawn new in the measured place. Tool logos are cut out of the reel, also when you never say the name |
+| **Fill the screens** | Where the reel shows an app, your own screen recording stands in the same window. Without one, a graphic is invented and you are told what to film |
+| **Compare** | Each copied thing is laid next to the original and gets a likeness from 0 to 100, shown on the page |
+
+Prices and numbers that you did not say are marked for you to check. If you talk about something quite different, only order and look are followed.
 
 ---
 
 ## How it works
+
+This part is for reels in which nobody talks: the song and its cuts carry them.
 
 ```mermaid
 flowchart TB
@@ -215,25 +222,24 @@ Wishes about one shot, or that say *"only this reel"*, are not remembered. Every
 
 ## Train the model
 
-Drop in reels you like, and your raw clips. It starts by itself, keeps going without you, steps aside the moment you edit something, and picks up where it was after a restart.
+There are two trainings: one for the designer of the graphics, which learns from the reels and YouTube videos you add, and a smaller one for reels without talking. Both step aside the moment you make a video, and pick up where they were after a restart.
 
 ```mermaid
-flowchart TB
-    A([Reels you drop in]) --> B[Take one apart]
-    B --> C[Edit it with your clips]
-    C --> D[Find its mistakes]
-    D --> E[Fix them, keep what got better]
-    E -->|up to 5 rounds| D
-    E --> F[(What it learned)]
-    F --> G{More reels, or still improving?}
-    G -->|yes| B
-    G -->|no| H([Waits for new reels])
+flowchart LR
+    A([A reel or video you add]) --> B[One loop: every part of it<br/>once, compared with the original]
+    B --> C{Two loops and a decent mark,<br/>or three loops?}
+    C -->|no| B
+    C -->|yes| D([Finished. Nothing runs<br/>until you add another])
 
     classDef go fill:#ffd22e,stroke:#0e0f16,color:#0e0f16
     classDef step fill:#2a3cff,stroke:#0e0f16,color:#ffffff
-    class A,F,H go
-    class B,C,D,E,G step
+    class A,D go
+    class B,C step
 ```
+
+**Auto** stops by itself after two or three loops. You can also choose an exact number from 1 to 10, for one reel or several. The models themselves are not changed: what is learned is kept as rules, habits and examples.
+
+What the smaller one learns:
 
 | It learns | How |
 |---|---|
@@ -242,7 +248,7 @@ flowchart TB
 | How captions should look | If many were hard to read, they get bigger or clearer |
 | How to see cuts | It knows exactly where the cuts of its own edits are, so it checks its cut finder on them. New settings are used only if they do no worse on reels marked by hand |
 
-It stops when a whole pass over the reels brings almost nothing. Then new reels, or new clips, are what helps. It tunes how it edits. It cannot invent effects it does not have.
+It tunes how it edits. It cannot invent effects it does not have.
 
 ---
 
@@ -319,6 +325,7 @@ flowchart LR
 
 - Setup asks before each system-wide install (`-Yes` skips the questions) and is safe to run again.
 - It never installs graphics drivers or the CUDA toolkit.
+- To make a reel again with you in it you also need [Ollama](https://ollama.com) and the model that matches the words and designs graphics (about 7 GB, free): `ollama pull gemma4:12b-it-qat`.
 - `fonts install` fetches Google Fonts (about 730 MB), used both to recognise a reel's fonts and to draw captions.
 - The models for recreating reels (about 450 MB) download the first time you use them.
 - `uv run reelforge doctor` checks everything at any time.
@@ -375,6 +382,11 @@ flowchart TB
 
 | Folder | What it does |
 |---|---|
+| `src/reelforge/director/pattern.py` | Measures what is laid over a reel: cards, logos, windows, subtitles |
+| `src/reelforge/director/like.py` | Matches your words to the reel's, places everything, measures the likeness |
+| `src/reelforge/director/make.py` | From raw clips to a finished video |
+| `src/reelforge/director/motion/` | Draws the motion graphics |
+| `src/reelforge/director/train.py` | Training of the designer, in loops |
 | `src/reelforge/editor/study.py` | Measures the reference: picture area, zooms, transitions |
 | `src/reelforge/editor/library.py` | Looks through your clips once and remembers |
 | `src/reelforge/editor/needs.py` | The shot list |
@@ -397,6 +409,8 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 
 ## Limits
 
+- A copied reel is drawn again, not pixel for pixel: cards, logos, windows and subtitles come out close, 3D characters and hand-drawn art do not.
+- It is slow: a one-minute video can take an hour or more on a laptop.
 - An edit can only be as good as its clips. A few clips will repeat over a long reel.
 - In a recreated CapCut project, words, zooms and transitions are part of the clips: move, trim or delete them there, or change them in Reel Recreator.
 - Reading captions is the slow step. A short reel takes minutes; a 30 second one can take 15 or more.

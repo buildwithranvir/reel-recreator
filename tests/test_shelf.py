@@ -168,3 +168,23 @@ def test_reels_have_their_own_list_and_are_learned_from_apart(app, tmp_path, mon
     assert not learn.to_study() and app.get("/api/director").json()["reels"][0]["learned"] and app.get("/api/director").json()["learning"]["reels"] == len(d["reels"])
     assert "of the reels" in learn.advice("full", [], "tall") and "of the reels" not in learn.advice("full", [], "wide")
     assert videos.styles(["tall"]) and not videos.styles(["wide"]) and not videos.styles(["wide", "tall"])
+
+
+def test_there_is_one_list_of_clips(app, tmp_path):
+    """What is put in on the page is there for reels in which nobody talks too, next to the clips from before, and never twice."""
+    a, b = video(tmp_path / "a.mp4"), video(tmp_path / "b.mp4", src="testsrc")
+    from reelforge.editor import library
+    (library.home() / "before.mp4").write_bytes(b.read_bytes())
+    (library.home() / "same.mp4").write_bytes(a.read_bytes())
+    with a.open("rb") as f:
+        app.post("/api/director/clips/files", files={"files": ("a.mp4", f)})
+    assert sorted(x["name"] for x in app.get("/api/clips").json()) == ["a.mp4", "before.mp4"]
+
+
+def test_the_ai_trains_on_reels_and_on_long_videos(app, tmp_path):
+    shelf.REELS.add(video(tmp_path / "r.mp4"))
+    shelf.CREATORS.add(video(tmp_path / "c.mp4", "112x64"))
+    seen(app, "reels"), seen(app, "creators")
+    assert [x["name"] for x in shelf.liked()] == ["r.mp4", "c.mp4"]
+    (tmp_path / "r.mp4").unlink()
+    assert [x["name"] for x in shelf.liked()] == ["c.mp4"]

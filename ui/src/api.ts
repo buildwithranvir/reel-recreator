@@ -130,7 +130,7 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
+  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; loops?: number; want?: number | null; finished?: boolean; begun?: number | null; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
     verdict: { good: boolean; parts: string[]; when: number } | null }[];
   film: { title: string; tip: string; move: boolean; reels: number }[];
   week: Week;
@@ -180,6 +180,8 @@ export interface ShelfItem {
   used?: number;
   /** its graphics were studied */
   learned?: boolean;
+  /** how far Gemma's training on this video is */
+  training?: { loops: number; want: number | null; finished: boolean; mark: number | null; begun: number | null; moments: number } | null;
   style?: Style | null;
 }
 
@@ -252,6 +254,8 @@ export interface Director {
 export interface Learning {
   on: boolean;
   working: boolean;
+  /** everything it was given has had its loops: it stopped by itself */
+  finished?: boolean;
   waiting: boolean;
   now: { what?: string; about?: string; detail?: string };
   practised: number;
@@ -312,10 +316,16 @@ export interface MadeVideo {
   start?: boolean;
   beat?: boolean;
   end?: boolean;
+  /** the reel it was made after */
+  like?: { id: string; title: string; there: boolean } | null;
+  /** how close it came: lines that say the same, and how much each copied thing looks like the original, 0 to 100 */
+  copied?: { matched: number; lines: number; same: Record<string, number> } | null;
 }
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
 export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }
 export interface BoardGraphic {
+  /** reel: copied from the reel that is made again */
+  place?: string;
   id: string;
   a: number;
   b: number;
@@ -499,12 +509,15 @@ export const api = {
   live: () => rf("/api/director/live").then((r) => handle<Going>(r)),
   helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),
   beatUrl: (clips: string) => u(`/api/director/beat.wav?c=${encodeURIComponent(clips)}`),
+  learnAgain: (videos: string[], loops: number | null) => rf("/api/director/learning/again", json("POST", { videos, loops })).then((r) => handle<{ videos: number }>(r)),
+  trainAgain: (reels: string[], loops: number | null) => rf("/api/training/again", json("POST", { reels, loops })).then((r) => handle<{ reels: number }>(r)),
+  reelFilm: (id: string) => u(`/api/director/reels/${id}/film`),
   learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
-  makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean; beat: boolean }) =>
-    rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end, beat: o.beat })).then((r) => handle<{ id: string }>(r)),
+  makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean; beat: boolean; like?: string | null }) =>
+    rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end, beat: o.beat, like: o.like ?? null })).then((r) => handle<{ id: string }>(r)),
   videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   videoUrl: (id: string, shape: VideoShape, save = false, file = "") => u(`/api/director/videos/${id}/${shape}.mp4?${save ? "save=true" : `f=${file}`}`),

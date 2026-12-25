@@ -388,6 +388,7 @@ class Learner:
         self.now: dict = {}
         self.log: list[dict] = []  # the latest things it did
         self.working = False
+        self.done = False  # everything it was given has had its loops
         self.wake = threading.Event()
 
     def on(self) -> bool:
@@ -422,13 +423,18 @@ class Learner:
                 self.wake.wait(20)
                 self.wake.clear()
                 continue
+            videos = shelf.liked()
+            self.done = not to_study() and know()["captions"] and not train.todo(videos)
+            if self.done:  # every video has had its loops: it stops by itself, until one is added or Train again is pressed
+                self.wake.wait(30)
+                self.wake.clear()
+                continue
             mind = None
             self.working = True
             try:
                 with doing.told(self._heard):
-                    for c in shelf.CREATORS.items():
-                        if Path(c["path"]).is_file():
-                            train.gather(Path(c["path"]), c["id"], title=c.get("title") or c["name"])
+                    for c in shelf.liked():
+                        train.gather(Path(c["path"]), c["id"], title=c.get("title") or c["name"], shape="tall" if c.get("shape") == "tall" else "wide")
                     open_, name = self.open_()
                     if not open_:
                         return
@@ -446,10 +452,10 @@ class Learner:
                             shapes.add("wide")
                         if shapes:
                             condense(mind, tuple(sorted(shapes)))
-                        while self.on() and not to_study():  # a video that is added meanwhile is looked at first
+                        while self.on() and not to_study() and train.todo(videos := shelf.liked()):  # a video that is added meanwhile is looked at first
                             seed = len(know()["rounds"]) + int(time.time()) % 100000 * 1000
                             folder = file().with_name("practice") / str(seed % 6)
-                            if train.step(mind, [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file()]):
+                            if train.step(mind, videos):
                                 change(lambda d: d.update(steps=d.get("steps", 0) + 1))
                                 if know()["steps"] % train.OWN:  # mostly training against the videos; now and then a sentence of its own
                                     continue
@@ -470,7 +476,7 @@ class Learner:
         R = d["rounds"]
         mean = lambda L, k: round(sum(r[k] for r in L) / len(L), 2) if L else None
         part = max(5, min(20, len(R) // 3))
-        return {"train": train.public(d.get("steps", 0)), "on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
+        return {"train": train.public(d.get("steps", 0)), "on": bool(d.get("on")), "working": self.working, "finished": self.done, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
                 "good": len(d["best"]), "studied": sum(s.get("parts", 0) >= 5 for s in d["seen"].values()), "notes": empty()["notes"] | d["notes"], "reels": sum(bool(s.get("tall")) and s.get("parts", 0) >= REEL for s in d["seen"].values()), "captions": d["captions"],
                 "mistakes": [{"do": m["do"], "n": m["n"]} for m in sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]], "wishes": d["wishes"][-6:],
                 "before": mean(R[:part], "wrong") if len(R) >= 2 * part else None, "after": mean(R[-part:], "wrong") if len(R) >= 2 * part else None}

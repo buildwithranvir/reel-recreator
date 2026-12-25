@@ -15,7 +15,7 @@ import numpy as np
 
 from .. import ffmpeg
 from ..errors import ReelForgeError
-from . import assemble, beats, brief, broll, captions, direct, doing, edits, hinglish, invent, learn, listen, motion, polish, roughcut, screens
+from . import assemble, beats, brief, broll, captions, direct, doing, edits, hinglish, invent, learn, like, listen, motion, polish, roughcut, screens
 from .listen import Heard, Said
 
 log = logging.getLogger(__name__)
@@ -39,6 +39,7 @@ class Order:
     start: bool = False  # an animated opening, and an animated closing that asks to subscribe
     end: bool = False
     brand: dict = field(default_factory=dict)  # name, handle, ending
+    like: Path | None = None  # the reel that is made again with the user in it (like.py)
     version: int = 0  # another number: other ideas and another look for the same video
 
 
@@ -400,6 +401,81 @@ def _tag(W: list[Said], heard: list[Said]) -> list[Said]:
     return W
 
 
+def copied(mind, P: dict, o: Order, S: list[direct.Sentence], total: float, work: Path, tell) -> dict:
+    """What the user's lines have to do with the reel's, whose clip stands where the reel shows one, and which moments need a graphic of their own."""
+    tell("looking at what the reel shows")
+    like.named(mind, o.like, P)
+    tell("matching your lines to the reel's")
+    R = like.lines_of(P)
+    pairs = like.pair(mind, R, S)
+    clock = like.Clock(R, S, pairs, P["seconds"], total)
+    T, _ = like.schedule(P, clock, total)
+    want = [t for t in T if t["what"] in like.FILMED]
+    seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(mind, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra] if mind and want else []
+    clips = like.fill(mind, [t | {"id": t["from"]} for t in want], seen, S)
+    out: list[dict] = []
+    if mind:
+        for t in want:  # nothing of the user's fits there: the tool draws something of its own
+            ids = [w.id for s in S for w in s.words if t["a"] - 0.2 <= w.a < min(t["b"], t["a"] + direct.LONG)]
+            if t["from"] not in clips and len(ids) > 3:
+                out.append({"ids": list(dict.fromkeys(root_(i) for i in ids)), "kind": "full"})
+        if not clock.loose:  # what the user says beyond the reel gets graphics as in any other video
+            busy = [(t["a"], t["b"]) for t in T]
+            for m in chosen(mind, S, o, total)["moments"]:
+                k = [i for i, s in enumerate(S) if s.b > m["a"] and s.a < m["b"]]
+                if k and not any(i in pairs for i in k) and not any(m["a"] < b and m["b"] > a for a, b in busy):
+                    out.append({"ids": list(dict.fromkeys(root_(w["id"]) for w in m["words"])), "kind": m["kind"]})
+    return {"pairs": pairs, "fill": clips, "moments": out, "story": story_of(mind, S) if mind else ""}
+
+
+def again(P: dict, T: list[dict], o: Order, shape: str, work: Path, looked) -> list[tuple[float, float, Path, str]]:
+    """The reel's things as films with nothing around them, each at its new moment."""
+    out = []
+    for t in [t for t in T if t.get("clip") is not None]:
+        p = o.extra[t["clip"]]
+        sec = broll.seconds(p)
+        f = work / "drawn" / f"window-{_stamp(_file(p), [t[k] for k in ('x', 'y', 'w', 'h', 'round', 'a', 'b')])}.mov"
+        out.append((t["a"], t["b"], like.windowed(p, t, assemble.SIZES[shape], assemble.FPS, max(0.0, min(0.5, sec - (t["b"] - t["a"]))), f), "as"))
+    L = like.shots([t for t in T if t["what"] not in like.FILMED])
+    S = [motion.Shot("placed", {"things": q}, round(b - a, 3), shape, "full", True, {}, assemble.FPS) for a, b, q in L]
+    for (a, b, q), d in zip(L, motion.render(S, work / "drawn", pages=3) if S else []):
+        if d.path:
+            out.append((a, b, d.path, "as"))
+        else:
+            log.warning("something of the reel could not be drawn: %s", "; ".join(d.faults))
+    return out
+
+
+def written(P: dict, W: list[Said], total: float, shape: str, work: Path) -> list[tuple[float, float, Path, str]]:
+    """The user's words in the subtitles of the reel."""
+    look = P["captions"] | {"ratio": P["size"][0] / P["size"][1]}
+    q = like.subtitles(look, sorted(W, key=lambda w: w.a))
+    out = []
+    for i in range(0, len(q), 24):  # in parts: when a word is changed, only its part is drawn again
+        L = q[i:i + 24]
+        a, b = L[0]["a"], min(total, L[-1]["b"])
+        if b - a < 0.3:
+            continue
+        d = motion.render([motion.Shot("placed", {"things": [x | {"a": round(x["a"] - a, 3), "b": round(x["b"] - a, 3)} for x in L]}, round(b - a, 3), shape, "full", True, {}, assemble.FPS)], work / "drawn")[0]
+        if d.path:
+            out.append((a, b, d.path, "as"))
+        else:
+            log.warning("the subtitles could not be drawn: %s", "; ".join(d.faults))
+    return out
+
+
+def same(P: dict, T: list[dict], o: Order, work: Path) -> dict[str, float]:
+    """How much each copied thing looks like the original, 0 to 100."""
+    films = {}
+    L = like.shots([t for t in T if t["what"] not in like.FILMED])
+    shape = like.shape_of(P)
+    S = [motion.Shot("placed", {"things": q}, round(b - a, 3), shape, "full", True, {}, assemble.FPS) for a, b, q in L]
+    for (a, b, q), d in zip(L, motion.render(S, work / "drawn") if S else []):  # drawn before: they are only looked up
+        if d.path:
+            films |= {t["id"]: (d.path, (t["a"] + t["took"] + t["b"]) / 2) for t in q}
+    return like.likeness(o.like, P, films, tuple(P["size"]))
+
+
 def make(o: Order, work: Path, brain=None, tell: Callable[..., None] = lambda k, s, **more: None, director=None) -> dict:
     """tell(how far, what, step=one of STEPS, more facts for the page).
     director: opens the second AI, which plans every graphic before the first one builds it (brief.py), or None.
@@ -429,6 +505,10 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     hearing = lambda k: tell(0.12 * k, "listening", step="hear", clip={"n": min(N, int(k * N) + 1), "of": N, "name": o.clips[min(N - 1, int(k * N))].name})
     hearing(0.0)
     H = hear(o.clips, o.names, work, hearing)
+    P = None
+    if o.like:
+        P = like.study(o.like, lambda k, s: tell(0.12, s, step="hear"))
+        o.shapes = [like.shape_of(P)]
     E, board = edits.Edits(work), Board(work)
     e = E.read()
 
@@ -490,7 +570,9 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         for w in W:
             read[w.id].append(w.text)
         base = {"words": read, "told": d["told"], "story": "", "moments": []}
-        if mind:
+        if P:
+            base |= copied(mind, P, o, direct.sentences(W), total, work, lambda s: tell(0.135, s, step="plan"))
+        elif mind:
             tell(0.135, "choosing where graphics help", step="plan")
             S = direct.sentences(W)
             plan = _keep(work / f"moments-{key}.json", lambda: chosen(mind, S, o, total))
@@ -538,13 +620,26 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     board.put(lines=script(words), words=[[w.id, w.text] for w in words], subtitles={s: subtitles(s) for s in o.shapes}, subtitles_on=subs, look={"accent": o.accent, "mode": o.mode} | e["look"], story=base["story"],
               graphics=[old.get(q["id"], {"files": {}, "see": "", "words": {}, "note": ""}) | {"id": q["id"], "a": q["m"].a, "b": q["m"].b, "text": q["m"].text, "state": "waiting", "mine": q["mine"], "place": q["place"],
                         "asked": [x["ask"] for x in e["graphics"].get(q["id"], {}).get("steps", []) if "ask" in x]} for q in M])
+    T: list[dict] = []
+    if P:
+        S = direct.sentences(plainly)
+        T, more = like.schedule(P, like.Clock(like.lines_of(P), S, {int(k): v for k, v in base["pairs"].items()}, P["seconds"], total), total, o.brand)
+        T = [like.reworded(t, e["graphics"].get(t["from"], {}).get("steps", [])) for t in T]
+        notes += [f"check: {t}" for t in [*more, *like.unsaid(T, words)]]
+        state = lambda t: "gone" if e["graphics"].get(t["from"], {}).get("gone") else "done"
+        for t in T:
+            t["clip"] = base["fill"].get(t["from"])
+        lost = [t for t in T if t["what"] in like.FILMED and t["clip"] is None]
+        notes += [f"check: The reel shows {t['shows'] or 'a clip'} here ({t['a']:.0f} s). Film or record that yourself and add it to your clips; until then a graphic stands there or your face." for t in lost]
+        board.put(graphics=[*board.d["graphics"], *({"id": t["from"], "a": t["a"], "b": t["b"], "text": t["name"] or t["shows"] or "from the reel", "state": state(t), "mine": False, "place": "reel", "files": {}, "see": t["shows"], "words": {str(i): p["t"] for i, p in enumerate(t["text"])} if t["what"] not in like.FILMED else {}, "note": "", "asked": []} for t in T if t not in lost)])
+        T = [t for t in T if state(t) == "done" and t not in lost]
     if mind:
         doing.say("Planning the graphics")
         doing.result(f"{len(M)} graphics, {sum(q['m'].b - q['m'].a for q in M):.0f} of {total:.0f} seconds")
 
     # ---- your extra clips
     shown: list[broll.Insert] = []
-    if mind and o.extra:
+    if mind and o.extra and not P:
         tell(0.14, "looking at your extra clips", step="plan")
         S = direct.sentences(plainly)
         seen = [_keep(work / "seen" / f"{_file(p)}.json", lambda p=p: broll.describe(mind, p, work / "seen" / f"{_file(p)}.jpg")) for p in o.extra]
@@ -600,11 +695,17 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         G = [(a, b, p) for (a, b), p in drawn.items() if side[a, b] == "full"]
         A = [(a, b, p, side[a, b]) for (a, b), p in drawn.items() if side[a, b] != "full"]
         full = [(a, b) for a, b, _ in G]
+        if P:
+            A += again(P, T, o, shape, work, looked)
         lead, tail = max([0.0, *(-a for a, _ in full if a < 0)]), max([0.0, *(b - total for _, b in full if b > total + 0.5)])  # the start and the end screen, in this shape
         longer.setdefault("lead", {})[shape], longer.setdefault("tail", {})[shape] = round(lead, 3), round(tail, 3)
         L = quiet(direct.lines(words, shape == "tall"), full) if subs else []
+        if P and P["captions"]:  # the words stand there as they do in the reel, and nothing else is written over the picture
+            if L:
+                A += written(P, [w for *_, q in L for w in q], total, shape, work)
+            L = []
         ids = {root(w): w.id for *_, q in L for w in reversed(q)}
-        K = [{"ids": [ids[i] for i in k["ids"] if i in ids], "power": k["power"], "feel": k.get("feel", "plain")} for k in base["keys"]]
+        K = [{"ids": [ids[i] for i in k["ids"] if i in ids], "power": k["power"], "feel": k.get("feel", "plain")} for k in base["keys"] if any(i in ids for i in k["ids"])]
         sizes, pairs, push, flash = polish.moments(K, L, [*full, *((a, b) for a, b, *_ in A), *((i.a, i.b) for i in shown)], shape)
         for w, *_ in ((p[0],) for p in pairs):
             sizes.pop(w.id, None)
@@ -655,6 +756,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     board.put(**longer, wanted=edits.wanted(e))
     r = {"files": out, "seconds": round(total + max(longer["lead"].values()) + max(longer["tail"].values()), 2), "raw": round(raw, 2), "graphics": {k: [dict(id=g["id"], a=g["a"], b=g["b"], text=g["text"], score=g["score"], used=bool(g["plan"])) for g in v_] for k, v_ in made.items()},
          "broll": [asdict(i) for i in shown], "notes": notes, "v": e["v"]}
+    if P:
+        r["like"] = {"reel": o.like.name, "matched": len(base["pairs"]), "lines": len(direct.sentences(plainly)), "same": same(P, T, o, work)}
     learn.from_video(work, made, notes)
     (work / "result.json").write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")
     tell(1.0, "done", step="check")

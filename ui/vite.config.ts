@@ -11,5 +11,5 @@ export default defineConfig(({ mode }) => ({
     mode === "hosted"
       ? { outDir: "dist", emptyOutDir: true }
       : { outDir: "../src/reelforge/webui", emptyOutDir: true },
-  server: { host: "127.0.0.1", proxy: { "/api": "http://127.0.0.1:8765" } },
+  server: { host: "127.0.0.1", proxy: { "/api": `http://127.0.0.1:${process.env.REELFORGE_PORT ?? 8765}` } },
 }));

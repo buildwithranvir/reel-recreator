@@ -104,6 +104,9 @@ def _graphic(d: dict, gid: str) -> dict:
     return d["graphics"].setdefault(gid, {"gone": False, "steps": []})
 
 
+COPIED = "This one is copied from the reel. Its words can be changed, or it can be taken away"
+
+
 def do(op: dict, board: dict) -> Callable[[dict], None]:
     """One instruction, checked against what is really in the video. The buttons and the AI go through the same door."""
     what = op.get("do")
@@ -113,6 +116,9 @@ def do(op: dict, board: dict) -> Callable[[dict], None]:
     gid, lid = str(op.get("id")), str(op.get("line") or op.get("id"))
     if what and what.startswith("graphic") and gid not in graphics or what in ("line", "add") and lid not in lines:
         raise ReelForgeError("This is not in the video any more.", "Choose it again in the timeline.")
+
+    if what in ("graphic_ask", "graphic_make", "graphic_new") and graphics[gid].get("place") == "reel":
+        raise ReelForgeError(COPIED, "Choose it in the timeline.")
 
     if what == "line":
         return lambda d: d["lines"].__setitem__(lid, bool(op.get("keep")))
@@ -199,6 +205,9 @@ def understand(b, text: str, board: dict) -> tuple[list[dict], list[str]]:
             told.append(f"{'Cut out' if k == 'cut_line' else 'Brought back'}: “{short(line['text'])}”")
         elif k in ("change_graphic", "other_graphic", "remove_graphic") and g:
             if k == "change_graphic" and not t:
+                continue
+            if k != "remove_graphic" and g.get("place") == "reel":
+                told.append(f"{name(n)}: {COPIED[0].lower()}{COPIED[1:]}")
                 continue
             ops.append({"do": {"change_graphic": "graphic_ask", "other_graphic": "graphic_make" if t else "graphic_new", "remove_graphic": "graphic_gone"}[k], "id": g["id"], "text": t})
             told.append({"change_graphic": f"{name(n)}: {t}", "other_graphic": f"{name(n)} made anew" + (f": {t}" if t else ""), "remove_graphic": f"{name(n)} removed"}[k])

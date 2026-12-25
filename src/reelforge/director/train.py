@@ -29,6 +29,7 @@ EXAM, EACH = 6, 12       # moments in an exam; moments taken from one video
 BETTER = 0.3             # by how much an exam (0 to 10) has to come out better: the judge itself wavers by about that much
 TRIALS = 3               # practice rounds between two exams
 OWN = 8                  # after this many pieces of training it practises once with a sentence of its own
+LOOPS, DECENT = 3, 7.5   # training on a video ends after so many loops, or after two with this mark (0 to 10; the first 232 rounds came to 8.0 on average)
 MOST = 12                # rules in the book: more are not followed
 W, H = style.W, style.H
 
@@ -50,7 +51,7 @@ def home() -> Path:
 
 
 def state() -> dict:
-    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "worth": {}, "sense": {}, "base": None, "turn": 0}
+    s = {"rules": list(START), "hand": {}, "trial": [], "refused": [], "practice": [], "exams": [], "ideas": {}, "worth": {}, "sense": {}, "base": None, "turn": 0, "times": None, "loops": {}}
     return s | (edits.read(home() / "state.json") or {})
 
 
@@ -194,9 +195,15 @@ def lines(W: list[list]) -> list[tuple[float, float, list[list]]]:
     return out
 
 
-def kinds(video: Path) -> list[str]:
+def size_of(shape: str) -> tuple[int, int]:
+    """The small picture everything is measured on."""
+    return (H, W) if shape == "tall" else (W, H)
+
+
+def kinds(video: Path, shape: str = "wide") -> list[str]:
     """What is on screen, once a second."""
-    find = style._faces()
+    W, H = size_of(shape)
+    find = style._faces(W, H)
     cmd = [ffmpeg.require("ffmpeg"), "-v", "error", "-skip_frame", "nokey", "-i", str(video), "-an", "-vf", f"fps=1,scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:-1:-1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
     out = []
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, creationflags=ffmpeg._CREATE_NO_WINDOW) as r:
@@ -205,20 +212,21 @@ def kinds(video: Path) -> list[str]:
     return out
 
 
-def pictures(video: Path, a: float, b: float, n: int = 24) -> list[np.ndarray]:
+def pictures(video: Path, a: float, b: float, n: int = 24, shape: str = "wide") -> list[np.ndarray]:
+    W, H = size_of(shape)
     cmd = [ffmpeg.require("ffmpeg"), "-v", "error", "-ss", f"{a:.2f}", "-t", f"{b - a:.2f}", "-i", str(video), "-an", "-vf", f"fps={n / (b - a):.4f},scale={W}:{H}", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
     r = subprocess.run(cmd, capture_output=True, creationflags=ffmpeg._CREATE_NO_WINDOW).stdout
     k = len(r) // (W * H * 3)
     return list(np.frombuffer(r[:k * W * H * 3], np.uint8).reshape(k, H, W, 3)[:n])
 
 
-def gather(video: Path, name: str, tell=lambda k: None, title: str = "") -> list[dict]:
+def gather(video: Path, name: str, tell=lambda k: None, title: str = "", shape: str = "wide") -> list[dict]:
     """The moments of a video in which a graphic explains a spoken sentence, spread over its length. Worked out once."""
     f = home() / f"{name}.json"
     if (L := edits.read(f)) is not None:
         return L
     doing.say("Taking moments out of a video you like", title)
-    K = kinds(video)
+    K = kinds(video, shape)
     S = [q for w in words_of(video, stretches(K), tell) for q in lines(w)]
     drawn = lambda a, b: np.mean([k in ("graphic", "screen") for k in K[int(a):int(b) + 1]] or [0])
     good = [s for s in S if drawn(s[0], s[1]) > 0.85]
@@ -226,9 +234,9 @@ def gather(video: Path, name: str, tell=lambda k: None, title: str = "") -> list
     L = []
     for i in range(min(EACH, len(good))):
         a, b, ws = good[int(i * step)]
-        m = measure(pictures(video, a, b), b - a, True)
+        m = measure(pictures(video, a, b, shape=shape), b - a, True)
         if m and 0.08 < m["fill"] < 0.8:  # more than that is filmed footage
-            L.append({"id": f"{name}-{int(a)}", "video": str(video), "a": a, "b": round(b + 0.35, 2), "line": " ".join(w[0] for w in ws), "words": [[w[0], round(w[1] - a, 2)] for w in ws], "is": m})
+            L.append({"id": f"{name}-{int(a)}", "video": str(video), "a": a, "b": round(b + 0.35, 2), "line": " ".join(w[0] for w in ws), "words": [[w[0], round(w[1] - a, 2)] for w in ws], "shape": shape, "is": m})
     home().mkdir(parents=True, exist_ok=True)
     edits.write(f, L)
     doing.result(f"{len(L)} moments")
@@ -241,8 +249,9 @@ def measure(pics: list[np.ndarray], sec: float, face: bool = False) -> dict | No
     import cv2
     if len(pics) < 6:
         return None
-    keep = np.ones((9, 16), bool)
-    find = style._faces() if face else None
+    down, across = pics[0].shape[0] // 20, pics[0].shape[1] // 20  # squares of 20 points
+    keep = np.ones((down, across), bool)
+    find = style._faces(20 * across, 20 * down) if face else None
     if find is not None:  # the speaker in the corner always moves and is no graphic
         for p in pics[::4]:
             _, L = find.detect(p)
@@ -251,7 +260,7 @@ def measure(pics: list[np.ndarray], sec: float, face: bool = False) -> dict | No
                 keep[max(0, int((y - h) / 20)):int((y + 2.2 * h) / 20) + 1, max(0, int((x - w) / 20)):int((x + 2 * w) / 20) + 1] = False
     if keep.sum() < 50:
         return None
-    cells = lambda a: a.reshape(9, 20, 16, 20).transpose(0, 2, 1, 3).reshape(9, 16, -1)
+    cells = lambda a: a.reshape(down, 20, across, 20).transpose(0, 2, 1, 3).reshape(down, across, -1)
     fill, detail, colour, span, change = [], [], [], [], []
     before = None
     for p in pics:
@@ -279,6 +288,12 @@ def usual(L: list[dict]) -> dict[str, list[float]]:
     return {k: [round(float(q), 4) for q in np.percentile([m["is"][k] for m in L], [10, 25, 75, 90])] for k in L[0]["is"]} if L else {}
 
 
+def yardsticks(L: list[dict]) -> dict[str, dict[str, list[float]]]:
+    """Wide videos are measured against wide ones and upright ones against reels, as soon as there are enough of that shape to say what is usual."""
+    by = {s: [m for m in L if m.get("shape", "wide") == s] for s in ("wide", "tall")}
+    return {s: usual(q if len(q) >= 4 else L) for s, q in by.items()}
+
+
 def like(m: dict | None, u: dict[str, list[float]]) -> float:
     """0 to 10: how much it measures like them. Inside their middle half is full marks."""
     if not m or not u:
@@ -292,15 +307,91 @@ def like(m: dict | None, u: dict[str, list[float]]) -> float:
     return round(10 * float(np.mean(out)), 2)
 
 
+# ---- when it is enough ------------------------------------------------------------------------------------------------
+def times(s: dict) -> dict[str, int]:
+    """How often each moment was trained on. Counted by itself: the list of rounds only keeps the latest."""
+    if s.get("times") is None:
+        s["times"] = {}
+        for r in s["practice"]:
+            s["times"][r["id"]] = s["times"].get(r["id"], 0) + 1
+    return s["times"]
+
+
+def loops(s: dict, L: list[dict]) -> int:
+    """One loop: every moment of a video trained on once. L: its moments."""
+    t, base = times(s), (s["loops"].get(L[0]["video"]) or {}).get("base", {})
+    return min(t.get(m["id"], 0) - base.get(m["id"], 0) for m in L)
+
+
+def mark_of(s: dict, L: list[dict]) -> float | None:
+    """The average of a video's latest loop."""
+    ids = {m["id"] for m in L}
+    q = [r["mark"] for r in s["practice"] if r["id"] in ids][-len(L):]
+    return round(float(np.mean(q)), 2) if q else None
+
+
+def finished(s: dict, L: list[dict]) -> bool:
+    """As many loops as were asked for; by itself two when the mark is decent by then, else three, however it came out."""
+    n, want = loops(s, L), (s["loops"].get(L[0]["video"]) or {}).get("want")
+    return n >= want if want else n >= LOOPS or n >= 2 and (mark_of(s, L) or 0) >= DECENT
+
+
+def usable(s: dict, creators: list[dict]) -> tuple[list[dict], list[dict]] | None:
+    """(to train on, for the exam) of these videos, or None while something still has to be looked at."""
+    A = [m for c in creators for m in edits.read(home() / f"{c['id']}.json") or []]
+    if any(not (home() / f"{c['id']}.json").is_file() for c in creators) or any(m["id"] not in s["worth"] or s["worth"][m["id"]] >= 7 and m["id"] not in s["sense"] for m in A):
+        return None
+    return split([m for m in A if s["worth"][m["id"]] >= 7 and s["sense"][m["id"]]])
+
+
+def by_video(L: list[dict]) -> dict[str, list[dict]]:
+    out: dict[str, list[dict]] = {}
+    for m in L:
+        out.setdefault(m["video"], []).append(m)
+    return out
+
+
+def todo(creators: list[dict]) -> bool:
+    """Is there a video whose loops are not done? Known without waking the AI."""
+    s = state()
+    q = usable(s, creators)
+    if q is None:
+        return True
+    return len(q[1]) >= 3 and any(not finished(s, L) for L in by_video(q[0]).values())
+
+
+def again(creators: list[dict], want: int | None = None) -> int:
+    """Train again on these videos: their loops are counted from here."""
+    s = state()
+    t = times(s)
+    for c in creators:
+        L = edits.read(home() / f"{c['id']}.json") or []
+        s["loops"][c["path"]] = {"base": {m["id"]: t.get(m["id"], 0) for m in L}, "want": want, "begun": mark_of(s, L) if L else None}
+    save(s)
+    return len(creators)
+
+
+def table(creators: list[dict]) -> dict[str, dict]:
+    """For the page: how far each video is. id -> {loops, want, finished, mark, begun, moments}"""
+    s = state()
+    q = usable(s, creators)
+    V = by_video(q[0]) if q else {}
+    out = {}
+    for c in creators:
+        L, k = V.get(c["path"]), s["loops"].get(c["path"]) or {}
+        out[c["id"]] = {"loops": loops(s, L), "want": k.get("want"), "finished": finished(s, L), "mark": mark_of(s, L), "begun": k.get("begun"), "moments": len(L)} if L else {"loops": 0, "want": k.get("want"), "finished": bool(q), "mark": None, "begun": None, "moments": 0}
+    return out
+
+
 # ---- one design, and how it compares ----------------------------------------------------------------------------------
 def draw(name: str, plan: dict, m: dict, folder: Path, hand_: dict | None = None) -> tuple[list[str], Path | None, dict | None]:
     import cv2
     from . import invent, motion
-    p = {**plan, "hand": hand() if hand_ is None else hand_}
-    shot = motion.Shot("studio", {"plan": p, "words": m["words"], "corner": True}, round(m["b"] - m["a"], 2), "wide", "full", False, motion.theme())
+    p, shape = {**plan, "hand": hand() if hand_ is None else hand_}, m.get("shape", "wide")
+    shot = motion.Shot("studio", {"plan": p, "words": m["words"], "corner": invent.corner("full", shape)}, round(m["b"] - m["a"], 2), shape, "full", False, motion.theme())
     faults, sheet = invent.look([(name, shot)], folder, more=24)[name]
     pics = [cv2.imread(str(folder / f"{name}.{k}.png")) for k in range(6, 30)] if sheet else []
-    return faults, sheet, measure([cv2.resize(q, (W, H), interpolation=cv2.INTER_AREA) for q in pics if q is not None], m["b"] - m["a"])
+    return faults, sheet, measure([cv2.resize(q, size_of(shape), interpolation=cv2.INTER_AREA) for q in pics if q is not None], m["b"] - m["a"])
 
 
 def everything() -> list[dict]:
@@ -311,7 +402,7 @@ def near(folder: Path, name: str, sec: float) -> float | None:
     """How much a design that was just drawn (with 24 further pictures) measures like the videos the user likes. None while there are none."""
     import cv2
     s = state()["worth"]
-    u = usual([m for m in everything() if s.get(m["id"], 10) >= 7])
+    u = usual([m for m in everything() if s.get(m["id"], 10) >= 7 and m.get("shape", "wide") == "wide"])
     pics = [cv2.imread(str(folder / f"{name}.{k}.png")) for k in range(6, 30)] if u else []
     pics = [cv2.resize(q, (W, H), interpolation=cv2.INTER_AREA) for q in pics if q is not None]
     return like(measure(pics, sec), u) if len(pics) >= 6 else None
@@ -344,13 +435,13 @@ def compare(b, m: dict, ours: Path, seed: int) -> dict:
     return {"us": mark(us), "them": mark(them), "won": (got["better"] == "second") == flip, "why": " ".join(got["why"].split())}
 
 
-def attempt(b, m: dict, book: list[str], u: dict, idea: str, folder: Path, name: str, seed: int) -> dict:
+def attempt(b, m: dict, book: list[str], u: dict[str, dict], idea: str, folder: Path, name: str, seed: int) -> dict:
     """One design for one moment with the given rules, measured and compared."""
     from . import invent
     at = _run.get("done", 0)
     doing.say("Designing a moment from a video you like, without looking at it", idea)
     try:
-        plan = invent.sketch(b, m["line"], round(m["b"] - m["a"], 2), idea, book, seed)
+        plan = invent.sketch(b, m["line"], round(m["b"] - m["a"], 2), idea, book, seed, m.get("shape", "wide"))
     except ValueError:
         tick(to=at + 3)
         return {"mark": 0.0, "like": 0.0, "us": 0.0, "them": 0.0, "won": False, "why": "", "faults": ["the plan was too long"], "plan": None, "sheet": None}
@@ -365,7 +456,7 @@ def attempt(b, m: dict, book: list[str], u: dict, idea: str, folder: Path, name:
     doing.say("Comparing it with theirs", "without being told which is which")
     c = compare(b, m, sheet, seed)
     tick(to=at + 3)
-    near = like(is_, u)
+    near = like(is_, u[m.get("shape", "wide")])
     mark = round(max(0.0, 0.45 * near + 0.55 * c["us"] - 0.5 * min(4, len(bad))), 2)
     doing.result(f"{mark} out of 10; like theirs {near}, ours {c['us']}, theirs {c['them']}")
     return {"mark": mark, "like": near, **c, "faults": bad, "plan": plan, "sheet": str(sheet), "is": is_}
@@ -468,11 +559,10 @@ def source_of(m: dict) -> str:
 def practise(b, s: dict, L: list[dict], u: dict) -> dict:
     from . import invent, learn
     pick = random.Random(f"{s['turn']}{time.time()}")
-    times = {}
-    for r in s["practice"]:
-        times[r["id"]] = times.get(r["id"], 0) + 1
-    fewest = min(times.get(m["id"], 0) for m in L)
-    m = pick.choice([m for m in L if times.get(m["id"], 0) == fewest])
+    t, base = times(s), {k: v for q in s["loops"].values() for k, v in q["base"].items()}
+    had = lambda m: t.get(m["id"], 0) - base.get(m["id"], 0)
+    fewest = min(map(had, L))
+    m = pick.choice([m for m in L if had(m) == fewest])
     doing.source(source_of(m))
     doing.say("Thinking of ideas for a moment", m["line"][:120])
     idea = pick.choice(invent.think(b, m["line"])["ideas"])
@@ -482,6 +572,7 @@ def practise(b, s: dict, L: list[dict], u: dict) -> dict:
     learn.mistakes(r["faults"])
     if r["why"] and not r["won"]:
         s["trial"] = [*s["trial"], r["why"]][-24:]
+    t[m["id"]] = t.get(m["id"], 0) + 1
     s["practice"].append({"at": time.strftime("%Y-%m-%d %H:%M"), "id": m["id"], **{q: r[q] for q in ("mark", "like", "us", "them", "won", "sheet")}, "theirs": str(sheet_of(m)), "faults": len(r["faults"])})
     return r
 
@@ -536,7 +627,10 @@ def step(b, creators: list[dict]) -> str:
     L, exam = split(A)
     if len(exam) < 3:
         return ""
-    u = usual(A)
+    L = [m for q in by_video(L).values() if not finished(s, q) for m in q]
+    if not L:
+        return ""  # every video has had its loops
+    u = yardsticks(A)
     what = "exam" if s["turn"] % (TRIALS + 1) == TRIALS else "practice"
     if what == "practice":
         begin("practice", title=f"Training round {s['turn'] % (TRIALS + 1) + 1} of {TRIALS}")

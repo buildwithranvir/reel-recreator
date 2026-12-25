@@ -665,10 +665,10 @@ def dress(mode: str, seed: int, n: int) -> list[tuple[str, str]]:
     return [("colour" if k % 4 == 2 else main, letters) for k in range(n)]
 
 
-def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int) -> dict:
+def sketch(b, line: str, dur: float, idea: str, book: list[str], seed: int, shape: str = "wide") -> dict:
     """One design of one idea in one go, with the given rules: what the training compares."""
     pick = random.Random(f"{seed}{line}")
-    craft = SCRIPT + learn.advice("full", book) + teach(pick, 4)
+    craft = SCRIPT + learn.advice("full", book, shape) + teach(pick, 4)
     p = tidy(b.ask(craft, f'SPOKEN: "{line}"\nLENGTH: {dur:.1f} s\nIDEA: {idea}', schema=script_schema(line), heat=0.45, most=2400, seed=seed % 10000), line)
     p["world"] = pick.choice(list(motion.WORLDS))
     p["ground"], p["letters"] = "night" if motion.WORLDS[p["world"]][1] == "dark" else "paper", motion.WORLDS[p["world"]][3]

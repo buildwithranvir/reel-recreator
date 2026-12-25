@@ -25,6 +25,7 @@ import Problem from "./components/Problem";
 import Shell from "./components/Shell";
 import { Library } from "./panels";
 import ReportCard from "./components/ReportCard";
+import Loops from "./editor/Loops";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
@@ -129,7 +130,7 @@ export default function Train() {
                         ? "Add a reel and it starts by itself."
                         : !t.clips
                           ? "Add some of your clips too."
-                          : "It has got all it can from these reels. Add more to keep it improving."}
+                          : "Every reel has had its loops, so it stopped by itself. Add a reel, or press Train again."}
               </p>
               {t.now && (
                 <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15">
@@ -165,6 +166,14 @@ export default function Train() {
                 {t.status === "paused" ? "Resume" : "Pause"}
               </button>
             )}
+          </section>
+        )}
+
+        {t && t.reels.length > 0 && (
+          <section className="mt-5 rounded-[26px] bg-white p-5 lg:p-7">
+            <h2 className="title">Training loops</h2>
+            <p className="mb-3 mt-1 max-w-[68ch] text-soft">One loop: the copier recreates a reel once with your clips and compares. It stops by itself after two loops with a score of 80, or after three.</p>
+            <Loops of="reels" act={act} go={api.trainAgain} L={t.reels.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
           </section>
         )}
 

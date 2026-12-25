@@ -14,9 +14,9 @@ import Watch from "./editor/Watch";
 import Working from "./editor/Working";
 
 const AREAS = {
-  videos: ["My videos", ""],
-  reels: ["Reels", "Paste reels you love. It downloads and studies them by itself, and your upright videos follow their style."],
-  creators: ["Long videos", "Add long videos whose editing you love. Your wide videos follow their style."],
+  videos: ["My reels", ""],
+  reels: ["Learns from", "Paste reels you love. It studies them by itself, and you can have any of them made again with you in it."],
+  creators: ["Learns from", "Add YouTube videos whose editing you love. Gemma trains on them, and your wide videos follow their style."],
   brand: ["My brand", "Set this once. Every video uses it, and it saves by itself."],
   ai: ["The AI", "Gemma designs your videos on this laptop, for free. Your clips and words never leave it."],
 } as const;
@@ -156,7 +156,7 @@ export default function ReelEditor() {
               {d.videos.length > 0 && <Rack videos={d.videos} on={v ? on : "new"} fresh={fresh.filter((x) => x !== on)} pick={pick} />}
               <div className="on-ink min-w-0 rounded-[26px] bg-ink text-white">
                 {!v ? (
-                  <MakeVideo d={d} act={act} busy={busy("clips")} onAdd={(f) => add("clips", f)} onChoose={() => choose("clips")} choice={choice} setChoice={(c) => (keepChoice(c), setChoice(c))} making={now?.name ?? null} />
+                  <MakeVideo d={d} act={act} busy={busy("clips")} onAdd={(f) => add("clips", f)} onChoose={() => choose("clips")} reelBusy={busy("reels")} onReel={() => choose("reels")} choice={choice} setChoice={(c) => (keepChoice(c), setChoice(c))} making={now?.name ?? null} />
                 ) : v === now ? (
                   <Guard key={`${v.id}w`} what="The progress"><Working v={v} act={act} clips={d.clips} /></Guard>
                 ) : (

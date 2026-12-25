@@ -446,8 +446,8 @@ def test_training_order_and_stopping(home):
     assert t._next().name == "c.mp4"
     done(trainer.home() / "reels" / "c.mp4", 90)
     done(trainer.home() / "reels" / "c.mp4", 90)
-    assert t._next() is None and t.again("a.mp4") and t._next() == a  # Train again: that one, and only that one
-    assert not t.again("nope.mp4")
+    assert t._next() is None and t.again(["a.mp4"]) and t._next() == a  # Train again: that one, and only that one
+    assert not t.again(["nope.mp4"])
     t.pause(True)
     assert t._next() is None and t.public()["status"] == "paused"
 
@@ -956,3 +956,13 @@ def test_the_report_card_has_its_own_address(client):
     got = client.get("/api/training/judge/none.mp4")
     assert got.status_code == 404 and "edit" in got.json()["detail"]
     assert client.get("/api/jobs/nope/judge").status_code == 404
+
+
+def test_an_exact_number_of_loops_for_one_reel_or_all(client, home):
+    from reelforge.editor import trainer
+    assert not trainer.finished({"passes": 4, "best": 99, "want": 5}) and trainer.finished({"passes": 5, "best": 1, "want": 5})
+    assert not trainer.finished({"passes": 14, "base": 10, "want": 5}) and trainer.finished({"passes": 11, "base": 10, "want": 1})
+    h = {"X-ReelForge": "1"}
+    assert client.post("/api/training/again", json={"loops": 11}, headers=h).status_code == 400
+    assert client.post("/api/training/again", json={"reels": ["nope.mp4"], "loops": 2}, headers=h).json() == {"reels": 0}
+    assert client.post("/api/director/learning/again", json={"videos": [], "loops": 3}, headers=h).json() == {"videos": 0}

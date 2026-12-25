@@ -140,3 +140,76 @@ def test_a_changed_drawing_engine_makes_the_exam_start_afresh(monkeypatch):
     s["trial"] = ["x"]
     train.examine(None, s, exam, {})
     assert sat[3:] == ["base", "trial"]
+
+
+# ---- it stops by itself ------------------------------------------------------------------------------------------------
+def trained(s, m, mark):
+    train.times(s)[m["id"]] = train.times(s).get(m["id"], 0) + 1
+    s["practice"].append({"id": m["id"], "mark": mark})
+
+
+@pytest.mark.parametrize("mark,loops", [(8.0, 2), (5.0, 3)])
+def test_training_on_a_video_ends_after_two_good_loops_or_three(mark, loops):
+    s, L = train.state(), [moment(i) for i in range(4)]
+    for n in range(loops):
+        assert not train.finished(s, L), n
+        for m in L:
+            trained(s, m, mark)
+    assert train.finished(s, L) and train.loops(s, L) == loops
+
+
+@pytest.mark.parametrize("want", [1, 5])
+def test_an_exact_number_of_loops_is_carried_out_exactly(want):
+    L, c = [moment(i) for i in range(3)], {"id": "one", "path": "v"}
+    train.edits.write(train.home() / "one.json", L)
+    train.again([c], want)
+    s = train.state()
+    for n in range(want):
+        assert not train.finished(s, L)
+        for m in L:
+            trained(s, m, 9.9)
+    assert train.finished(s, L)
+
+
+def test_it_stays_finished_after_a_restart_and_only_a_new_video_wakes_it():
+    A, B = [moment(i) for i in range(9)], [moment(i, "w") for i in range(9)]
+    a, b = {"id": "a", "path": "v"}, {"id": "b", "path": "w"}
+    train.edits.write(train.home() / "a.json", A)
+    s = train.state()
+    for m in [*A, *B]:
+        s["worth"][m["id"]], s["sense"][m["id"]] = 8, True
+    for m in A:
+        for _ in range(3):
+            trained(s, m, 5)
+    train.save(s)
+    assert not train.todo([a])
+    train.edits.write(train.home() / "b.json", B)
+    assert train.todo([a, b]) and train.table([a, b])["a"]["finished"] and not train.table([a, b])["b"]["finished"]
+    train.again([a])
+    assert train.todo([a]) and train.table([a])["a"]["loops"] == 0
+
+
+def test_a_step_leaves_finished_videos_alone(monkeypatch):
+    A = [moment(i) for i in range(9)]
+    train.edits.write(train.home() / "a.json", A)
+    s = train.state()
+    for m in A:
+        s["worth"][m["id"]], s["sense"][m["id"]] = 8, True
+        for _ in range(3):
+            trained(s, m, 5)
+    train.save(s)
+    monkeypatch.setattr(train, "practise", lambda *a: pytest.fail("this video has had its loops"))
+    assert train.step(None, [{"id": "a", "path": "v"}]) == ""
+
+
+def test_upright_reels_are_measured_upright_and_against_reels():
+    empty = np.full((320, 180, 3), 20, np.uint8)
+    full = empty.copy()
+    full[60:260:8, 40:140] = 230
+    m = train.measure([empty if i % 2 else full for i in range(24)], 6)
+    assert m["fill"] > 0.1 and m["moves"] == 1
+    wide, tall = [moment(i) for i in range(12)], [moment(i + 40, "r") | {"shape": "tall"} for i in range(5)]
+    u = train.yardsticks(wide + tall)
+    assert u["wide"] == train.usual(wide) and u["tall"] == train.usual(tall)
+    u = train.yardsticks(wide + tall[:2])  # two are too few to say what is usual in reels
+    assert u["tall"] == train.usual(wide + tall[:2])

@@ -34,6 +34,11 @@ export default function Creators({ to, d, busy, onAdd, onChoose, act }: { to: "c
         const f = [...e.dataTransfer.files];
         if (f.length && !busy) onAdd(f);
       }}>
+      <nav aria-label="What it learns from" className="mb-5 flex gap-2">
+        {([["reels", "Reels"], ["creators", "YouTube videos"]] as const).map(([k, name]) => (
+          <a key={k} href={`#/editor/${k}`} aria-current={k === to ? "page" : undefined} className={`press rounded-xl px-4 py-2 font-semibold ${k === to ? "bg-ink text-white" : "bg-white hover:bg-white/70"}`}>{name} <span className="font-normal tabular-nums opacity-75">{d[k].length}</span></a>
+        ))}
+      </nav>
       <div className={`on-ink rounded-[26px] bg-ink p-5 text-white lg:p-7 ${over ? "outline-4 -outline-offset-4 outline-sun" : ""}`}>
         <form className="flex items-start gap-2" onSubmit={(e) => (e.preventDefault(), send())}>
           {tall ? <textarea aria-label={say.label} data-testid="reel-links" spellCheck={false} rows={3} className={`${look} py-3`} placeholder={say.hold} value={text} onChange={(e) => setText(e.target.value)} />

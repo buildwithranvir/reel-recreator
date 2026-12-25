@@ -38,15 +38,18 @@ def clip_id(p: Path) -> str:
 
 
 def clips() -> dict[str, Path]:
+    """All clips of the user: those put in on the page (their list is kept by director/shelf.py) and the ones from before."""
+    from ..director import shelf
+
     out: dict[str, Path] = {}
     seen: set[tuple] = set()
-    for d in reversed(folders()):  # the user's own folders first: a copy in the app may be deleted
-        for p in sorted(d.rglob("*")):
-            if p.suffix.lower() in VIDEO and p.is_file():
-                same = (p.stat().st_size, _head(p))
-                if same not in seen:  # a copy of a clip is not another clip
-                    seen.add(same)
-                    out[clip_id(p)] = p
+    listed = [Path(x["path"]) for x in shelf.CLIPS.items()]
+    for p in [*listed, *(p for d in reversed(folders()) for p in sorted(d.rglob("*")))]:  # the user's own folders first: a copy in the app may be deleted
+        if p.suffix.lower() in VIDEO and p.is_file():
+            same = (p.stat().st_size, _head(p))
+            if same not in seen:  # a copy of a clip is not another clip
+                seen.add(same)
+                out[clip_id(p)] = p
     return out
 
 

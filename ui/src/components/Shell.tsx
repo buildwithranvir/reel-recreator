@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { api, type Going } from "../api";
 
 const GROUPS = [
-  [null, [["videos", "#/", "My videos"]]],
-  ["It learns from", [["reels", "#/editor/reels", "Reels"], ["creators", "#/editor/creators", "Long videos"]]],
-  ["Set up", [["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "The AI"]]],
-  ["Copy a reel", [["recreate", "#/recreate", "Recreate"], ["train", "#/train", "Its training"]]],
+  [null, [["videos", "#/", "My reels"], ["reels", "#/editor/reels", "Learns from"], ["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "The AI"]]],
 ] as const;
+/** Pages that belong to one of the four. */
+const UNDER: Partial<Record<At, At>> = { creators: "reels", recreate: "videos", train: "ai" };
 export type At = "videos" | "reels" | "creators" | "brand" | "ai" | "recreate" | "train";
 
 /** The frame of every page: one menu, one line about what runs, and below the title one thing to do. */
 export default function Shell({ at, title, about, action, children, ...rest }: { at: At; title: string; about?: string; action?: React.ReactNode } & Omit<React.HTMLAttributes<HTMLDivElement>, "title">) {
   const [open, setOpen] = useState(false); // the menu on a small screen
   useEffect(() => setOpen(false), [at]);
+  const main = UNDER[at] ?? at;
   return (
     <div className="room min-h-full lg:grid lg:grid-cols-[216px_minmax(0,1fr)]" {...rest}>
       <header className="bg-side px-5 py-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:px-4 lg:py-6">
@@ -25,8 +25,8 @@ export default function Shell({ at, title, about, action, children, ...rest }: {
             <div key={name ?? ""} role="group" aria-label={name ?? undefined}>
               {name && <p aria-hidden className="mb-1 px-3 text-[15px] text-soft">{name}</p>}
               {L.map(([k, href, label]) => (
-                <a key={k} href={href} aria-current={k === at ? "page" : undefined} onClick={() => setOpen(false)}
-                  className={`press block rounded-xl px-3 py-2 text-[17px] font-semibold ${k === at ? "bg-ink text-white" : "hover:bg-white/70"}`}>{label}</a>
+                <a key={k} href={href} aria-current={k === main ? "page" : undefined} onClick={() => setOpen(false)}
+                  className={`press block rounded-xl px-3 py-2 text-[17px] font-semibold ${k === main ? "bg-ink text-white" : "hover:bg-white/70"}`}>{label}</a>
               ))}
             </div>
           ))}

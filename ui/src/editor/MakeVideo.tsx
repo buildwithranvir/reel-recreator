@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Brand, type Director, type ShelfItem, type VideoShape } from "../api";
 import { hasFiles, plain, Plus, SHAPES, Tick, time, type Act } from "./bits";
 import { useFlip } from "./motion";
+import ReelPick from "./ReelPick";
 
 export interface Choice {
   shapes: VideoShape[];
@@ -9,6 +10,8 @@ export interface Choice {
   start: boolean;
   end: boolean;
   beat: boolean;
+  /** the reel that is made again */
+  like?: string | null;
 }
 const KEY = "reel-editor.screens";
 /** The screens and the beat stay as they were chosen last time. */
@@ -32,7 +35,7 @@ export function keepChoice(c: Choice) {
 const LOOKS: Record<NonNullable<ShelfItem["shape"]>, string> = { wide: "wide", tall: "tall", square: "square" };
 
 /** Your clips as one strip of film, what goes into the video, and the button. */
-export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setChoice, making }: {
+export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setChoice, making, reelBusy, onReel }: {
   d: Director;
   act: Act;
   busy: string | null;
@@ -41,10 +44,14 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
   choice: Choice;
   setChoice: (c: Choice) => void;
   making: string | null;
+  reelBusy: string | null;
+  onReel: () => void;
 }) {
   const [over, setOver] = useState(false);
   const talking = d.clips.filter((c) => c.kind !== "extra");
   const extra = d.clips.filter((c) => c.kind === "extra");
+  const reel = d.reels.find((r) => r.id === choice.like && !r.missing && !r.problem) ?? null;
+  const pick = <ReelPick d={d} act={act} on={reel?.id ?? null} set={(like) => setChoice({ ...choice, like })} busy={reelBusy} onChoose={onReel} />;
   const usable = d.clips.filter((c) => c.kind === "talking" && !c.missing);
   const raw = usable.reduce((n, c) => n + (c.seconds ?? 0), 0);
   const flip = (s: VideoShape) => setChoice({ ...choice, shapes: choice.shapes.includes(s) ? choice.shapes.filter((x) => x !== s) : [...choice.shapes, s] });
@@ -54,7 +61,7 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
       ? "Add a clip of you talking first."
       : d.clips.some((c) => !c.ready)
         ? "Your new clips are still being looked at. This takes a moment."
-        : !choice.shapes.length
+        : !reel && !choice.shapes.length
           ? "Choose YouTube, Reels or both."
           : null;
   const drop = {
@@ -72,20 +79,14 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
     return (
       <section className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-x-10 gap-y-7 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8" aria-labelledby="make-h" data-testid="make" {...drop}>
         <div className="self-center py-2 lg:pl-4">
-          <h2 id="make-h" className="display text-[clamp(34px,4.4vw,60px)]">Make your first video</h2>
-          <ol className="mt-7 space-y-3 text-[18px]">
-            {["Film yourself talking. Mistakes are fine", "Drop the clips here", "Press one button and wait", "Watch it, and say what to change"].map((s, i) => (
-              <li key={s} className="flex items-center gap-3">
-                <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[15px] font-semibold tabular-nums ${i ? "bg-white/15" : "bg-mint text-ink"}`}>{i + 1}</span>
-                {s}
-              </li>
-            ))}
-          </ol>
+          <h2 id="make-h" className="display text-[clamp(34px,4.4vw,60px)]">Any reel, with you in it</h2>
+          <p className="mb-7 mt-4 max-w-[46ch] text-[18px]">Choose a reel, add your clips, press one button.</p>
+          {pick}
         </div>
         <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} className={`press flex min-h-[300px] flex-col items-center justify-center rounded-[20px] px-6 py-10 text-center text-ink lg:min-h-[min(60vh,520px)] ${over ? "bg-white" : "bg-sun hover:bg-white"}`}>
           <Plus className="h-20 w-20" />
           <span className="display mt-5 text-[clamp(28px,3.2vw,44px)]">{busy ?? (over ? "Let go" : "Drop your clips here")}</span>
-          {!busy && <span className="mt-2 max-w-[38ch]">or click to choose them. Chosen files stay where they are, dropped files are copied.</span>}
+          {!busy && <span className="mt-2 max-w-[38ch]">You talking, extra shots and screen recordings, all together. They are sorted by themselves.</span>}
         </button>
       </section>
     );
@@ -94,7 +95,8 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
     <section className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(320px,372px)]" aria-labelledby="make-h" data-testid="make" {...drop}>
       <div className="@container min-w-0 p-5 lg:p-7">
         <h2 id="make-h" className="display text-[clamp(26px,2.8vw,38px)]">New video</h2>
-        {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does.</p>}
+        <div className="mt-5">{pick}</div>
+        {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does, or <a className="link text-white" href="#/recreate">use the reel’s own song and cuts</a>.</p>}
         <Lane title="You talking" hint="In the order you say it. Leave your mistakes in: if you say a line three times, the best one is kept." L={talking} all={d.clips} act={act} big testid="talking"
           end={
             <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"
@@ -102,25 +104,39 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
               {busy ? <span className="text-[15px]" role="status">{busy}</span> : <><Plus className="h-6 w-6 @[560px]:mb-1.5" />{over ? "Let go" : "Add clips"}</>}
             </button>
           } />
-        <Lane title="Extra clips" hint="Shown over your voice where they fit what you say." L={extra} all={d.clips} act={act} testid="extra"
+        <Lane title="Extra clips" hint={reel ? "Your screen recordings and shots stand where the reel shows its own." : "Shown over your voice where they fit what you say."} L={extra} all={d.clips} act={act} testid="extra"
           none="None yet. Film your laptop, your hands typing, or an AI tool on screen, and add it above." />
-        <h3 className="title mt-8">What happens when you press the button</h3>
+        <details className="fold mt-8">
+        <summary className="text-[18px]">What happens when you press the button</summary>
         <ol className="mt-3 grid gap-x-8 gap-y-3 @[560px]:grid-cols-2">
-          {([
+          {(reel ? ([
+            ["It reads the reel", "Every card, logo and subtitle is measured: where, when, how large, which colour."],
+            ["It cuts your clips", "Pauses, mistakes and repeated lines go out."],
+            ["It matches", "Your lines are matched to the reel’s, so each thing comes when you say it."],
+            ["It builds", "Everything is drawn again in its place, and compared with the original."],
+          ] as const) : ([
             ["It listens", "Every word is written down with its exact time."],
             ["It cuts", "Pauses, mistakes and repeated lines go out."],
             ["It designs", "New graphics are invented for what you say. This takes the longest."],
             ["It finishes", `Picture and sound are put together${choice.subtitles ? ", subtitles go on" : ""}, and the result is checked.`],
-          ] as const).map(([a, x], i) => (
+          ] as const)).map(([a, x], i) => (
             <li key={a} className="flex gap-3">
               <span aria-hidden className="display w-5 shrink-0 text-[22px] text-mint">{i + 1}</span>
               <span><b className="font-semibold">{a}.</b> <span className="text-white/75">{x}</span></span>
             </li>
           ))}
         </ol>
+        </details>
       </div>
 
       <div className="flex min-w-0 flex-col rounded-b-[26px] bg-raised p-5 [&_button]:scroll-mb-40 [&_label]:scroll-mb-40 lg:rounded-l-none lg:rounded-r-[26px] lg:p-6">
+        {reel ? (
+          <div className="mb-6" data-testid="like-chosen">
+            <h3 className="title">Made after this reel</h3>
+            <video key={reel.id} controls playsInline preload="none" poster={api.directorThumb("reels", reel.id)} src={api.reelFilm(reel.id)} className={`mt-2.5 w-full rounded-xl bg-black object-contain ${reel.shape === "tall" ? "max-h-[44vh]" : "aspect-video"}`} />
+            <p className="mt-3 text-white/75">Shape, subtitles, opening and ending are the reel’s. The creator’s face, voice, name and own logo stay out; yours stand there.</p>
+          </div>
+        ) : <>
         <fieldset>
           <legend className="title">Make it for</legend>
           <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -147,9 +163,10 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
           </div>
           {usable.length > 0 && <Hear clips={usable.map((c) => c.name).join()} />}
         </fieldset>
+        </>}
         <div className="sticky bottom-0 -mx-5 -mb-5 mt-auto rounded-b-[26px] bg-raised px-5 pb-5 pt-4 lg:-mx-6 lg:-mb-6 lg:rounded-bl-none lg:px-6 lg:pb-6 low:pb-3 low:pt-3">
-          <button type="button" className="go press h-14 w-full rounded-2xl text-[20px]" data-testid="make-go" disabled={!!why} onClick={() => act(api.makeVideo(choice))}>Make the video</button>
-          <p className="mt-2.5 text-[15px] text-white/75" role="status">{why ?? `${long(raw * choice.shapes.length)} You can close this page while it works.`}</p>
+          <button type="button" className="go press h-14 w-full rounded-2xl text-[20px]" data-testid="make-go" disabled={!!why} onClick={() => act(api.makeVideo({ ...choice, like: reel?.id ?? null }))}>{reel ? "Make my reel" : "Make the video"}</button>
+          <p className="mt-2.5 text-[15px] text-white/75" role="status">{why ?? `${long(raw * (reel ? 1 : choice.shapes.length))} You can close this page while it works.`}</p>
         </div>
       </div>
     </section>

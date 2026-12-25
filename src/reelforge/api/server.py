@@ -667,6 +667,16 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             raise HTTPException(404, "no such copy") from None
         return {"ok": True}
 
+    @app.post("/api/training/again")
+    async def train_again(request: Request) -> dict[str, int]:
+        """reels: their names, or nothing for all. loops: exactly so many, or nothing for two to three by itself."""
+        b = await request.json()
+        from ..director.routes import loops_asked
+
+        n = coach.again([str(x) for x in b["reels"]] if isinstance(b.get("reels"), list) else None, loops_asked(b))
+        coach.pause(False)
+        return {"reels": n}
+
     @app.post("/api/training/pause")
     async def pause_training(request: Request) -> dict[str, bool]:
         coach.pause(bool((await request.json()).get("on")))

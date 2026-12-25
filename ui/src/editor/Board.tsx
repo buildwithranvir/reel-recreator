@@ -410,6 +410,7 @@ function OfGraphic({ v, g, name, shape, edit, busy }: { v: MadeVideo; g: BoardGr
   const [wish, setWish] = useState("");
   const [words, setWords] = useState<Record<string, string>>({});
   const out = gone(g);
+  const copied = g.place === "reel";
   const changed = Object.entries(words).some(([k, x]) => x !== g.words[k]);
   return (
     <>
@@ -417,25 +418,26 @@ function OfGraphic({ v, g, name, shape, edit, busy }: { v: MadeVideo; g: BoardGr
         <h4 className="title">{name}</h4>
         <button type="button" className="quiet shrink-0" disabled={busy} onClick={() => edit({ do: "graphic_gone", id: g.id, gone: !out })}>{out ? "Bring it back" : "Remove"}</button>
       </div>
-      {screen(g) ? g.text && <p className="mt-1.5 text-white/75">It says: “{g.text}”</p> : <p className="mt-1.5 text-white/75">While you say: “{g.text}”</p>}
+      {screen(g) ? g.text && <p className="mt-1.5 text-white/75">It says: “{g.text}”</p> : <p className="mt-1.5 text-white/75">{copied ? `In the reel: ${g.see || g.text}` : `While you say: “${g.text}”`}</p>}
       {g.note && <p className="mt-2 font-semibold">{g.note}</p>}
       {!out && (
         <>
-          <form className="mt-4" onSubmit={async (e) => (e.preventDefault(), (await edit({ do: "graphic_ask", id: g.id, text: wish })) && setWish(""))}>
+          {copied && <p className="mt-3 text-white/75">Copied from the reel: same place, colours and movement.</p>}
+          {!copied && <form className="mt-4" onSubmit={async (e) => (e.preventDefault(), (await edit({ do: "graphic_ask", id: g.id, text: wish })) && setWish(""))}>
             <label className="font-semibold" htmlFor="wish">Say what to change</label>
             <textarea id="wish" rows={2} className={`${field} mt-1.5`} value={wish} placeholder={screen(g) ? "Make the title bigger and the background dark" : "Show a laptop instead of a phone"} onChange={(e) => setWish(e.target.value)} />
             <div className="mt-2 flex flex-wrap gap-3">
               <button type="submit" className={small} disabled={busy || !wish.trim()}>Change it</button>
               <button type="button" className={small} disabled={busy} onClick={() => edit({ do: "graphic_new", id: g.id })}>Try another idea</button>
             </div>
-          </form>
+          </form>}
           {!!g.asked?.length && <p className="mt-3 text-white/75">You asked for: {g.asked.map((x) => `“${x}”`).join(", ")}</p>}
           {Object.keys(g.words).length > 0 && (
-            <details className="fold mt-4">
+            <details className="fold mt-4" open={copied || undefined}>
               <summary className="font-semibold">Change the words in it</summary>
               <form className="mt-2 grid gap-2" onSubmit={async (e) => (e.preventDefault(), (await edit({ do: "graphic_words", id: g.id, words: { ...g.words, ...words } })) && setWords({}))}>
                 {Object.entries(g.words).map(([k, x]) => <input key={k} aria-label={k === "title" ? "Headline" : `Words: ${x}`} maxLength={64} className={field} value={words[k] ?? x} onChange={(e) => setWords({ ...words, [k]: e.target.value })} />)}
-                <p className="text-white/75">Stars around a word give it your colour: *word*</p>
+                {!copied && <p className="text-white/75">Stars around a word give it your colour: *word*</p>}
                 <button type="submit" className={`${small} justify-self-start`} disabled={busy || !changed}>Save the words</button>
               </form>
             </details>

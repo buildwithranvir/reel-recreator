@@ -12,10 +12,19 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import learn, live, shelf, videos
+from . import learn, live, shelf, train, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
 SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS, "reels": shelf.REELS}
+
+
+def loops_asked(b: dict) -> int | None:
+    n = b.get("loops")
+    if n is None:
+        return None
+    if isinstance(n, bool) or not isinstance(n, int) or not 1 <= n <= 10:
+        raise ReelForgeError("Choose 1 to 10 loops, or Auto.")
+    return n
 
 
 def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker: videos.Maker, worker: Any = None, coach: Any = None) -> None:
@@ -46,6 +55,9 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         done = {c["id"] for s in (shelf.CREATORS, shelf.REELS) for c in s.items() if learn.studied(c)}
         for x in [*lists["creators"], *lists["reels"]]:
             x["learned"] = x["id"] in done
+        far = train.table(shelf.liked())
+        for x in [*lists["creators"], *lists["reels"]]:
+            x["training"] = far.get(x["id"])
         return lists | {"links": linked(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
 
     @app.get("/api/director/helpers")
@@ -71,9 +83,25 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         await run_in_threadpool(maker.learner.switch, bool((await request.json()).get("on")))
         return maker.learner.public()
 
+    @app.post("/api/director/learning/again")
+    async def learn_again(request: Request) -> dict[str, int]:
+        """videos: their ids, or nothing for all. loops: exactly so many, or nothing for two to three by itself."""
+        b = await request.json()
+        ids = b.get("videos")
+        L = [c for c in shelf.liked() if not isinstance(ids, list) or c["id"] in ids]
+        loops = loops_asked(b)
+
+        def go() -> None:
+            was = maker.learner.on()
+            maker.learner.switch(False)  # it must not write its own count over the new one
+            maker.learner.wait()
+            train.again(L, loops)
+            maker.learner.switch(True if L else was)
+        await run_in_threadpool(go)
+        return {"videos": len(L)}
+
     @app.get("/api/director/learning/{which}.jpg")
     def trained(which: str) -> FileResponse:
-        from . import train
         p = train.picture(which) if which in ("ours", "theirs") else None
         if not p or not p.is_file():
             raise ReelForgeError("There is no training picture yet.")
@@ -82,7 +110,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.post("/api/director/videos")
     async def new_video(request: Request) -> dict[str, str]:
         b = await request.json()
-        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)), b.get("start") is True, b.get("end") is True, b.get("beat") is True)}
+        return {"id": await run_in_threadpool(maker.new, [str(x) for x in b.get("shapes") or []], bool(b.get("subtitles", True)), b.get("start") is True, b.get("end") is True, b.get("beat") is True, str(b["like"]) if b.get("like") else None)}
 
     @app.get("/api/director/videos/{vid}/board")
     def board(vid: str) -> dict[str, Any]:
@@ -189,6 +217,14 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     async def kind(vid: str, request: Request) -> dict[str, bool]:
         shelf.CLIPS.set_kind(vid, str((await request.json()).get("kind")))
         return {"ok": True}
+
+    @app.get("/api/director/reels/{vid}/film")
+    def reel_film(vid: str) -> FileResponse:
+        """The reel itself, to watch next to what was made from it."""
+        p = Path(shelf.REELS.get(vid)["path"])
+        if not p.is_file():
+            raise HTTPException(404, "the reel is gone")
+        return FileResponse(p, media_type="video/mp4")
 
     @app.delete("/api/director/{name}/{vid}")
     def remove(name: str, vid: str) -> dict[str, bool]:

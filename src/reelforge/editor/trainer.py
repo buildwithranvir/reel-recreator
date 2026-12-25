@@ -156,8 +156,10 @@ def remember_cuts(name: str, video: Path, E: dict) -> None:
 # ------------------------------------------------------------------ practising
 
 def finished(r: dict) -> bool:
-    """A reel has had its loops: two when the score is decent by then, else three, however it came out. Only a 👎 or Train again opens it once more."""
+    """A reel has had its loops: as many as were asked for, or by itself two when the score is decent by then, else three, however it came out. Only a 👎 or Train again opens it once more."""
     n = r.get("passes", 0) - r.get("base", 0)
+    if r.get("want"):
+        return not r.get("redo") and n >= r["want"]
     return not r.get("redo") and (n >= LOOPS or n >= 2 and (r.get("best") or 0) >= DECENT)
 
 
@@ -198,7 +200,7 @@ class Trainer:
             out.append({"name": p.name, "state": "now" if self.now.get("reel") == p.name else r.get("state", "waiting"), "first": r.get("first"),
                         "best": r.get("best"), "passes": r.get("passes", 0), "parts": r.get("parts"), "error": r.get("error"),
                         "result": r["result"] if r.get("result") and result(p).is_file() else None, "verdict": r.get("verdict"),
-                        "judge": r.get("judge"), "finished": finished(r), "loops": r.get("passes", 0) - r.get("base", 0)})
+                        "judge": r.get("judge"), "finished": finished(r), "loops": r.get("passes", 0) - r.get("base", 0), "want": r.get("want"), "begun": r.get("begun", r.get("first"))})
         todo = self._next() is not None
         what = "paused" if s["paused"] else "training" if self.now else "waiting" if todo else "idle"
         film: dict[str, dict] = {}
@@ -278,14 +280,17 @@ class Trainer:
         # one that went wrong waits until the others had their turn
         return min(open_, key=lambda q: (not q[1].get("redo"), q[1].get("passes", 0), q[1].get("tries", 0)))[0]
 
-    def again(self, name: str) -> bool:
-        """Train again was pressed on one reel: its loops are counted from here."""
-        p = next((q for q in reels() if q.name == name), None)
-        if p is None:
-            return False
-        self._change(lambda s: s["reels"].setdefault(rid(p), {}).update(base=s["reels"].get(rid(p), {}).get("passes", 0), state="waiting", tries=0))
+    def again(self, names: list[str] | None = None, loops: int | None = None) -> int:
+        """Train again, on these reels or on all: their loops are counted from here. loops: exactly so many; None: it stops by itself after two or three."""
+        L = [p for p in reels() if names is None or p.name in names]
+
+        def put(s: dict) -> None:
+            for p in L:
+                r = s["reels"].setdefault(rid(p), {})
+                r.update(base=r.get("passes", 0), want=loops, begun=r.get("best"), state="waiting", tries=0)
+        self._change(put)
         self.wake.set()
-        return True
+        return len(L)
 
     def _loop(self) -> None:
         time.sleep(5)

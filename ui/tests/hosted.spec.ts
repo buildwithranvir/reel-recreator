@@ -12,5 +12,5 @@ test("hosted web app: says how to start ReelForge, then connects by itself", asy
   await page.getByText("Trouble connecting?").click();
   await page.getByTestId("engine-url").fill(ENGINE);
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("heading", { name: "My videos" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "My reels" })).toBeVisible({ timeout: 10_000 });
 });
