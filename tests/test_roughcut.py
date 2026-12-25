@@ -44,7 +44,7 @@ def test_takes_are_found_across_clips_and_keep_their_place():
 
 
 def test_lines_that_only_look_alike_both_stay():
-    for x, y in (("Mistake number one is giving it no example.", "Mistake number two is giving it no example."), ("For code I use Mistral.", "For code I use Gemini."),
+    for x, y in (("Mistake number one is giving it no example.", "Mistake number two is giving it no example."), ("For code I use ChatGPT.", "For code I use Gemini."),
                  ("It is good at writing long code.", "It is not good at writing long code.")):
         assert said(rough([talk(x, 1, y)])) == f"{x} {y}"
 
