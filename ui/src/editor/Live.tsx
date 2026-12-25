@@ -100,7 +100,7 @@ function Job({ j, now }: { j: LiveJob; now: number }) {
       </div>
       {j.done !== null && <Bar k={j.done} name="All of it" main />}
       <div className="mt-4 rounded-2xl bg-raised p-5">
-        {j.id === "practice" && <p className="mb-3 text-[18px]" data-testid="source">{j.source ? <>Learning from the {j.source}</> : j.what === "Getting ready" ? "Getting the AI ready" : j.part.startsWith("Exam") ? "Testing itself on moments from your YouTube videos" : "Working without a video"}</p>}
+        {(j.id === "practice" || j.id === "coach") && <p className="mb-3 text-[18px]" data-testid="source">{j.source ? <>Learning from the {j.source}</> : j.what === "Getting ready" ? "Getting the AI ready" : j.part.startsWith("Exam") ? "Testing itself on moments from your YouTube videos" : "Working without a video"}</p>}
         {j.part && <p className="mb-1 text-white/75">{j.part}</p>}
         <div key={`${j.what}${j.at}`} className="come">
           <p className="text-[21px] font-semibold leading-snug">{j.what || "Between two steps"}</p>

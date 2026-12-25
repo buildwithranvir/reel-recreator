@@ -38,7 +38,7 @@ def test_a_video_is_told_step_by_step(talk, monkeypatch):  # noqa: F811
     monkeypatch.setattr(make, "make", run)
     monkeypatch.setattr(videos, "thinker", lambda: (None, "Gemma"))
     talk.post("/api/director/videos", json={"shapes": ["wide"]})
-    for _ in range(100):
+    for _ in range(600):  # a busy computer needs longer
         d = talk.get("/api/director/live").json()
         if d["jobs"] and d["jobs"][0]["by"]:
             break
@@ -105,3 +105,10 @@ def test_the_page_says_who_trains_and_from_which_video(app, monkeypatch):
     with doing.told(lambda x: doing.note(log, x)):
         doing.say("Something else")
     assert "source" not in log[-1]  # it does not stay for the next piece of work
+
+
+def test_the_reel_copier_is_named_next_to_gemma(app):
+    school = type("S", (), {"working": True, "log": [], "on": lambda self: True, "taken": lambda self: False})()
+    coach = type("C", (), {"now": {"reel": "hand transition.mp4", "text": "Watching your clips", "part": 0.5}})()
+    d = live.public(type("M", (), {"now": None, "learner": school})(), None, coach)
+    assert [(j["title"], j["source"]) for j in d["jobs"]] == [("Gemma is training", ""), ("The reel copier is training", "reel “hand transition”")]

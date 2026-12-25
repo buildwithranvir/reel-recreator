@@ -169,7 +169,7 @@ def public(maker, worker=None, coach=None) -> dict:
         jobs.append(_job(f"reel-{jid}", f"Reel {j.get('title') or Path(j['source']).stem}", j.get("started"), what=(k or "starting").replace("_", " ").capitalize(), detail=q.get("message") or "", at=j["stages"][k].get("started") if k else None, by="This app",
                          n=q.get("progress"), of=1 if q.get("progress") is not None else None))
     if coach and (c := dict(coach.now)):
-        jobs.append(_job("coach", f"Training on the reel {c.get('reel', '')}", None, what=c.get("text") or "Working", done=c.get("part"), by="This app"))
+        jobs.append(_job("coach", "The reel copier is training", None, source=f"reel “{Path(c.get('reel') or '').stem}”", what=c.get("text") or "Working", done=c.get("part"), by="This app"))
 
     feed = [{k: x.get(k) for k in ("what", "about", "result", "at", "took", "by", "graphic", "source")} | {"from": who} for who, L in logs for x in [dict(y) for y in reversed(list(L))] if not x.get("live") and x.get("at")]
     for x in feed:

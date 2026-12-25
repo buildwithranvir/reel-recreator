@@ -63,7 +63,7 @@ function Now() {
   if (!x) return null;
   const v = x.jobs.find((j) => j.video);
   const far = v?.done == null ? null : Math.floor(v.done * 100);
-  const say = v ? `Making your video${far === null ? "" : `, ${far}%`}` : x.jobs.length ? x.jobs[0].title : "Nothing is running";
+  const say = v ? `Making your video${far === null ? "" : `, ${far}%`}` : x.jobs.filter((j) => j.id === "practice" || j.id === "coach").length === 2 ? "Two trainings are running" : x.jobs.length ? x.jobs[0].title : "Nothing is running";
   return (
     <a href={v ? "#/" : "#/editor/ai"} data-testid="now" className={`mt-4 items-center gap-2.5 text-[15px] tabular-nums underline-offset-4 hover:underline lg:mt-auto lg:flex lg:px-3 lg:pt-6 ${v ? "flex font-semibold" : "hidden text-soft"}`}>
       <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${x.jobs.length ? "alive bg-[#12805a]" : "bg-ink/30"}`} />
