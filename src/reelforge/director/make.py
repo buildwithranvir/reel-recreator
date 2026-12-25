@@ -606,6 +606,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         q = {"id": which, "m": screens.moment(which, lines[which], total), "mine": False, "kind": which, "long": screens.LONG[which]}
         M.insert(0 if which == "start" else len(M), q)
     beside(M, words)
+    if P and P["captions"]:
+        base["keys"] = []  # the subtitles are set as in the reel
     if "keys" not in base:  # the words that become large
         L = [x for *_, x in direct.lines(plainly, False)]
         base["keys"] = _keep(work / f"keys-{key}-{mind is not None}.json", lambda: [{"ids": [root_(i) for i in k["ids"]], "power": k["power"], "feel": k.get("feel", "plain")} for k in polish.choose_keys(mind, L, base["story"])])

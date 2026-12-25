@@ -309,6 +309,11 @@ def _ink(m: np.ndarray) -> np.ndarray:
     return m[ys.min():ys.max() + 1, xs.min():xs.max() + 1] if len(ys) else m[:0, :0]
 
 
+def drawn(t: Thing) -> bool:
+    """Is a whole picture really drawn? A dark shot looks like a drawn ground too, and nobody's filming may get into the copy."""
+    return bool(t.text) and t.calm > 0.72 and sum(p["w"] * p["h"] for p in t.pictures) < 0.3
+
+
 def dress(L: list[Thing]) -> None:
     """Gives every writing its typeface, among those the drawing engine can use. The same writing has the same letters wherever it stands."""
     by: dict[str, list[dict]] = {}
@@ -441,11 +446,39 @@ def _hex(c) -> str:
 
 
 # ---- the whole reel --------------------------------------------------------------------------------------------------
-VERSION = 2
+VERSION = 3
 BAND = 0.045  # captions of one reel stand at the same height, give or take this much
 
 
-def _cuts(video: Path, probe, bounds: list[float]) -> list[float]:
+WHOLE = (0.0, 0.0, 1.0, 1.0)
+
+
+def area(video: Path, seconds: float, size: tuple[int, int]) -> tuple[float, float, float, float]:
+    """(x, y, w, h), 0..1: the picture without plain bars around it. A bar has one colour all along, the whole time; a headline may stand on it."""
+    w, h = small(*size, 320)
+    F = [f[0] for t in np.linspace(0.04 * seconds, 0.94 * seconds, 24) if len(f := frames(video, float(t), float(t) + 0.05, w, h, 30))]
+    if len(F) < 6:
+        return WHOLE
+    G = np.stack(F).astype(np.float32).mean(3)
+
+    def inner(G: np.ndarray) -> tuple[float, float]:  # along the second axis
+        tone = np.median(G, axis=(0, 2))
+        plain = (np.abs(G - tone[None, :, None]) < 7).mean((0, 2)) > 0.6
+        n = len(plain)
+        up = next((k for k in range(n) if not plain[k] or abs(tone[k] - tone[0]) > 7), 0)
+        down = next((k for k in range(n) if not plain[n - 1 - k] or abs(tone[n - 1 - k] - tone[-1]) > 7), 0)
+        return (up / n, 1 - (up + down) / n) if up + down > 0.08 * n and up + down < 0.85 * n else (0.0, 1.0)
+    y, high = inner(G)
+    x, wide = inner(G[:, round(y * h):round((y + high) * h)].transpose(0, 2, 1))
+    return x, y, wide, high
+
+
+def _crop(img: np.ndarray, at: tuple[float, float, float, float]) -> np.ndarray:
+    h, w = img.shape[:2]
+    return img[round(at[1] * h):round((at[1] + at[3]) * h), round(at[0] * w):round((at[0] + at[2]) * w)]
+
+
+def _cuts(video: Path, probe, bounds: list[float], at: tuple[float, float, float, float] = WHOLE) -> list[float]:
     """Only where the filming itself changes. A card or a screen that pops up over it looks like a cut to the finder, but the picture around it stays."""
     import cv2
     out = []
@@ -453,7 +486,7 @@ def _cuts(video: Path, probe, bounds: list[float]) -> list[float]:
         a, b = frames(video, max(0, t - 0.12), max(0.04, t - 0.04), 320, 180, probe.fps), frames(video, t + 0.12, t + 0.2, 320, 180, probe.fps)
         if not len(a) or not len(b):
             continue
-        p, q = (cv2.GaussianBlur(v.astype(np.float32), (7, 7), 0) for v in (a[0], b[0]))
+        p, q = (cv2.GaussianBlur(cv2.resize(_crop(v, at), (320, 180), interpolation=cv2.INTER_AREA).astype(np.float32), (7, 7), 0) for v in (a[0], b[0]))
         d = np.abs(p - q).max(2)
         cells = d[:180 // 10 * 10, :320].reshape(10, 18, 16, 20).mean((1, 3))
         rim = np.concatenate([cells[0], cells[:, 0], cells[:, -1]])  # what pops up large still leaves the edge of the filming
@@ -462,7 +495,7 @@ def _cuts(video: Path, probe, bounds: list[float]) -> list[float]:
     return out
 
 
-def _seen(video: Path, a: float, b: float, size: tuple[int, int]) -> dict:
+def _seen(video: Path, a: float, b: float, size: tuple[int, int], at: tuple[float, float, float, float] = WHOLE) -> dict:
     """What an uncut stretch shows: {kind: you, screen, graphic or footage, face: [x, y, tall]}, places 0..1."""
     from . import style
     w, h = small(*size, 480)
@@ -472,7 +505,7 @@ def _seen(video: Path, a: float, b: float, size: tuple[int, int]) -> dict:
         F = frames(video, float(t), float(t) + 0.05, w, h, 30)
         if not len(F):
             continue
-        kinds.append(style.kind_of(F[0], find)[0])
+        kinds.append(style.kind_of(_crop(F[0], at), None)[0])  # bars would count as a drawn ground
         _, q = find.detect(F[0]) if find is not None else (0, None)
         if q is not None:
             x, y, fw, fh = max(q, key=lambda v: v[3])[:4]
@@ -622,16 +655,16 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
     pr = probe(video)
     size, fps = (pr.width, pr.height), pr.fps
     tell(0.02, "finding the cuts")
-    C = _cuts(video, pr, [b.time for b in cuts.detect_cuts(video, pr, detect_device(), lambda *a, **k: None).accepted()])
+    C = _cuts(video, pr, [b.time for b in cuts.detect_cuts(video, pr, detect_device(), lambda *a, **k: None).accepted()], at := area(video, pr.duration, size))
     edges = [0.0, *[t for t in C if 0.3 < t < pr.duration - 0.3], pr.duration]
     tell(0.2, "reading the subtitles")
     look = captions(video, size, words, ocr, pr.duration, lambda k: tell(0.2 + 0.3 * k, "reading the subtitles"))
     scenes, L = [], []
     for i, (a, b) in enumerate(zip(edges, edges[1:])):
         tell(0.5 + 0.5 * i / (len(edges) - 1), "measuring what is laid over the filming")
-        s = {"a": a, "b": b} | _seen(video, a, b, size)
+        s = {"a": a, "b": b} | _seen(video, a, b, size, at)
         scenes.append(s)
-        if s["kind"] != "you" or b - a < 1.2:
+        if s["kind"] == "graphic" or b - a < 1.2:
             continue
         w, h = small(*size, 960)
         for u in np.arange(a, b, 40.0):  # a long stretch in parts: its pictures must fit into memory
@@ -649,6 +682,8 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
                 rim = t.x < 0.004 or t.y < 0.004 or t.x + t.w > 0.996 or t.y + t.h > 0.996
                 if t.w * t.h < 0.2 and not t.text and (rim or t.calm < 0.3):  # a sleeve, a knee, a shadow: part of the filming
                     continue
+                if s["kind"] != "you" and not (t.calm > 0.7 and t.w * t.h < 0.35 and (t.text or t.pictures)):  # nobody talks here: what moves may be the filming itself, so only plain cards count
+                    continue
                 L.append(t)
     big = sorted([t for t in L if t.w * t.h > 0.2], key=lambda t: -t.w * t.h)
     for t in big:  # what goes on inside a window that is open belongs to the window
@@ -657,12 +692,12 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
     for s in scenes:  # a picture that is drawn as a whole: its ground, its writing and its pictures, each with its moment
         if s["kind"] == "graphic" and s["b"] - s["a"] > 0.6:
             t = inside(video, Thing(s["a"], s["b"], 0.0, 0.0, 1.0, 1.0), size, ocr, folder, f"s{round(s['a'] * 10)}")
-            if t.text or t.pictures:
+            if drawn(t):
                 L.append(t)
     dress(L)
     for t in L:
         moments(video, t, size)
-    out = {"version": VERSION, "size": list(size), "fps": fps, "seconds": round(pr.duration, 3), "scenes": scenes, "captions": look, "things": []}
+    out = {"version": VERSION, "size": list(size), "fps": fps, "seconds": round(pr.duration, 3), "area": [round(v, 4) for v in at], "scenes": scenes, "captions": look, "things": []}
     for i, t in enumerate(sorted(L, key=lambda t: (t.a, t.y))):
         if t.b - t.a > 0.75 * pr.duration and t.w * t.h < 0.06:  # it never goes away: somebody's mark
             continue

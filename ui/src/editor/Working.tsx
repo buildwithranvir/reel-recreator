@@ -2,9 +2,9 @@ import { api, type MadeVideo, type ShelfItem, type Step } from "../api";
 import { big, plain, SHAPES, Tick, time, useNow, type Act } from "./bits";
 import Board from "./Board";
 
-const STEPS: { id: Step; name: string }[] = [
-  { id: "hear", name: "Listen to your clips" },
-  { id: "plan", name: "Read the script" },
+const STEPS: { id: Step; name: string; like?: string }[] = [
+  { id: "hear", name: "Listen to your clips", like: "Listen, and measure the reel" },
+  { id: "plan", name: "Read the script", like: "Match your lines to the reel" },
   { id: "graphics", name: "Make the graphics" },
   { id: "film", name: "Put the video together" },
   { id: "check", name: "Check the result" },
@@ -106,7 +106,7 @@ function Steps({ v, now }: { v: MadeVideo; now: number }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className={`flex items-baseline justify-between gap-4 ${here ? "text-[18px] font-semibold" : past ? "" : "text-white/70"}`}>
-                {s.name}
+                {(v.like && s.like) || s.name}
                 <span className="shrink-0 text-[15px] font-normal tabular-nums text-white/75">{past ? (took && took >= 1 ? time(took) : "Done") : ""}</span>
               </p>
               {here && <Now v={v} now={now} />}

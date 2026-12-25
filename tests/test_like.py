@@ -186,3 +186,21 @@ def test_the_same_writing_has_the_same_letters_everywhere():
     L = [card({"Inter-500": 0.8, "Geist-600": 0.78}), card({"Inter-500": 0.7, "Geist-600": 0.71}), SimpleNamespace(text=[{"t": "?", "near": {}}])]
     pattern.dress(L)
     assert [q.text[0]["font"] for q in L] == ["Inter-500", "Inter-500", "Geist-600"] and "near" not in L[0].text[0]
+
+
+def test_bars_are_cut_away_and_dark_filming_is_no_drawing(tmp_path):
+    """With black bars around it a filmed shot looked like a drawn ground: the creator's own footage would have been copied."""
+    import cv2
+    r = np.random.default_rng(2)
+    out = cv2.VideoWriter(str(tmp_path / "bars.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 30, (360, 640))
+    for i in range(90):
+        f = np.zeros((640, 360, 3), np.uint8)
+        f[220:420] = r.integers(0, 255, (200, 360, 3)) if i < 45 else r.integers(0, 90, (200, 360, 3))
+        out.write(f)
+    out.release()
+    x, y, w, h = pattern.area(tmp_path / "bars.mp4", 3.0, (360, 640))
+    assert (x, w) == (0.0, 1.0) and abs(y - 220 / 640) < 0.03 and abs(h - 200 / 640) < 0.05
+    assert pattern._seen(tmp_path / "bars.mp4", 0.2, 1.3, (360, 640), (x, y, w, h))["kind"] == "footage"
+    T = lambda calm, text, pictures: pattern.Thing(0, 1, 0, 0, 1, 1, calm=calm, text=text, pictures=pictures)
+    word, half = [{"t": "Plan"}], [{"w": 0.7, "h": 0.6}]
+    assert pattern.drawn(T(0.9, word, [])) and not pattern.drawn(T(0.6, word, [])) and not pattern.drawn(T(0.9, [], half)) and not pattern.drawn(T(0.9, word, half))
