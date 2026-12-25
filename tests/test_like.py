@@ -204,3 +204,25 @@ def test_bars_are_cut_away_and_dark_filming_is_no_drawing(tmp_path):
     T = lambda calm, text, pictures: pattern.Thing(0, 1, 0, 0, 1, 1, calm=calm, text=text, pictures=pictures)
     word, half = [{"t": "Plan"}], [{"w": 0.7, "h": 0.6}]
     assert pattern.drawn(T(0.9, word, [])) and not pattern.drawn(T(0.6, word, [])) and not pattern.drawn(T(0.9, [], half)) and not pattern.drawn(T(0.9, word, half))
+
+
+def test_a_subtitle_never_leaves_the_picture_and_can_be_read():
+    look = {"font": "Inter-500", "size": 0.045, "colour": "#000000", "x": 0.82, "y": 0.86, "rows": 1, "bar": None, "case": "as said", "stops": False, "words": 4, "wide": 0.9, "ratio": 9 / 16}
+    q = like.subtitles(look, [Said(w, i * 0.4, i * 0.4 + 0.3, 1.0) for i, w in enumerate("these apps stay hidden all the time.".split())])
+    from PIL import ImageFont
+    from reelforge.paths import models_dir
+    face = models_dir() / "fonts" / "google" / f"{q[0]['font']}.ttf"
+    for r in q:
+        half = ImageFont.truetype(str(face), 200).getlength(r["line"]) / 200 * r["size"] / look["ratio"] / 2
+        assert r["x"] + half <= 0.985 and r["x"] - half >= 0.015 and r["colour"] == "#ffffff"
+
+
+def test_the_user_stands_where_the_person_in_the_reel_stands():
+    from pathlib import Path
+
+    from reelforge.director import assemble, polish
+    P2 = {"scenes": [{"a": 0, "b": 4, "kind": "you", "face": [0.68, 0.3, 0.2]}, {"a": 4, "b": 5, "kind": "graphic", "face": None}]}
+    assert like.stand(P2) == 0.68 and like.stand({"scenes": []}) == 0.5
+    c = assemble.Clip(Path("x.mp4"), 1920, 1080, (0.5, 0.4), False, None, 0.68)
+    assert abs(polish.framed(c, 1080, 1920)[0] - 0.68) < 0.01
+    assert abs(polish.framed(c, 1920, 1080)[0] - 0.5) < 0.01  # nothing is cut off here, so nothing can move

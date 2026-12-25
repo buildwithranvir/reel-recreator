@@ -72,7 +72,7 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
       <div className={like ? `grid items-start justify-center gap-4 ${tall ? "grid-cols-[auto_auto]" : "lg:grid-cols-2"}` : "contents"}>
       {like && (
         <figure className="min-w-0" data-testid="original">
-          <video ref={other} muted playsInline preload="metadata" src={api.reelFilm(like.id)} className={`rounded-[14px] bg-black ${tall ? "aspect-[9/16] max-h-[min(66vh,640px)]" : "aspect-video w-full"}`} />
+          <video ref={other} muted playsInline preload="metadata" poster={api.directorThumb("reels", like.id)} src={api.reelFilm(like.id)} className={`rounded-[14px] bg-black ${tall ? "aspect-[9/16] max-h-[min(66vh,640px)]" : "aspect-video w-full"}`} />
           <figcaption className="mt-2 text-white/75">The reel</figcaption>
         </figure>
       )}

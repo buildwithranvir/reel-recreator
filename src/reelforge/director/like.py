@@ -210,6 +210,14 @@ def shots(L: list[dict]) -> list[tuple[float, float, list[dict]]]:
     return [(a, b, [{k: q[k] for k in keep if k in q} | {"a": round(q["a"] - a, 3), "b": round(q["b"] - a, 3)} for q in T]) for a, b, T in out]
 
 
+def stand(P: dict) -> float:
+    """Where the head of the person in the reel is, from left to right: the user stands there too, so that nothing lies over their face that did not lie over that one."""
+    L = [(s["b"] - s["a"], s["face"][0]) for s in P["scenes"] if s["kind"] == "you" and s.get("face")]
+    if not L:
+        return 0.5
+    return round(min(0.72, max(0.28, sum(n * x for n, x in L) / sum(n for n, _ in L))), 3)
+
+
 def subtitles(look: dict, L: list[Said]) -> list[dict]:
     """The user's words in the reel's subtitles: as many at once, in the same letters, at the same place."""
     from PIL import ImageFont
@@ -227,6 +235,11 @@ def subtitles(look: dict, L: list[Said]) -> list[dict]:
         return s.upper() if look["case"] == "upper" else s.lower() if look["case"] == "lower" else s
     wide = lambda q: f.getlength(text(q)) / 200 * look["size"]  # in heights of the picture
     room = max(look["wide"], 0.3) * look["ratio"] * 1.05
+
+    def inside(q: list[Said]) -> float:
+        """The middle of the line, moved just so far that none of it leaves the picture."""
+        half = min(0.94, wide(q) / look["ratio"]) / 2 + 0.03
+        return round(min(max(look["x"], half), 1 - half), 4)
     rows: list[list[Said]] = []
     for s in direct.sentences(L):
         W = s.words
@@ -235,11 +248,14 @@ def subtitles(look: dict, L: list[Said]) -> list[dict]:
             n += 1
         rows += parts(W, n)
     out = []
+    bar = look["bar"]
+    if not bar and sum(int(look["colour"][i:i + 2], 16) for i in (1, 3, 5)) < 240:  # dark letters always had something light behind them, also when it was not found
+        bar = {"colour": "#ffffff", "up": 0.008, "down": 0.006, "side": 0.024}
     for q, nxt in zip(rows, [*rows[1:], None]):
         t = text(q)
         if t:
             b = min(q[-1].b + 0.5, nxt[0].a) if nxt else q[-1].b + 0.4
-            out.append({"line": t, "a": round(q[0].a, 3), "b": round(max(b, q[0].a + 0.12), 3), "font": font, "size": look["size"] * min(1.0, 0.94 * look["ratio"] / wide(q)), "ink": look["colour"], "x": look["x"], "y": look["y"]} | ({k: look["bar"][k] for k in ("colour", "up", "down", "side")} if look["bar"] else {}))
+            out.append({"line": t, "a": round(q[0].a, 3), "b": round(max(b, q[0].a + 0.12), 3), "font": font, "size": look["size"] * min(1.0, 0.94 * look["ratio"] / wide(q)), "ink": look["colour"], "x": inside(q), "y": look["y"]} | ({k: bar[k] for k in ("colour", "up", "down", "side")} if bar else {}))
     return out
 
 

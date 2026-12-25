@@ -31,6 +31,7 @@ class Clip:
     face: tuple[float, float]  # where the head usually is, 0..1
     bright: bool               # filmed in HDR: has to be brought back to normal colours
     yellow: float | None = None  # how yellow what should be grey is (blue: below 0); None: not measured, and then the colours stay as they are
+    stand: float = 0.5  # where the head is put when the picture is cut to a shape, from left to right: in the middle, or where it is in the reel
 
 
 def _run(args: list[str], what: str, wait: float = 1800, long: float = 0) -> str:
@@ -110,7 +111,7 @@ def framing(c: Clip, W: int, H: int, close: float) -> str:
     """Cuts the picture to the wanted shape around the head, and never shows an empty edge."""
     k = max(W / c.w, H / c.h) * close
     w, h = max(W, round(c.w * k / 2) * 2), max(H, round(c.h * k / 2) * 2)
-    x = min(max(c.face[0] * w - W / 2, 0), w - W)
+    x = min(max(c.face[0] * w - W * c.stand, 0), w - W)
     y = min(max(c.face[1] * h - H * 0.38, 0), h - H) if h > H else 0
     if close > 1 and abs(W / H - c.w / c.h) < 0.02:  # only a little closer: grows around the head, which stays where it was
         x, y = min(max(c.face[0] * (w - W), 0), w - W), min(max(c.face[1] * (h - H), 0), h - H)

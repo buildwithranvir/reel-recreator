@@ -16,6 +16,7 @@ import subprocess
 import threading
 import time
 from collections import deque
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -381,7 +382,7 @@ def framed(c: Clip, W: int, H: int) -> tuple[float, float]:
     """Where the head is once the recording is cut to the shape."""
     k = max(W / c.w, H / c.h)
     w, h = max(W, c.w * k), max(H, c.h * k)
-    x = min(max(c.face[0] * w - W / 2, 0), w - W)
+    x = min(max(c.face[0] * w - W * c.stand, 0), w - W)
     y = min(max(c.face[1] * h - H * 0.38, 0), h - H) if h > H else 0
     return (c.face[0] * w - x) / W, (c.face[1] * h - y) / H
 
@@ -471,7 +472,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
                 u, v = max(a, s["a"]), min(b, s["a"] + s["n"])
                 if v > u:
                     c = clips[p.clip]
-                    s["you"].append({"from": u - s["a"], "n": v - u, "src": ["-ss", f"{p.a + (u - a) / FPS:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, *LITTLE, 1.0), "face": framed(c, W, H)})
+                    s["you"].append({"from": u - s["a"], "n": v - u, "src": ["-ss", f"{p.a + (u - a) / FPS:.4f}", "-i", str(c.path)], "chain": assemble.framing(replace(c, stand=0.5), *LITTLE, 1.0), "face": framed(c, W, H)})
                 t += p.b - p.a
             s["open"] = s["close"] = 0.0
             if s["you"] and s["n"] > 4 * GROW:  # now and then you shrink into the corner and grow back out of it; otherwise a transition

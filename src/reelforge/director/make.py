@@ -7,7 +7,7 @@ import logging
 import re
 import subprocess
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -682,7 +682,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     C = []
     for i, p in enumerate(o.clips):
         doing.now(p.name, i + 1, N)
-        C.append(looked(p))
+        C.append(replace(looked(p), stand=like.stand(P)) if P else looked(p))
     over = [(i.a, i.b, looked(o.extra[i.clip]), i.start) for i in shown]
     v = assemble.voice(o.clips, cut.pieces)
     if mind:  # the graphics card is needed for cutting you out
