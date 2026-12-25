@@ -16,6 +16,7 @@ import Working from "./editor/Working";
 
 const AREAS = [
   ["videos", "My videos"],
+  ["reels", "Reels"],
   ["creators", "Creators"],
   ["brand", "My brand"],
   ["ai", "The AI"],
@@ -71,7 +72,7 @@ export default function ReelEditor() {
     [],
   );
   const now = making(d);
-  const waiting = !!d && (!!now || [...d.clips, ...d.creators].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
+  const waiting = !!d && (!!now || [...d.clips, ...d.creators, ...d.reels].some((x) => !x.ready) || d.links.some((l) => l.state === "waiting" || l.state === "getting"));
   const training = !!d?.learning?.working;
   useEffect(() => {
     load();
@@ -152,8 +153,8 @@ export default function ReelEditor() {
         <div className="area mt-5">
           {!d ? (
             <Opening failed={!!lost} />
-          ) : area === "creators" ? (
-            <Creators d={d} busy={busy("creators")} onAdd={(f) => add("creators", f)} onChoose={() => choose("creators")} act={act} />
+          ) : area === "creators" || area === "reels" ? (
+            <Creators key={area} to={area} d={d} busy={busy(area)} onAdd={(f) => add(area, f)} onChoose={() => choose(area)} act={act} />
           ) : area === "brand" ? (
             <BrandRoom brand={d.brand} onError={setErr} onSaved={(b) => setD((x) => x && { ...x, brand: b })} />
           ) : area === "ai" ? (
@@ -185,7 +186,7 @@ function State({ d, now, show }: { d: Director; now: MadeVideo | undefined; show
   return <a href="#/editor/ai" className="py-1.5 text-soft underline-offset-4 hover:underline">{d.outside?.length ? `Running in the background: ${d.outside[0]}` : l?.working ? "Ready. It practises until you start a video." : "Ready. Nothing is running."}</a>;
 }
 
-/** The four parts of this page, as its headline. The line slides under the one you are in. */
+/** The five parts of this page, as its headline. The line slides under the one you are in. */
 function Areas({ on }: { on: Area }) {
   const box = useRef<HTMLElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; w: number; h: number } | null>(null);

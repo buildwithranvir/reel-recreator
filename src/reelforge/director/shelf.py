@@ -166,7 +166,7 @@ class Shelf:
                     self.at = ("Measuring how it is edited", q.get("title") or q["name"], time.time())
                     try:
                         from . import style
-                        self._change(q["id"], style=style.measure(Path(q["path"]), seconds=q.get("seconds") or 0))
+                        self._change(q["id"], style=style.measure(Path(q["path"]), seconds=q.get("seconds") or 0, tall=q.get("shape") == "tall"))
                     except Exception as exc:
                         log.warning("could not measure %s: %s", q["name"], exc)
                         self._change(q["id"], style=None)
@@ -220,6 +220,7 @@ def speech_part(p: Path, seconds: float) -> float:
 
 CLIPS = Shelf("clips", listen=True)
 CREATORS = Shelf("creators", listen=False, learn=True)
+REELS = Shelf("reels", listen=False, learn=True)  # upright and short: what is learned from them is for upright videos
 
 
 def pick(title: str) -> list[Path]:

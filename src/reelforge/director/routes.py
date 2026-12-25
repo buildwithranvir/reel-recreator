@@ -12,22 +12,25 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import live, shelf, videos
+from . import learn, live, shelf, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
-SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS}
+SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS, "reels": shelf.REELS}
 
 
 def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker: videos.Maker, worker: Any = None, coach: Any = None) -> None:
-    shelf.CREATORS.rest = lambda: maker.busy() or maker.other()
-    links = fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(p), longest=LONGEST, most=1280)
+    shelf.CREATORS.rest = shelf.REELS.rest = lambda: maker.busy() or maker.other()
+    queues = {"creators": fetch.Queue(shelf.home() / "incoming", lambda p: _arrived(shelf.CREATORS, p), longest=LONGEST, most=1280),
+              "reels": fetch.Queue(shelf.home() / "incoming-reels", lambda p: _arrived(shelf.REELS, p), most=1280)}
+    linked = lambda: [i | {"to": k} for k, q in queues.items() for i in q.public()]
     window = threading.Lock()
     maker.learner.start()  # when it was on the last time
 
-    def _arrived(p: Path) -> None:
-        dst = shelf.CREATORS.folder / p.name
+    def _arrived(s: shelf.Shelf, p: Path) -> None:
+        dst = s.folder / p.name
         p.replace(dst)
-        shelf.CREATORS.add(dst, fetch.TITLES.pop(p.name, ""))
+        s.add(dst, fetch.TITLES.pop(p.name, ""))
+        maker.learner.wake.set()
 
     def which(name: str) -> shelf.Shelf:
         if name not in SHELVES:
@@ -39,7 +42,11 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         for s in SHELVES.values():
             if any(x["state"] == "new" or s.learn and "style" not in x for x in s.items()):
                 s.look()
-        return {k: s.public(maker.using() if k == "clips" else None) for k, s in SHELVES.items()} | {"links": links.public(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
+        lists = {k: s.public(maker.using() if k == "clips" else None) for k, s in SHELVES.items()}
+        done = {c["id"] for s in (shelf.CREATORS, shelf.REELS) for c in s.items() if learn.studied(c)}
+        for x in [*lists["creators"], *lists["reels"]]:
+            x["learned"] = x["id"] in done
+        return lists | {"links": linked(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
 
     @app.get("/api/director/helpers")
     def helpers() -> dict[str, Any]:
@@ -49,9 +56,9 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     def going_on() -> dict[str, Any]:
         """What runs at this moment, for the page to ask every second."""
         d = live.public(maker, worker, coach)
-        for i, it in enumerate(links.public()):
+        for i, it in enumerate(linked()):
             if it["state"] == "getting":
-                d["jobs"].append(live._job(f"link-{i}", "Creator’s video from a link", None, what="Downloading it", detail=it.get("name") or it["url"], by="This app"))
+                d["jobs"].append(live._job(f"link-{i}", "Reel from a link" if it["to"] == "reels" else "Creator’s video from a link", None, what="Downloading it", detail=it.get("name") or it["url"], by="This app"))
         return d
 
     @app.get("/api/director/beat.wav")
@@ -120,7 +127,8 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
 
     @app.post("/api/director/links")
     async def add_links(request: Request) -> dict[str, int]:
-        return {"added": links.add(str((await request.json()).get("text") or "")[:20000])}
+        b = await request.json()
+        return {"added": queues["reels" if b.get("to") == "reels" else "creators"].add(str(b.get("text") or "")[:20000])}
 
     @app.put("/api/director/brand")
     async def put_brand(request: Request) -> dict[str, Any]:
@@ -167,7 +175,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         if not window.acquire(blocking=False):
             raise ReelForgeError("The window for choosing files is already open.", "Look behind this window.")
         try:
-            got = shelf.pick("Choose your clips" if name == "clips" else "Choose videos of creators you like")
+            got = shelf.pick({"clips": "Choose your clips", "reels": "Choose reels you like"}.get(name, "Choose videos of creators you like"))
         finally:
             window.release()
         return {"added": sum(s.add(p) is not None for p in got)}

@@ -70,6 +70,8 @@ export interface LinkItem {
   state: "waiting" | "getting" | "done" | "failed";
   error: string | null;
   name: string | null;
+  /** which list of the Reel Editor it was pasted into */
+  to?: "creators" | "reels";
 }
 
 export interface Judge {
@@ -176,6 +178,8 @@ export interface ShelfItem {
   copied: boolean;
   /** how many videos are made from it */
   used?: number;
+  /** its graphics were studied */
+  learned?: boolean;
   style?: Style | null;
 }
 
@@ -228,10 +232,12 @@ export interface Going {
   card: { busy: number; used: number; room: number; heat: number } | null;
 }
 
-export type Shelf = "clips" | "creators";
+export type Shelf = "clips" | "creators" | "reels";
 export interface Director {
   clips: ShelfItem[];
   creators: ShelfItem[];
+  /** upright and short: upright videos follow them */
+  reels: ShelfItem[];
   links: LinkItem[];
   brand: Brand;
   videos: MadeVideo[];
@@ -250,7 +256,8 @@ export interface Learning {
   videos: number;
   good: number;
   studied: number;
-  notes: { full: string[]; beside: string[] };
+  reels: number;
+  notes: { full: string[]; beside: string[]; tall_full: string[]; tall_beside: string[] };
   mistakes: { do: string; n: number }[];
   wishes: string[];
   before: number | null;
@@ -485,7 +492,7 @@ export const api = {
   director: () => rf("/api/director").then((r) => handle<Director>(r)),
   directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
-  directorLinks: (text: string) => rf("/api/director/links", json("POST", { text })).then((r) => handle<{ added: number }>(r)),
+  directorLinks: (text: string, to: "creators" | "reels") => rf("/api/director/links", json("POST", { text, to })).then((r) => handle<{ added: number }>(r)),
   trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
   live: () => rf("/api/director/live").then((r) => handle<Going>(r)),
   helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),

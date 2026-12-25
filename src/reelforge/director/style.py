@@ -19,7 +19,7 @@ W, H, FPS = 320, 180, 5
 KINDS = ("face", "graphic", "screen", "footage")
 
 
-def frames(p: Path):
+def frames(p: Path, W: int = W, H: int = H):
     """Small pictures, FPS a second, one after the other: a long video never lies in memory."""
     cmd = [ffmpeg.require("ffmpeg"), "-v", "error", "-threads", "4", "-i", str(p), "-an", "-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:-1:-1", "-pix_fmt", "bgr24", "-f", "rawvideo", "-"]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, creationflags=ffmpeg._CREATE_NO_WINDOW) as r:
@@ -27,7 +27,7 @@ def frames(p: Path):
             yield np.frombuffer(b, np.uint8).reshape(H, W, 3)
 
 
-def _faces():
+def _faces(W: int = W, H: int = H):
     import cv2
     f = next(iter((models_dir() / "yunet").glob("*.onnx")), None)
     return cv2.FaceDetectorYN.create(str(f), "", (W, H), 0.7) if f else None
@@ -40,7 +40,7 @@ def kind_of(img: np.ndarray, find) -> tuple[str, bool]:
     if find is not None:
         _, L = find.detect(img)
         if L is not None:
-            face = max(float(q[3]) for q in L) / H  # how tall the largest face is
+            face = max(float(q[3]) for q in L) / min(img.shape[:2])  # how tall the largest face is
     if face > 0.2:
         return "face", False
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.int16)
@@ -59,9 +59,11 @@ def _hex(bgr) -> str:
     return "#{:02x}{:02x}{:02x}".format(*(int(round(v)) for v in bgr[::-1]))
 
 
-def measure(p: Path, tell=lambda k: None, seconds: float = 0) -> dict:
+def measure(p: Path, tell=lambda k: None, seconds: float = 0, tall: bool = False) -> dict:
+    """tall: an upright reel. It is looked at upright: with black bars at its sides it would count as graphics."""
     import cv2
-    find = _faces()
+    size = (H, W) if tall else (W, H)
+    find = _faces(*size)
     kinds: list[str] = []
     corner = n = 0
     cuts: list[float] = []
@@ -70,8 +72,8 @@ def measure(p: Path, tell=lambda k: None, seconds: float = 0) -> dict:
     light: list[float] = []
     hues = np.zeros(180)
     tones: dict[int, list] = {}
-    for n, img in enumerate(frames(p), 1):
-        small = cv2.resize(img, (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
+    for n, img in enumerate(frames(p, *size), 1):
+        small = cv2.resize(img, (36, 64) if tall else (64, 36), interpolation=cv2.INTER_AREA).astype(np.int16)
         if before is not None:
             d = float(np.abs(small - before).mean())
             usual = float(np.median(past[-25:])) if past else 0.0

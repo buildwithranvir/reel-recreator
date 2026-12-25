@@ -50,8 +50,9 @@ def director() -> Callable | None:
 
 def helpers() -> dict:
     """Which AI is on this computer, and how much room it takes, in GB."""
+    brain.wake()
     try:
-        with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as r:
+        with urllib.request.urlopen(f"{brain.OLLAMA}/api/tags", timeout=3) as r:
             have = {m["name"]: round(m["size"] / 1e9, 1) for m in json.load(r)["models"]}
     except (OSError, ValueError, KeyError):
         have = {}
@@ -103,6 +104,12 @@ def share_of(styles: list[dict]) -> float:
     s = style.blend(styles)["share"]
     rest = s["graphic"] + s["face"] + s["footage"]
     return round(min(0.55, max(0.25, s["graphic"] / rest if rest else 0.4)), 2)
+
+
+def styles(shapes: list[str]) -> list[dict]:
+    """Whose habits a video follows: an upright one the reels, every other the creators."""
+    of = lambda s: [c["style"] for c in s.items() if c.get("style")]
+    return (of(shelf.REELS) if shapes == ["tall"] else []) or of(shelf.CREATORS)
 
 
 class Progress:
@@ -169,7 +176,7 @@ class Maker:
             _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
                       "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
                       "shapes": shapes, "subtitles": subtitles, "start": start, "end": end, "brand": {k: b[k] for k in ("name", "handle", "ending")}, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "beat": beat,
-                      "share": share_of([c["style"] for c in shelf.CREATORS.items() if c.get("style")])})
+                      "share": share_of(styles(shapes))})
             self.start(vid)
         return vid
 

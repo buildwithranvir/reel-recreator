@@ -31,7 +31,7 @@ def file() -> Path:
 
 
 def empty() -> dict:
-    return {"v": VERSION, "seen": {}, "notes": {"full": [], "beside": []}, "captions": {}, "mistakes": {}, "wishes": [], "best": [], "rounds": [], "videos": 0}
+    return {"v": VERSION, "seen": {}, "notes": {"full": [], "beside": [], "tall_full": [], "tall_beside": []}, "captions": {}, "mistakes": {}, "wishes": [], "best": [], "rounds": [], "videos": 0}
 
 
 def know() -> dict:
@@ -181,15 +181,17 @@ def from_video(work: Path, made: dict[str, list[dict]], notes: list[str]) -> Non
 
 
 # ---- what is told before a design -----------------------------------------------------------------------------------
-def advice(place: str = "full", book: list[str] | None = None) -> str:
-    """What it knows by now, for the one who designs. book: the rules that proved themselves in the training."""
+def advice(place: str = "full", book: list[str] | None = None, shape: str = "wide") -> str:
+    """What it knows by now, for the one who designs. book: the rules that proved themselves in the training.
+    An upright video follows what was seen in reels, as soon as there is enough of that."""
     from . import train
     d = know()
     out = ""
     book = train.rules() if book is None else book
     if book:
         out += "\n\nRULES THAT MADE YOUR DESIGNS BETTER. Follow every one\n- " + "\n- ".join(book)
-    notes = sentences(d["notes"].get("full" if place == "full" else "beside") or [])
+    where = "full" if place == "full" else "beside"
+    notes = (sentences(d["notes"].get(f"tall_{where}") or []) if shape == "tall" else []) or sentences(d["notes"].get(where) or [])
     if notes:
         out += "\n\nWHAT THE BEST VIDEOS DO (studied; make your own of it, never a copy)\n- " + "\n- ".join(notes[:9])
     bad = sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]
@@ -220,7 +222,7 @@ def _sheet(video: Path, times: list[float], out: Path) -> Path | None:
     import io
     pics = []
     for t in times:
-        r = subprocess.run([ffmpeg.require("ffmpeg"), "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=512:-2", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, creationflags=ffmpeg._CREATE_NO_WINDOW)
+        r = subprocess.run([ffmpeg.require("ffmpeg"), "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, creationflags=ffmpeg._CREATE_NO_WINDOW)
         if r.stdout:
             pics.append(Image.open(io.BytesIO(r.stdout)).convert("RGB"))
     if len(pics) < 4:
@@ -234,17 +236,38 @@ def _sheet(video: Path, times: list[float], out: Path) -> Path | None:
     return out
 
 
-def study(b, video: Path, name: str, parts: int = 5) -> int:
+def _seen(c: dict) -> dict:
+    p = Path(c["path"])
+    return know()["seen"].get(f"{c['id']}-{p.stat().st_size}", {}) if p.is_file() else {}
+
+
+def studied(c: dict) -> bool:
+    return _seen(c).get("parts", 0) >= (REEL if c.get("shape") == "tall" else 5)
+
+
+def to_study() -> list[dict]:
+    """What it has not looked at yet, reels first."""
+    from . import shelf
+    return [c for c in [*shelf.REELS.items(), *shelf.CREATORS.items()] if c["state"] == "seen" and not c.get("problem") and Path(c["path"]).is_file() and not studied(c)]
+
+
+REEL = 3  # a reel is short: three looks at it are enough
+
+
+def study(b, video: Path, name: str, parts: int = 5, tall: bool = False) -> int:
     """Looks at a video in parts and writes down how its graphics are made. Goes on where it was."""
     key = f"{name}-{video.stat().st_size}"
     done = know()["seen"].get(key, {"parts": 0, "full": [], "beside": []})
     sec = float(ffmpeg.ffprobe_json(video).get("format", {}).get("duration") or 0)
-    if sec < 5:
+    if tall:
+        done["tall"] = True
+    if sec < 5:  # nothing to see; it counts as looked at, or it would come up for ever
+        change(lambda d: d["seen"].__setitem__(key, done | {"parts": parts}))
         return 0
     n = {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 170}}
     form = {"type": "object", "additionalProperties": False, "required": ["whole_picture", "beside_the_speaker"], "properties": {"whole_picture": n, "beside_the_speaker": n}}
     for k in range(done["parts"], parts):
-        doing.say("Studying how a video you like is made", f"part {k + 1} of {parts}")
+        doing.say("Studying how a video you like is made", f"{'reel, ' if tall else ''}part {k + 1} of {parts}")
         a, step = sec * (0.04 + 0.92 * k / parts), sec * 0.92 / parts / 6
         s = _sheet(video, [a + step * i for i in range(6)], file().with_name("study") / "sheet.jpg")
         if s:
@@ -267,11 +290,13 @@ def sentences(L: list[str]) -> list[str]:
     return out
 
 
-def condense(b) -> None:
-    """From everything written down while studying: a few rules that hold for all of it."""
+def condense(b, shapes: tuple[str, ...] = ("wide", "tall")) -> None:
+    """From everything written down while studying: a few rules that hold for all of it. Reels and wide videos each have their own."""
     d = know()
-    for place, what in (("full", "graphics that fill the whole picture"), ("beside", "graphics and words shown next to a speaker who keeps talking")):
-        L = sentences([x for s in d["seen"].values() for x in s[place]])
+    W = (("full", "graphics that fill the whole picture"), ("beside", "graphics and words shown next to a speaker who keeps talking"))
+    for shape, place, what in [(s, p, w + (" of an upright reel" if s == "tall" else "")) for s in shapes for p, w in W]:
+        L = sentences([x for s in d["seen"].values() if bool(s.get("tall")) == (shape == "tall") for x in s[place]])
+        place = f"tall_{place}" if shape == "tall" else place
         if len(L) < 3:
             continue
         doing.say("Putting together what was learned", what)
@@ -410,12 +435,15 @@ class Learner:
                         d = know()
                         if not d["captions"]:
                             reels()
-                        new = [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file() and know()["seen"].get(f"{c['id']}-{Path(c['path']).stat().st_size}", {}).get("parts", 0) < 5]
-                        for c in new:
-                            study(mind, Path(c["path"]), c["id"])
-                        if new or not all(sentences(know()["notes"].get(q) or []) for q in ("full", "beside")):
-                            condense(mind)
-                        while self.on():
+                        for c in (new := to_study()):
+                            tall = c.get("shape") == "tall"
+                            study(mind, Path(c["path"]), c["id"], REEL if tall else 5, tall)
+                        shapes = {"tall" if c.get("shape") == "tall" else "wide" for c in new}
+                        if not all(sentences(know()["notes"].get(q) or []) for q in ("full", "beside")):
+                            shapes.add("wide")
+                        if shapes:
+                            condense(mind, tuple(sorted(shapes)))
+                        while self.on() and not to_study():  # a video that is added meanwhile is looked at first
                             seed = len(know()["rounds"]) + int(time.time()) % 100000 * 1000
                             folder = file().with_name("practice") / str(seed % 6)
                             if train.step(mind, [c for c in shelf.CREATORS.items() if Path(c["path"]).is_file()]):
@@ -440,6 +468,6 @@ class Learner:
         mean = lambda L, k: round(sum(r[k] for r in L) / len(L), 2) if L else None
         part = max(5, min(20, len(R) // 3))
         return {"train": train.public(d.get("steps", 0)), "on": bool(d.get("on")), "working": self.working, "now": self.now if self.working else {}, "waiting": bool(d.get("on")) and self.taken(), "practised": len(R), "videos": d["videos"],
-                "good": len(d["best"]), "studied": sum(s.get("parts", 0) >= 5 for s in d["seen"].values()), "notes": d["notes"], "captions": d["captions"],
+                "good": len(d["best"]), "studied": sum(s.get("parts", 0) >= 5 for s in d["seen"].values()), "notes": empty()["notes"] | d["notes"], "reels": sum(bool(s.get("tall")) and s.get("parts", 0) >= REEL for s in d["seen"].values()), "captions": d["captions"],
                 "mistakes": [{"do": m["do"], "n": m["n"]} for m in sorted(d["mistakes"].values(), key=lambda m: -m["w"])[:6]], "wishes": d["wishes"][-6:],
                 "before": mean(R[:part], "wrong") if len(R) >= 2 * part else None, "after": mean(R[-part:], "wrong") if len(R) >= 2 * part else None}

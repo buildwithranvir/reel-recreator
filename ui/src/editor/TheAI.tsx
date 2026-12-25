@@ -62,7 +62,7 @@ function Team({ d }: { d: Director }) {
 
 /** The tool studies and practises on its own while the computer is free. */
 function Learned({ l, act }: { l: Learning; act: Act }) {
-  const rules = [...(l.train?.rules ?? []), ...l.notes.full, ...l.notes.beside];
+  const rules = [...(l.train?.rules ?? []), ...l.notes.tall_full, ...l.notes.tall_beside, ...l.notes.full, ...l.notes.beside];
   const state = !l.on ? "Practice is off." : l.waiting ? "Waiting until your video is done." : l.working ? (l.now.what ?? "Starting…") : "Starting…";
   const p = l.train?.progress;
   return (
@@ -82,11 +82,13 @@ function Learned({ l, act }: { l: Learning; act: Act }) {
       </div>
       <div className="mt-6 rounded-[28px] bg-white p-6 lg:p-8">
         <dl className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-          {([["Practice designs", l.practised + (l.train?.rounds ?? 0)], ["Good ones kept as examples", l.good], ["Creators studied", l.studied], ["Videos learned from", l.videos]] as const).map(([k, n]) => (
+          {([["Practice designs", l.practised + (l.train?.rounds ?? 0)], ["Good ones kept as examples", l.good], ["Reels studied", l.reels], ["Creators studied", l.studied]] as const).map(([k, n]) => (
             <div key={k} className="flex flex-col-reverse justify-end"><dt className="text-soft">{k}</dt><dd className="display text-[34px] tabular-nums">{n}</dd></div>
           ))}
         </dl>
         {l.before !== null && l.after !== null && <p className="mt-5">Mistakes in a first try: {l.before} at the beginning, {l.after} now.</p>}
+        <details className="fold mt-6 border-t-2 border-line pt-5" data-testid="learned-more">
+          <summary className="text-[18px]">Its exams and what it has learned</summary>
         {l.train && l.train.rounds > 0 && <Exams t={l.train} />}
         {(rules.length > 0 || l.mistakes.length > 0 || l.wishes.length > 0) && (
           <div className="mt-8 grid gap-x-10 gap-y-8 border-t-2 border-line pt-6 lg:grid-cols-3">
@@ -95,6 +97,7 @@ function Learned({ l, act }: { l: Learning; act: Act }) {
             <Notes title="From you" L={l.wishes} />
           </div>
         )}
+        </details>
       </div>
     </section>
   );

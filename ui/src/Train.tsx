@@ -32,6 +32,17 @@ const STATE: Record<string, string> = {
   failed: "Could not be read",
 };
 
+/** While it rests, the reels it worked on before are one click away instead of filling the page. */
+function Earlier({ shut, n, children }: { shut: boolean; n: number; children: React.ReactNode }) {
+  if (!shut || !n) return <>{children}</>;
+  return (
+    <details className="fold rounded-[28px] bg-white/25 p-5" data-testid="earlier">
+      <summary className="text-[18px]">{n === 1 ? "1 earlier reel" : `${n} earlier reels`} and their edits</summary>
+      <div className="space-y-4 pt-5">{children}</div>
+    </details>
+  );
+}
+
 /** Train the model: reels and clips go in, it practises by itself. */
 export default function Train() {
   const [t, setT] = useState<Training | null>(null);
@@ -171,6 +182,7 @@ export default function Train() {
 
         <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
           <div className="min-w-0 space-y-4">
+            <Earlier shut={!!t && t.status === "paused"} n={t?.reels.length ?? 0}>
             {sel ? (
               <Viewer key={sel.name} r={sel} onDone={load} onError={setErr} />
             ) : (
@@ -270,6 +282,7 @@ export default function Train() {
                 )}
               </section>
             )}
+            </Earlier>
           </div>
 
           <aside className="min-w-0 space-y-4">
@@ -383,7 +396,8 @@ export default function Train() {
               )}
               {!!t?.lessons.length && (
                 <>
-                  <h3 className="mt-3 text-[15px] font-semibold">It learned</h3>
+                  <details className="fold mt-3">
+                    <summary>What it learned by itself</summary>
                   <ul className="text-[15px]">
                     {t.lessons.slice(0, 8).map((l, i) => (
                       <li key={i} className="py-1">
@@ -391,6 +405,7 @@ export default function Train() {
                       </li>
                     ))}
                   </ul>
+                  </details>
                 </>
               )}
               <GoBack onDone={load} onError={setErr} />

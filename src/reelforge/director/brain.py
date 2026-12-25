@@ -5,10 +5,14 @@ import base64
 import json
 import logging
 import re
+import os
 import secrets
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -38,6 +42,69 @@ def ready() -> str:
     return "" if (home() / MODEL).is_file() else "the AI model is not downloaded"
 
 
+def tie(p: subprocess.Popen) -> bool:
+    """Ends the AI together with the app, however the app ends; or it would stay behind and keep the graphics card's memory."""
+    global _job
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes as w
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("flags", w.DWORD), ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", w.DWORD), ("f", ctypes.c_size_t), ("g", w.DWORD), ("h", w.DWORD)]
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = w.HANDLE, [w.LPVOID, w.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, w.LPVOID, w.DWORD]
+    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+    if _job is None:
+        job, limits = k.CreateJobObjectW(None, None), Limits()
+        limits.basic.flags = 0x2000  # when the last one who holds the job is gone, everything in it ends
+        if not job or not k.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+            return False
+        _job = job  # held until the app ends
+    return bool(k.AssignProcessToJobObject(_job, int(p._handle)))
+
+
+_job = None
+OLLAMA = "http://127.0.0.1:11434"
+_waking = threading.Lock()
+_tried = -1e9
+
+
+def wake(host: str = OLLAMA) -> bool:
+    """Is Ollama running? When it is installed and is not, for example after the computer was restarted, it is started, without a window."""
+    global _tried
+
+    def up(wait: float) -> bool:
+        try:
+            with urllib.request.urlopen(f"{host}/api/version", timeout=wait) as r:
+                return r.status == 200
+        except (urllib.error.URLError, OSError):
+            return False
+    if up(5):
+        return True
+    with _waking:
+        if up(2):
+            return True
+        exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+        exe = str(exe) if exe.is_file() else shutil.which("ollama")
+        if host != OLLAMA or not exe or time.time() - _tried < 60:  # it did not come up a moment ago
+            return False
+        _tried = time.time()
+        log.info("Ollama is not running: starting it")
+        subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=_CREATE_NO_WINDOW, env={**os.environ, "OLLAMA_HOST": "127.0.0.1:11434"})
+        until = time.time() + 30
+        while time.time() < until:
+            if up(2):
+                return True
+            time.sleep(0.5)
+        log.warning("Ollama did not start")
+        return False
+
+
 class Brain:
     """with Brain() as b: b.ask(...). It holds the graphics card's memory only while open."""
 
@@ -52,8 +119,9 @@ class Brain:
         args = [str(program()), "-m", str(home() / MODEL), "--host", "127.0.0.1", "--port", str(self.port), "-c", str(room), "-np", "1", "--jinja", "--no-webui", "--fit-target", "200", "-fa", "on"]
         if (home() / EYES).is_file():
             args += ["--mmproj", str(home() / EYES), "--no-mmproj-offload"]  # the card is small: words get it, eyes use the processor
-        env = {**__import__("os").environ, "LLAMA_API_KEY": self.key}
+        env = {**os.environ, "LLAMA_API_KEY": self.key}
         self.p = subprocess.Popen(args, stdout=self.log, stderr=self.log, creationflags=_CREATE_NO_WINDOW, env=env)
+        tie(self.p)
         until = time.time() + 180
         while True:
             try:
@@ -103,11 +171,12 @@ class Brain:
 class Ollama:
     """The same questions, answered by a model in Ollama on this computer. Its online models are refused: nothing said in a video leaves the laptop."""
 
-    def __init__(self, model: str, room: int = 8192, host: str = "http://127.0.0.1:11434", layers: int | None = None) -> None:
+    def __init__(self, model: str, room: int = 8192, host: str = OLLAMA, layers: int | None = None) -> None:
         if "cloud" in model:
             raise RuntimeError("only models on this computer are used")
         self.model, self.room, self.host, self.speed = model, room, host, None
         self.awake = False
+        wake(host)
         self.layers = layers  # how much of it the graphics card holds; None: Ollama decides, carefully
         try:
             with urllib.request.urlopen(f"{host}/api/tags", timeout=10) as r:

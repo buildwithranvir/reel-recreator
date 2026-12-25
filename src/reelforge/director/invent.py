@@ -701,7 +701,7 @@ def invent(b, line: str, dur: float, folder: Path, *, story: str = "", words: li
         forms.append(form)
     forms = [forms[2] if orders and i == len(got["ideas"]) - 1 else forms[(i % 2 == 0) != first] for i in range(len(got["ideas"]))]
     tries = [Try(i, small=small) for i in got["ideas"]]
-    craft = [SCRIPT + around(place) + screens.DESIGN.get(screen, "") + learn.advice(place) + teach(pick, 3 if small else 4, learn.examples(line, place, pick, 1), showpieces(line, place, pick)) for _ in tries]
+    craft = [SCRIPT + around(place) + screens.DESIGN.get(screen, "") + learn.advice(place, shape=shape) + teach(pick, 3 if small else 4, learn.examples(line, place, pick, 1), showpieces(line, place, pick)) for _ in tries]
     free = [g for g in GROUNDS if g not in list(grounds)[-2:]]  # never the same room twice in a row
     pick.shuffle(free)
     hands = pick.sample(["bold", "serif", "bold", "mono"], 4)  # left to itself it always takes the same letters

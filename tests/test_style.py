@@ -25,3 +25,10 @@ def test_keeping(tmp_path):
     f = tmp_path / "x" / "s.json"
     style.save(f, {"a": 1})
     assert style.load(f) == {"a": 1} and style.load(tmp_path / "none.json") is None
+
+
+def test_the_bars_beside_an_upright_reel_are_not_graphics(tmp_path):
+    from reelforge import ffmpeg
+    f = tmp_path / "r.mp4"
+    ffmpeg.ffmpeg(["-f", "lavfi", "-i", "nullsrc=s=180x320:r=10:d=4,geq=random(1)*255:128:128", "-c:v", "libx264", "-crf", "10", "-pix_fmt", "yuv420p", str(f)], what="test")  # grain, as in a filmed picture
+    assert style.measure(f, tall=True)["share"]["footage"] == 1

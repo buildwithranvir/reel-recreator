@@ -137,3 +137,34 @@ def test_the_brand_is_saved_while_the_page_reads_it(app):
         end.set()
         [t.join() for t in T]
     assert not wrong
+
+
+def test_reels_have_their_own_list_and_are_learned_from_apart(app, tmp_path, monkeypatch):
+    from reelforge.director import learn, videos
+
+    def fake(url, folder, cookies_from=None, **kw):
+        folder.mkdir(parents=True, exist_ok=True)
+        return video(folder / f"instagram-{url[-1]}.mp4", "64x112")
+    monkeypatch.setattr(fetch, "download", fake)
+    assert app.post("/api/director/links", json={"text": "https://www.instagram.com/reel/a\nhttps://www.instagram.com/reel/b", "to": "reels"}).json() == {"added": 2}
+    for _ in range(100):
+        d = app.get("/api/director").json()
+        if d["reels"] and all(x["ready"] and x["style"] for x in d["reels"]):
+            break
+        time.sleep(0.1)
+    assert d["reels"] and not d["creators"] and {i["to"] for i in d["links"]} == {"reels"} and d["reels"][0]["shape"] == "tall" and d["reels"][0]["learned"] is False
+
+    class Eyes:
+        def ask(self, system, text, schema=None, images=(), **k):
+            if "rules" in schema["properties"]:
+                return {"rules": [f"Put rule number {n} of the reels right in the middle of the picture." for n in ("one", "two", "three")]}
+            return {"whole_picture": ["Fill most of the upright picture with one large thing.", "Keep all words in the middle of it.", "Let one word grow at a time."], "beside_the_speaker": []}
+    monkeypatch.setattr(learn, "_sheet", lambda *a: tmp_path / "x.jpg")
+    monkeypatch.setattr(learn.ffmpeg, "ffprobe_json", lambda p: {"format": {"duration": 30}})
+    assert [c["shape"] for c in learn.to_study()] == ["tall"] * len(d["reels"])
+    for c in learn.to_study():
+        learn.study(Eyes(), shelf.REELS.folder / c["name"], c["id"], learn.REEL, True)
+    learn.condense(Eyes(), ("tall",))
+    assert not learn.to_study() and app.get("/api/director").json()["reels"][0]["learned"] and app.get("/api/director").json()["learning"]["reels"] == len(d["reels"])
+    assert "of the reels" in learn.advice("full", [], "tall") and "of the reels" not in learn.advice("full", [], "wide")
+    assert videos.styles(["tall"]) and not videos.styles(["wide"]) and not videos.styles(["wide", "tall"])

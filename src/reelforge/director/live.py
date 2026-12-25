@@ -158,7 +158,7 @@ def public(maker, worker=None, coach=None) -> dict:
             jobs.append(_job(x["id"], x["title"], x["since"], x["log"][-1] if x["log"] else None, part=x.get("part") or "", pieces=x.get("pieces") or [], outside=True))
         logs.append((x["title"], x["log"]))
 
-    for s, name in ((shelf.CLIPS, "Your clip"), (shelf.CREATORS, "Creator’s video")):
+    for s, name in ((shelf.CLIPS, "Your clip"), (shelf.CREATORS, "Creator’s video"), (shelf.REELS, "Reel")):
         if at := s.at:
             jobs.append(_job(f"shelf-{s.name}", f"{name} “{at[1]}”", at[2], what=at[0], at=at[2], by="This app"))
 

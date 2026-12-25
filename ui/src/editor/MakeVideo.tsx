@@ -19,7 +19,7 @@ export function firstChoice(): Choice {
   } catch {
     /* nothing kept */
   }
-  return { shapes: ["wide"], subtitles: true, start: was.start === true, end: was.end === true, beat: was.beat !== false };
+  return { shapes: ["tall"], subtitles: true, start: was.start === true, end: was.end === true, beat: was.beat !== false };
 }
 export function keepChoice(c: Choice) {
   try {
