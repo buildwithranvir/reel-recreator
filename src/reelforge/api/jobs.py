@@ -1,4 +1,4 @@
-"""Job store (SQLite) and the single background worker. No pipeline logic lives here — it calls pipeline.*"""
+"""Job store (SQLite) and the single background worker. No pipeline logic lives here, it calls pipeline.*"""
 
 from __future__ import annotations
 

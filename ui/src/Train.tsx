@@ -25,7 +25,9 @@ import Problem from "./components/Problem";
 import Shell from "./components/Shell";
 import { Library } from "./panels";
 import ReportCard from "./components/ReportCard";
+import Live from "./editor/Live";
 import Loops from "./editor/Loops";
+import { Tabs } from "./editor/TheAI";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
@@ -91,7 +93,7 @@ export default function Train() {
   const avg = t?.week.avg ?? null;
 
   return (
-    <Shell at="train" title="Training for Recreate" about="This trains the reel copier, not Gemma. It learns from the reels you add here: it recreates them with your clips, checks its own work and tries again.">
+    <Shell at="train" title="Training" about="It learns from the reels and videos you add, on this laptop and for free. It stops by itself.">
       <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
       {clips && (
         <Library
@@ -101,79 +103,13 @@ export default function Train() {
           onError={(e) => setErr(e)}
         />
       )}
-        {t && (
-          <section
-            aria-live="polite"
-            data-testid="train-status"
-            className="on-ink flex flex-wrap items-center gap-x-8 gap-y-4 rounded-[26px] bg-ink px-5 py-5 lg:px-7 text-white"
-          >
-            <div className="min-w-0 flex-1 basis-64">
-              <h2 className="display text-[26px]">
-                {t.status === "training"
-                  ? "Training now"
-                  : t.status === "paused"
-                    ? "Paused"
-                    : t.status === "waiting"
-                      ? "Starting soon"
-                      : t.reels.length
-                        ? "All caught up"
-                        : "Nothing to learn yet"}
-              </h2>
-              <p className="mt-0.5 truncate text-white/75">
-                {t.now
-                  ? `${t.now.reel.replace(/\.[^.]+$/, "")}. ${t.now.text}`
-                  : t.status === "paused"
-                    ? "It won’t train until you resume."
-                    : t.status === "waiting"
-                      ? "It starts as soon as your own edits are done."
-                      : !t.reels.length
-                        ? "Add a reel and it starts by itself."
-                        : !t.clips
-                          ? "Add some of your clips too."
-                          : "Every reel has had its loops, so it stopped by itself. Add a reel, or press Train again."}
-              </p>
-              {t.now && (
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15">
-                  <div
-                    className="h-full origin-left rounded-full bg-sun transition-transform duration-500"
-                    style={{
-                      transform: `scaleX(${Math.max(0.02, t.now.part)})`,
-                    }}
-                  />
-                </div>
-              )}
-            </div>
-            {avg != null && (
-              <div className="flex items-baseline gap-3" data-testid="week">
-                <span className="display text-[56px] tabular-nums leading-none text-sun">
-                  {Math.round(avg)}
-                </span>
-                <span className="text-[14px] leading-tight text-white/75">
-                  average score
-                  <br />
-                  {t.week.was != null && t.week.was < avg
-                    ? `up from ${Math.round(t.week.was)} this week`
-                    : `${t.week.rounds} training runs this week`}
-                </span>
-              </div>
-            )}
-            {t.reels.length > 0 && (
-              <button
-                type="button"
-                className="btn justify-self-start hover:bg-white/15"
-                onClick={() => act(api.pauseTraining(t.status !== "paused"))}
-              >
-                {t.status === "paused" ? "Resume" : "Pause"}
-              </button>
-            )}
-          </section>
-        )}
-
+        <Live act={act} />
+        <Tabs on="copier" />
         {t && t.reels.length > 0 && (
-          <section className="mt-5 rounded-[26px] bg-white p-5 lg:p-7">
-            <h2 className="title">Training loops</h2>
-            <p className="mb-3 mt-1 max-w-[68ch] text-soft">One loop: the copier recreates a reel once with your clips and compares. It stops by itself after two loops with a score of 80, or after three.</p>
-            <Loops of="reels" act={act} go={api.trainAgain} L={t.reels.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
+          <section className="rounded-[26px] bg-white p-5 lg:p-7">
+            <h2 className="display text-[26px]">The reel copier repeats cuts and effects</h2>
+            <p className="mb-6 mt-2 max-w-[68ch] text-soft">It is used for reels in which nobody talks. In one loop it recreates a reel with your clips and compares. Scores go from 0 to 100, on average {avg == null ? "none yet" : Math.round(avg)}.</p>
+            <Loops of="reels" act={act} go={api.trainAgain} L={t.reels.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), picture: api.trainingThumb(r.name), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
           </section>
         )}
 
@@ -237,7 +173,7 @@ export default function Train() {
         </div>
         <div className="mt-5 rounded-[26px] bg-white px-5 py-2 lg:px-7">
           {t && t.reels.length > 0 && (
-            <Fold key={t.status === "paused" ? "shut" : "open"} open={t.status !== "paused"} title={t.reels.length === 1 ? "1 reel and its edit" : `${t.reels.length} reels and their edits`}>
+            <Fold title={t.reels.length === 1 ? "1 reel and its edit" : `${t.reels.length} reels and their edits`}>
             {sel ? (
               <Viewer key={sel.name} r={sel} onDone={load} onError={setErr} />
             ) : (
@@ -292,7 +228,7 @@ export default function Train() {
                               <span
                                 className={on ? "text-white/60" : "text-soft"}
                               >
-                                {Math.round(r.first)}→
+                                {Math.round(r.first)} to{" "}
                               </span>
                               <b className="font-semibold">
                                 {Math.round(r.best)}

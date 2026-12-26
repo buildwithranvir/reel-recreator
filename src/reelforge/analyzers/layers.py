@@ -21,7 +21,7 @@ Freeze frames
     before (or after) it.
 
 Flashes
-    Mean brightness jumps far above (white flash) or below (black blink) both sides for 1–8 frames. Cuts the cut
+    Mean brightness jumps far above (white flash) or below (black blink) both sides for 1 to 8 frames. Cuts the cut
     detector placed inside a flash are reported so the timeline can drop them when the shot continues after it.
 """
 

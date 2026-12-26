@@ -383,6 +383,30 @@ def table(creators: list[dict]) -> dict[str, dict]:
     return out
 
 
+def ahead(creators: list[dict]) -> dict:
+    """How far the training is: loops done and planned, videos finished, seconds left. left is None while a video still has to be looked at."""
+    s = state()
+    q = usable(s, creators)
+    if q is None:
+        return {"done": 0, "of": 0, "ready": 0, "all": len(creators), "left": None}
+    done = of = ready = rounds = 0
+    for L in by_video(q[0]).values():
+        n, want = loops(s, L), (s["loops"].get(L[0]["video"]) or {}).get("want")
+        end = finished(s, L)
+        plan = n if end else max(n + 1, want or (2 if (mark_of(s, L) or 0) >= DECENT else LOOPS))
+        t, base = times(s), (s["loops"].get(L[0]["video"]) or {}).get("base", {})
+        done, of, ready = done + n, of + plan, ready + end
+        rounds += 0 if end else sum(max(0, plan - t.get(m["id"], 0) + base.get(m["id"], 0)) for m in L)
+    return {"done": done, "of": of, "ready": ready, "all": len(by_video(q[0])), "left": round(rounds * each(s))}
+
+
+def each(s: dict) -> float:
+    """Seconds from one training round to the next, the exams between them included."""
+    at = [time.mktime(time.strptime(r["at"], "%Y-%m-%d %H:%M")) for r in s["practice"][-40:]]
+    gaps = [b - a for a, b in zip(at, at[1:]) if 0 <= b - a < 3600]
+    return float(np.mean(gaps)) if len(gaps) >= 5 else 330.0
+
+
 # ---- one design, and how it compares ----------------------------------------------------------------------------------
 def draw(name: str, plan: dict, m: dict, folder: Path, hand_: dict | None = None) -> tuple[list[str], Path | None, dict | None]:
     import cv2

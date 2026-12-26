@@ -213,3 +213,26 @@ def test_upright_reels_are_measured_upright_and_against_reels():
     assert u["wide"] == train.usual(wide) and u["tall"] == train.usual(tall)
     u = train.yardsticks(wide + tall[:2])  # two are too few to say what is usual in reels
     assert u["tall"] == train.usual(wide + tall[:2])
+
+
+def test_the_loops_and_the_time_left_are_known():
+    A = [moment(i) for i in range(9)]
+    train.edits.write(train.home() / "a.json", A)
+    c = {"id": "a", "path": "v"}
+    assert train.ahead([c])["left"] is None  # it was not looked at yet
+    s = train.state()
+    for m in A:
+        s["worth"][m["id"]], s["sense"][m["id"]] = 8, True
+    L = train.usable(s, [c])[0]
+    for k, m in enumerate(L):
+        trained(s, m, 9.0)
+        s["practice"][-1]["at"] = f"2026-12-26 10:{k * 4:02d}"
+    train.save(s)
+    d = train.ahead([c])
+    assert (d["done"], d["of"], d["ready"], d["all"]) == (1, 2, 0, 1)
+    assert d["left"] == len(L) * round(train.each(s))
+    for m in L:
+        trained(s, m, 9.0)
+        s["practice"][-1]["at"] = "2026-12-26 11:00"
+    train.save(s)
+    assert train.ahead([c]) == {"done": 2, "of": 2, "ready": 1, "all": 1, "left": 0}

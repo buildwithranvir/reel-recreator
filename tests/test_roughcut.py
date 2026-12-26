@@ -85,7 +85,7 @@ def test_nothing_said(tmp_path):
     assert load(tmp_path / "h.json").seconds == 3 and load(tmp_path / "none.json") is None
 
 
-def test_what_ranvir_really_says():
+def test_real_speech_with_two_languages():
     """Patterns from the first real recording."""
     from reelforge.director.listen import spell
     fixed = [w.text for w in spell([Said("TagGPT,", 0, 1), Said("O", 1, 1.2), Said("-Lama.", 1.2, 1.5), Said("olama", 2, 3), Said("Llama", 3, 4), Said("chat", 4, 5), Said("GPT's", 5, 6), Said("openly", 6, 7)], [])]

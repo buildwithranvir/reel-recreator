@@ -58,39 +58,39 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
     else b.play().catch(() => undefined);
   };
   const facts = ([
-    ["Made after", v.like?.title ?? ""],
-    ["Graphics like the reel’s", S.length ? `${Math.round(S.reduce((x, y) => x + y, 0) / S.length)}%, ${S.length} copied` : ""],
+    ["Graphics like it", S.length ? `${Math.round(S.reduce((x, y) => x + y, 0) / S.length)}%, ${S.length} copied` : ""],
     ["Lines that match", v.copied ? `${v.copied.matched} of ${v.copied.lines}` : ""],
+    ["Made after", like ? "" : (v.like?.title ?? "")],
     ["Length", v.seconds ? clock(v.seconds) : ""],
     ["Cut from", v.raw ? clock(v.raw) : ""],
     ["Graphics", String(v.graphics)],
     ["Also in it", has],
-    ["Size", tall ? "1080 × 1920" : "1920 × 1080"],
+    ["Size", tall ? "1080×1920" : "1920×1080"],
   ] as const).filter(([, x]) => x);
   return (
-    <div className={`p-3 lg:p-4 ${tall && !like ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : ""}`} data-testid="made-video">
-      <div className={like ? `grid items-start justify-center gap-4 ${tall ? "grid-cols-[auto_auto]" : "lg:grid-cols-2"}` : "contents"}>
+    <div className={`p-3 lg:p-4 ${tall && !like ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : tall ? "gap-x-7 lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(250px,1fr)]" : ""}`} data-testid="made-video">
+      <div className={like ? `grid items-start justify-center gap-3 lg:gap-4 ${tall ? "grid-cols-[repeat(2,minmax(0,calc((100vh-190px)*0.5625)))]" : "lg:grid-cols-2"}` : "contents"}>
       {like && (
         <figure className="min-w-0" data-testid="original">
-          <video ref={other} muted playsInline preload="metadata" poster={api.directorThumb("reels", like.id)} src={api.reelFilm(like.id)} className={`rounded-[14px] bg-black ${tall ? "aspect-[9/16] max-h-[min(66vh,640px)]" : "aspect-video w-full"}`} />
+          <video ref={other} muted playsInline preload="metadata" poster={api.directorThumb("reels", like.id)} src={api.reelFilm(like.id)} className={`w-full rounded-[14px] bg-black ${tall ? "aspect-[9/16]" : "aspect-video"}`} />
           <figcaption className="mt-2 text-white/75">The reel</figcaption>
         </figure>
       )}
       <figure className="min-w-0">
-      <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${like ? (tall ? "aspect-[9/16] max-h-[min(66vh,640px)]" : "aspect-video w-full") : tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-318px)*1.7778))] max-w-full"}`}>
+      <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${like ? (tall ? "aspect-[9/16] w-full" : "aspect-video w-full") : tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-318px)*1.7778))] max-w-full"}`}>
         <video key={show + v.file} ref={film} controls playsInline preload="metadata" poster={at.current ? undefined : poster || start || undefined} className="h-full w-full" src={api.videoUrl(v.id, show, false, v.file)}
           onPlay={along} onPause={along} onSeeked={along} onLoadedMetadata={(e) => at.current && (e.currentTarget.currentTime = at.current)} />
       </div>
       {like && <figcaption className="mt-2 text-white/75">Yours</figcaption>}
       </figure>
       </div>
-      <div className={`flex gap-x-8 gap-y-5 px-2 pb-2 pt-5 lg:px-3 ${tall && !like ? "flex-col justify-center" : "flex-wrap items-start justify-between"}`}>
-        <div className={`min-w-0 ${tall && !like ? "" : "flex-1 basis-[300px]"}`}>
+      <div className={`flex gap-x-8 gap-y-6 px-2 pb-2 pt-5 lg:px-3 ${tall ? "flex-col justify-center" : "flex-wrap items-start justify-between"}`}>
+        <div className={`min-w-0 ${tall ? "" : "flex-1 basis-[300px]"}`}>
           {arrived && <p className="mb-1 font-semibold text-mint" role="status">Your video is ready</p>}
           <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(26px,2.8vw,38px)]")}`}>{v.name}</h2>
-          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
+          <dl className={`mt-4 gap-x-8 gap-y-3 ${tall && like ? "grid grid-cols-2 lg:max-xl:grid-cols-1" : "flex flex-wrap"}`}>
             {facts.map(([k, x]) => (
-              <div key={k}><dt className="text-[15px] text-white/70">{k}</dt><dd className="font-semibold tabular-nums">{x}</dd></div>
+              <div key={k} className="min-w-0 [overflow-wrap:anywhere]"><dt className="text-[15px] text-white/70">{k}</dt><dd className="font-semibold tabular-nums">{x}</dd></div>
             ))}
           </dl>
           {!!v.notes?.length && (
@@ -100,7 +100,7 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
             </details>
           )}
         </div>
-        <div className={`flex flex-wrap items-center gap-3 ${tall && !like ? "" : "lg:justify-end"}`}>
+        <div className={`flex flex-wrap items-center gap-3 ${tall ? "" : "lg:justify-end"}`}>
           {v.files.length > 1 && <Switch label="Shape" all={v.files.map((s) => [s, SHAPES[s]] as const)} on={show} pick={(s) => ((at.current = 0), setShape(s))} />}
           <a className="go press" href={api.videoUrl(v.id, show, true)}>Save the video</a>
           {!busy && !none && <button type="button" className="btn press h-12 hover:bg-white/15" data-testid="open-board" onClick={change}>Change it</button>}

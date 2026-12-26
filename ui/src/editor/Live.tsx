@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Going, type LiveJob } from "../api";
 import { clock, useNow, type Act } from "./bits";
+import Progress from "./Progress";
 
 /** Asked again one second after each answer, and only while somebody looks at the page. */
 function useLive(): { x: Going | null; lost: boolean } {
@@ -37,35 +38,24 @@ const long = (s: number) => {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Everything that goes on in the tool at this moment, and what it did just before. */
-export default function Live({ on, act }: { on: boolean; act: Act }) {
+/** How far all training is, what goes on at this moment, and what was done just before. */
+export default function Live({ act }: { act: Act }) {
   const { x, lost } = useLive();
   const now = useNow();
-  const rest = x && [
-    !x.jobs.some((j) => j.video) && "No video of yours is being made.",
-    x.practice === "off" ? "Gemma’s training is off." : x.practice === "waits" ? "Gemma’s training waits until the other work is done." : x.practice === "starts" ? "Gemma’s training is about to begin." : "",
-  ].filter(Boolean).join(" ");
   return (
-    <section aria-labelledby="live-h" className="on-ink mb-5 rounded-[26px] bg-ink p-5 text-white lg:p-7" data-testid="live">
-      <div className="flex flex-wrap items-center justify-between gap-x-12 gap-y-4">
-        <h2 id="live-h" className="display flex items-center gap-3 text-[26px]">
-          <span aria-hidden className={`h-3 w-3 rounded-full ${lost ? "bg-coral" : x?.jobs.length ? "alive bg-mint" : "bg-white/40"}`} />
-          {lost ? "The app does not answer" : "Right now"}
-        </h2>
-        <button type="button" onClick={() => act(api.learning(!on))} aria-pressed={on} className={on ? "btn press hover:bg-white/15" : "go press"}>{on ? "Stop training" : "Start training"}</button>
-      </div>
-      {x && (
-        <div className={`mt-5 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
+    <section aria-label="Training" className="on-ink mb-5 min-h-[260px] rounded-[26px] bg-ink p-5 text-white lg:p-7" data-testid="live">
+      {lost && <p className="mb-4 font-semibold text-sun" role="status">The app does not answer. This is how it was a moment ago.</p>}
+      {x && <Progress x={x} onSwitch={(who, on) => act(who === "gemma" ? api.learning(on) : api.pauseTraining(!on))} />}
+      {x && x.jobs.length > 0 && (
+        <div className={`mt-7 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
           <div className="min-w-0">
-            {x.jobs.length ? (
-              <ul className="space-y-8">{x.jobs.map((j) => <Job key={j.id} j={j} now={now} />)}</ul>
-            ) : <p className="text-[21px] font-semibold">Nothing is running.</p>}
-            {rest && <p className={`text-white/75 ${x.jobs.length ? "mt-8 border-t border-white/15 pt-4" : "mt-2"}`}>{rest}</p>}
+            <h3 className="title mb-3">Right now</h3>
+            <ul className="space-y-8">{x.jobs.map((j) => <Job key={j.id} j={j} now={now} />)}</ul>
           </div>
           <Feed x={x} />
         </div>
       )}
-      {x && <Machine x={x} />}
+      {x && x.jobs.length > 0 && <Machine x={x} />}
     </section>
   );
 }
@@ -98,14 +88,15 @@ function Job({ j, now }: { j: LiveJob; now: number }) {
         <h3>{j.video ? <a className="font-semibold text-white underline underline-offset-4 hover:no-underline" href="#/editor">{head}</a> : <b className="font-semibold text-white">{head}</b>}</h3>
         {j.since && <span className="tabular-nums">running for {long(now - j.since)}</span>}
       </div>
-      {j.done !== null && <Bar k={j.done} name="All of it" main />}
-      <div className="mt-4 rounded-2xl bg-raised p-5">
+      {j.done !== null && j.id !== "coach" && <Bar k={j.done} name="All of it" main />}
+      <div className="mt-3 rounded-2xl bg-raised p-5">
         {(j.id === "practice" || j.id === "coach") && <p className="mb-3 text-[18px]" data-testid="source">{j.source ? <>Learning from the {j.source}</> : j.what === "Getting ready" ? "Getting the AI ready" : j.part.startsWith("Exam") ? "Testing itself on moments from your YouTube videos" : "Working without a video"}</p>}
         {j.part && <p className="mb-1 text-white/75">{j.part}</p>}
         <div key={`${j.what}${j.at}`} className="come">
           <p className="text-[21px] font-semibold leading-snug">{j.what || "Between two steps"}</p>
           {j.about && <p className="mt-2 line-clamp-3 text-white/85" title={j.about}>{cap(j.about)}</p>}
         </div>
+        {j.id === "coach" && !!j.done && <Bar k={j.done} name="This step" />}
         {far !== null && <Bar k={far} name="This step" />}
         {small && <p className="mt-3 tabular-nums text-white/75">{small}</p>}
       </div>

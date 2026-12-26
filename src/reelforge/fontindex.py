@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 EM = 40
 VERSION = 2
-CHARSET = (" " + "".join(chr(c) for c in range(33, 127)) + "’‘“”–—…éè"
+CHARSET = (" " + "".join(chr(c) for c in range(33, 127)) + "’‘“”\u2013\u2014…éè"
            "àñüöäç")
 CHAR_INDEX = {c: i for i, c in enumerate(CHARSET)}
 

@@ -14,7 +14,7 @@ Layout (bottom to top):
     alignment, letter / line spacing, and position / scale / rotation / opacity keyframes.
   * Audio: music and vocal stems and the original mix (a disabled reference is kept at volume 0).
 
-CapCut's text units are calibrated against its own renderer (see CAL_* below and docs/capcut-notes.md).
+CapCut's text units are calibrated against its own renderer (see CAL_* below).
 """
 
 from __future__ import annotations

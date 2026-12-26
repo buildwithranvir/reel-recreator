@@ -17,6 +17,8 @@
 
 Give it a reel you like and your own clips. It builds that reel again, with you in it.
 
+![The start page: choose a reel, drop your clips](.github/home.png)
+
 | Your clips | What you get |
 |---|---|
 | **You talk in them** | Your voice and your words, with the reel's graphics, tool logos, subtitles and order, each at the moment you say the same thing. Pauses and mistakes are cut out. |
@@ -64,7 +66,7 @@ flowchart TB
 | **My reels** | Choose or paste a reel, add your clips, press one button. Your videos are listed below it |
 | **Learns from** | Reels and YouTube videos whose editing you like |
 | **My brand** | Your name, colours and logo. They stand where the creator's stood |
-| **The AI** | What is running right now, and the training |
+| **Training** | How far the training is, when it will be done, and what is running right now |
 
 Put all clips in together: you talking, extra shots, screen recordings. They are sorted by themselves. The finished video plays in step with the original, with a list of things to check.
 
@@ -398,7 +400,6 @@ flowchart TB
 | `src/reelforge/editor/taste.py` | What it remembers |
 | `src/reelforge/analyzers/` | Cuts, stems, beats, speech, captions, fonts, layers |
 | `src/reelforge/writers/` | One file per editing program |
-| `docs/editing-lessons.md` | Every editing rule and where it came from |
 
 ```bash
 uv run pytest -m "not slow"     # quick tests
@@ -420,7 +421,7 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 
 ## Use it fairly
 
-Only use reels, songs and clips you have the right to use. Reel Recreator does not download anything from Instagram.
+Only use reels, songs and clips you have the right to use. A link is downloaded only when you paste it.
 
 Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only. The line icons in the motion graphics are Lucide (ISC, see `src/reelforge/director/motion/LICENSES.txt`), the logos are from Simple Icons (CC0; the logos stay their owners' trademarks).
 

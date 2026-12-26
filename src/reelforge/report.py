@@ -41,7 +41,7 @@ def build_report(a: Analysis, tl: Timeline, stages: list[StageReport], exports: 
         "layer": "Edit (V1 cuts)",
         "how": "TransNetV2 shot-boundary model, cross-checked with PySceneDetect",
         "reliability": (f"{len(v1) - 1} cuts; detector agreement {a.cuts.agreement:.0%}" if a.cuts
-                        else "cut detection failed — V1 is one uncut shot"),
+                        else "cut detection failed: V1 is one uncut shot"),
     })
     if a.transitions:
         kinds = [t.kind for t in a.transitions.transitions]
@@ -226,7 +226,7 @@ def render_md(r: dict[str, Any]) -> str:
     L.append(f"- Mode: {m.get('mode')} · device: {m.get('device')} · generated {r['generated']}")
     L.append(f"- Video: {p['width']}x{p['height']} @ {p['fps_num']}/{p['fps_den']} fps, {p['duration']:.2f} s, "
              f"{p['frame_count']} frames" + (f", **VFR** ({p['vfr_detail']})" if p['vfr'] else "")
-             + (" — normalised to CFR" if p.get("normalized_to_cfr") else ""))
+             + (", normalised to CFR" if p.get("normalized_to_cfr") else ""))
     L.append("")
     L.append("## Stages\n")
     L.append("| Stage | Status | Time | Confidence | Summary |")
@@ -241,7 +241,7 @@ def render_md(r: dict[str, Any]) -> str:
         L.append("### Failures\n")
         for s in failed:
             e = s.get("error") or {}
-            L.append(f"- **{s['name']}**: {e.get('message', '')}" + (f" — fix: {e['fix']}" if e.get("fix") else ""))
+            L.append(f"- **{s['name']}**: {e.get('message', '')}" + (f". Fix: {e['fix']}" if e.get("fix") else ""))
         L.append("")
     L.append("## What was reconstructed\n")
     L.append("| Layer | How | Reliability |")

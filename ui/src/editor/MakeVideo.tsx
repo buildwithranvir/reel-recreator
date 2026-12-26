@@ -77,38 +77,54 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
 
   if (!d.clips.length)
     return (
-      <section className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-x-10 gap-y-7 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8" aria-labelledby="make-h" data-testid="make" {...drop}>
-        <div className="self-center py-2 lg:pl-4">
-          <h2 id="make-h" className="display text-[clamp(34px,4.4vw,60px)]">Any reel, with you in it</h2>
-          <p className="mb-7 mt-4 max-w-[46ch] text-[18px]">Choose a reel, add your clips, press one button.</p>
-          {pick}
+      <section className="p-5 lg:p-8" aria-labelledby="make-h" data-testid="make" {...drop}>
+        <div className="flex items-center justify-between gap-10 lg:pb-2 lg:pl-3">
+          <div className="min-w-0">
+            <h2 id="make-h" className="display text-[clamp(36px,5.2vw,76px)]">Any reel,<br />with you in it</h2>
+            <p className="mt-4 max-w-[44ch] text-[18px] text-white/85">You get the same reel back: its graphics, logos and subtitles, with your face and your voice.</p>
+          </div>
+          <Swap />
         </div>
-        <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} className={`press flex min-h-[300px] flex-col items-center justify-center rounded-[20px] px-6 py-10 text-center text-ink lg:min-h-[min(60vh,520px)] ${over ? "bg-white" : "bg-sun hover:bg-white"}`}>
-          <Plus className="h-20 w-20" />
-          <span className="display mt-5 text-[clamp(28px,3.2vw,44px)]">{busy ?? (over ? "Let go" : "Drop your clips here")}</span>
-          {!busy && <span className="mt-2 max-w-[38ch]">You talking, extra shots and screen recordings, all together. They are sorted by themselves.</span>}
-        </button>
+        <div className="mt-7 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
+          <div className="rounded-[20px] bg-raised p-5 lg:p-6">
+            <Step n={1}>Choose a reel</Step>
+            {pick}
+          </div>
+          <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} className={`press flex min-h-[210px] flex-col items-start rounded-[20px] p-5 text-left text-ink lg:p-6 ${over ? "bg-white" : "bg-sun hover:bg-white"}`}>
+            <Step n={2}>{busy ?? (over ? "Let go" : "Drop your clips here")}</Step>
+            <span className="max-w-[40ch] text-[17px]">You talking, extra shots and screen recordings, all together. They are sorted by themselves.</span>
+            <Plus className="mt-auto h-14 w-14 self-end" />
+          </button>
+        </div>
+        <p className="mt-5 text-white/75 lg:pl-3">Then press one button. A short reel takes about half an hour.</p>
       </section>
     );
 
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(320px,372px)]" aria-labelledby="make-h" data-testid="make" {...drop}>
       <div className="@container min-w-0 p-5 lg:p-7">
-        <h2 id="make-h" className="display text-[clamp(26px,2.8vw,38px)]">New video</h2>
-        <div className="mt-5">{pick}</div>
+        <h2 id="make-h" className="sr-only">New video</h2>
+        <Step n={1}>Choose a reel</Step>
+        {pick}
+        <div className="mt-8"><Step n={2}>Add your clips</Step></div>
         {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does, or <a className="link text-white" href="#/recreate">use the reel’s own song and cuts</a>.</p>}
-        <Lane title="You talking" hint="In the order you say it. Leave your mistakes in: if you say a line three times, the best one is kept." L={talking} all={d.clips} act={act} big testid="talking"
+        <Lane title="You talking" hint="In the order you say it. Leave mistakes in, they are cut out." L={talking} all={d.clips} act={act} big testid="talking"
           end={
             <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"
               className={`press flex h-14 w-full shrink-0 items-center justify-center gap-2 rounded-lg px-2 text-center font-semibold leading-tight @[560px]:h-[104px] @[560px]:w-[104px] @[560px]:flex-col @[560px]:gap-0 ${over ? "bg-white text-ink" : "bg-white/12 hover:bg-white hover:text-ink"}`}>
               {busy ? <span className="text-[15px]" role="status">{busy}</span> : <><Plus className="h-6 w-6 @[560px]:mb-1.5" />{over ? "Let go" : "Add clips"}</>}
             </button>
           } />
-        <Lane title="Extra clips" hint={reel ? "Your screen recordings and shots stand where the reel shows its own." : "Shown over your voice where they fit what you say."} L={extra} all={d.clips} act={act} testid="extra"
-          none="None yet. Film your laptop, your hands typing, or an AI tool on screen, and add it above." />
-        <details className="fold mt-8">
-        <summary className="text-[18px]">What happens when you press the button</summary>
-        <ol className="mt-3 grid gap-x-8 gap-y-3 @[560px]:grid-cols-2">
+        <Lane title="Extra clips" hint={reel ? "They stand where the reel shows its own." : "Shown where they fit what you say."} L={extra} all={d.clips} act={act} testid="extra"
+          none="None yet. Screen recordings and shots of your hands or desk work well." />
+      </div>
+
+      <div className="flex min-w-0 flex-col rounded-b-[26px] bg-raised p-5 [&_button]:scroll-mb-40 [&_label]:scroll-mb-40 lg:rounded-l-none lg:rounded-r-[26px] lg:p-6">
+        {reel ? (
+          <div className="mb-6" data-testid="like-chosen">
+            <Step n={3}>Get your reel</Step>
+            <video key={reel.id} controls playsInline preload="none" poster={api.directorThumb("reels", reel.id)} src={api.reelFilm(reel.id)} className={`mt-2.5 w-full rounded-xl bg-black object-contain ${reel.shape === "tall" ? "max-h-[44vh]" : "aspect-video"}`} />
+            <ul className="mt-5 space-y-3">
           {(reel ? ([
             ["It reads the reel", "Every card, logo and subtitle is measured: where, when, how large, which colour."],
             ["It cuts your clips", "Pauses, mistakes and repeated lines go out."],
@@ -119,24 +135,17 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
             ["It cuts", "Pauses, mistakes and repeated lines go out."],
             ["It designs", "New graphics are invented for what you say. This takes the longest."],
             ["It finishes", `Picture and sound are put together${choice.subtitles ? ", subtitles go on" : ""}, and the result is checked.`],
-          ] as const)).map(([a, x], i) => (
+          ] as const)).map(([a, x]) => (
             <li key={a} className="flex gap-3">
-              <span aria-hidden className="display w-5 shrink-0 text-[22px] text-mint">{i + 1}</span>
+              <span aria-hidden className="mt-[7px] h-2.5 w-2.5 shrink-0 rounded-full bg-mint" />
               <span><b className="font-semibold">{a}.</b> <span className="text-white/75">{x}</span></span>
             </li>
           ))}
-        </ol>
-        </details>
-      </div>
-
-      <div className="flex min-w-0 flex-col rounded-b-[26px] bg-raised p-5 [&_button]:scroll-mb-40 [&_label]:scroll-mb-40 lg:rounded-l-none lg:rounded-r-[26px] lg:p-6">
-        {reel ? (
-          <div className="mb-6" data-testid="like-chosen">
-            <h3 className="title">Made after this reel</h3>
-            <video key={reel.id} controls playsInline preload="none" poster={api.directorThumb("reels", reel.id)} src={api.reelFilm(reel.id)} className={`mt-2.5 w-full rounded-xl bg-black object-contain ${reel.shape === "tall" ? "max-h-[44vh]" : "aspect-video"}`} />
-            <p className="mt-3 text-white/75">Shape, subtitles, opening and ending are the reel’s. The creator’s face, voice, name and own logo stay out; yours stand there.</p>
+            </ul>
+            <p className="mt-4 text-[15px] text-white/75">The creator’s face, voice, name and own logo stay out.</p>
           </div>
         ) : <>
+        <Step n={3}>Get your video</Step>
         <fieldset>
           <legend className="title">Make it for</legend>
           <div className="mt-2.5 grid grid-cols-2 gap-2">
@@ -170,6 +179,41 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
         </div>
       </div>
     </section>
+  );
+}
+
+/** The three steps are the same on the empty page and on the full one. */
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <h3 className="display mb-4 flex items-center gap-3 text-[26px]">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-[3px] border-current text-[19px]">{n}</span>
+      <span>{children}</span>
+    </h3>
+  );
+}
+
+/** What the tool does, in one picture: the same reel twice, only the person is another one. */
+function Swap() {
+  const reel = (who: string, hair: string, wall: string, mine: boolean) => (
+    <svg viewBox="0 0 180 320" className={`h-[clamp(190px,24vw,290px)] w-auto rounded-[18px] ${mine ? "come outline-4 outline-sun" : ""}`} style={mine ? { animationDelay: "350ms", animationFillMode: "backwards" } : undefined}>
+      <rect width="180" height="320" fill={wall} />
+      <path d="M18 320c0-66 28-96 72-96s72 30 72 96z" fill={mine ? "#0f2b23" : "#f4efe6"} />
+      <rect x="76" y="188" width="28" height="48" rx="13" fill={who} />
+      <ellipse cx="90" cy="164" rx="33" ry="39" fill={who} />
+      <path d={mine ? "M54 160c-4-44 18-56 38-56s40 14 34 54c-6-20-16-27-34-27s-32 8-38 29z" : "M52 214c-10-70 0-108 38-108s48 38 38 108c-8-6-10-40-13-60-22 0-36-6-42-14-4 26-10 66-21 74z"} fill={hair} />
+      <rect x="20" y="26" width="140" height="58" rx="15" fill="#fff" />
+      <circle cx="49" cy="55" r="16" fill="#ff6a4d" />
+      <rect x="76" y="41" width="68" height="10" rx="5" fill="#0f2b23" />
+      <rect x="76" y="59" width="44" height="8" rx="4" fill="#0f2b23" opacity=".35" />
+      <rect x="34" y="262" width="112" height="24" rx="6" fill="#f7cf4a" />
+      <rect x="46" y="270" width="88" height="8" rx="4" fill="#0f2b23" />
+    </svg>
+  );
+  return (
+    <div className="flex shrink-0 items-end gap-4 max-md:hidden low:hidden" aria-hidden>
+      <figure>{reel("#e2ab86", "#6b3a22", "#4d7566", false)}<figcaption className="mt-2 text-center text-white/75">The reel</figcaption></figure>
+      <figure>{reel("#a9714b", "#17130f", "#5fe3ae", true)}<figcaption className="mt-2 text-center font-semibold">Yours</figcaption></figure>
+    </div>
   );
 }
 
@@ -299,7 +343,7 @@ function Lane({ title, hint, L, all, act, end, none, big = false, testid }: { ti
     setMoved(ids);
   };
   return (
-    <div className={big ? "mt-5" : "mt-6"}>
+    <div className={big ? "" : "mt-6"}>
       <h3 className="title">{title}{L.length > 0 && <span className="font-normal text-white/75"> {time(L.reduce((n, c) => n + (c.missing ? 0 : (c.seconds ?? 0)), 0))}</span>}</h3>
       <p className={`mt-0.5 text-white/75`}>{L.length || !none ? hint : none}</p>
       {(L.length > 0 || end) && (

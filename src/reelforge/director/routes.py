@@ -67,7 +67,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.get("/api/director/live")
     def going_on() -> dict[str, Any]:
         """What runs at this moment, for the page to ask every second."""
-        d = live.public(maker, worker, coach)
+        d = live.public(maker, worker, coach) | {"training": live.training(maker.learner, coach)}
         for i, it in enumerate(linked()):
             if it["state"] == "getting":
                 d["jobs"].append(live._job(f"link-{i}", "Reel from a link" if it["to"] == "reels" else "Creator’s video from a link", None, what="Downloading it", detail=it.get("name") or it["url"], by="This app"))

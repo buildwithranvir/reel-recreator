@@ -226,11 +226,23 @@ export interface LiveJob {
   /** started outside the app */
   outside: boolean;
 }
+/** How far one of the two trainings is. left: seconds, or null while new videos are still looked at. */
+export interface TrainingRun {
+  who: "gemma" | "copier";
+  state: "running" | "waiting" | "paused" | "finished";
+  done: number;
+  of: number;
+  ready: number;
+  all: number;
+  left: number | null;
+}
+
 export interface Going {
+  training?: TrainingRun[];
   at: number;
   jobs: LiveJob[];
   feed: { what: string; about: string | null; result: string | null; at: number; took: number; by: string | null; graphic: number | null; source: string | null; from: string }[];
-  practice: "on" | "off" | "waits" | "starts";
+  practice: "on" | "off" | "waits" | "starts" | "finished";
   /** null: the program that runs the AI does not answer */
   models: { name: string; gb: number; card: number }[] | null;
   card: { busy: number; used: number; room: number; heat: number } | null;

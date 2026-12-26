@@ -966,3 +966,30 @@ def test_an_exact_number_of_loops_for_one_reel_or_all(client, home):
     assert client.post("/api/training/again", json={"loops": 11}, headers=h).status_code == 400
     assert client.post("/api/training/again", json={"reels": ["nope.mp4"], "loops": 2}, headers=h).json() == {"reels": 0}
     assert client.post("/api/director/learning/again", json={"videos": [], "loops": 3}, headers=h).json() == {"videos": 0}
+
+
+def test_the_copier_knows_its_loops_and_the_time_left(home):
+    from reelforge.editor import trainer
+    t = trainer.Trainer(lambda: False)
+    assert t.ahead()["state"] == "nothing"
+    for n in ("a.mp4", "b.mp4", "c.mp4"):
+        (trainer.home() / "reels" / n).write_bytes(n.encode())
+    a, b, _ = trainer.reels()
+    put = lambda p, **r: t._change(lambda s: s["reels"].update({trainer.rid(p): r}))  # noqa: E731
+    put(a, passes=12, base=10, best=85)  # finished
+    put(b, passes=12, base=10, best=70)  # not decent: it gets a third
+    t._change(lambda s: s.update(curve=[{"when": 1000 + k * 600} for k in range(6)]))
+    d = t.ahead()
+    assert (d["state"], d["done"], d["of"], d["ready"], d["all"]) == ("waiting", 4, 8, 1, 3) and d["left"] == 4 * 600
+    put(b, passes=11, base=10, best=70, want=5)
+    assert t.ahead()["of"] == 2 + 5 + 3
+    t.now, t.began = {"reel": "b.mp4"}, trainer.time.time() - 300
+    d = t.ahead()
+    assert d["state"] == "running" and abs(d["left"] - (7 * 600 - 300)) <= 2
+    t.now = {}
+    t.pause(True)
+    assert t.ahead()["state"] == "paused"
+    for p in trainer.reels():
+        put(p, passes=3, best=50)
+    d = t.ahead()
+    assert d["state"] == "finished" and d["left"] == 0 and d["done"] == d["of"] == 9

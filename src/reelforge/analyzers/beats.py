@@ -1,6 +1,6 @@
 """Beat / downbeat tracking with beat_this (CPJKU), fallback librosa.
 
-madmom (the PRD's fallback) does not build on Python 3.11 / Windows, so the fallback is librosa's beat tracker,
+madmom (the usual fallback) does not build on Python 3.11 / Windows, so the fallback is librosa's beat tracker,
 which gives no downbeats and is labelled low-confidence in the report.
 
 Confidence: mean sigmoid activation of the beat head at the detected beat frames (beat_this), scaled by tempo

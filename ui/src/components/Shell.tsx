@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type Going } from "../api";
+import { clockAt, sum } from "../editor/Progress";
 
 const GROUPS = [
-  [null, [["videos", "#/", "My reels"], ["reels", "#/editor/reels", "Learns from"], ["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "The AI"]]],
+  [null, [["videos", "#/", "My reels"], ["reels", "#/editor/reels", "Learns from"], ["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "Training"]]],
 ] as const;
 /** Pages that belong to one of the four. */
 const UNDER: Partial<Record<At, At>> = { creators: "reels", recreate: "videos", train: "ai" };
@@ -63,11 +64,18 @@ function Now() {
   if (!x) return null;
   const v = x.jobs.find((j) => j.video);
   const far = v?.done == null ? null : Math.floor(v.done * 100);
-  const say = v ? `Making your video${far === null ? "" : `, ${far}%`}` : x.jobs.filter((j) => j.id === "practice" || j.id === "coach").length === 2 ? "Two trainings are running" : x.jobs.length ? x.jobs[0].title : "Nothing is running";
+  const t = sum(x.training ?? []);
+  const trains = !v && t.state === "open" && x.jobs.some((j) => j.id === "practice" || j.id === "coach");
+  const part = v ? v.done : trains && t.of ? t.done / t.of : null;
+  const say = v ? `Making your video${far === null ? "" : `, ${far}%`}` : trains ? "Training" : x.jobs.length ? x.jobs[0].title : "Nothing is running";
   return (
-    <a href={v ? "#/" : "#/editor/ai"} data-testid="now" className={`mt-4 items-center gap-2.5 text-[15px] tabular-nums underline-offset-4 hover:underline lg:mt-auto lg:flex lg:px-3 lg:pt-6 ${v ? "flex font-semibold" : "hidden text-soft"}`}>
-      <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${x.jobs.length ? "alive bg-[#12805a]" : "bg-ink/30"}`} />
-      <span className="min-w-0 truncate">{say}</span>
+    <a href={v ? "#/" : "#/editor/ai"} data-testid="now" className={`press mt-4 rounded-xl text-[15px] tabular-nums lg:mt-auto lg:block lg:bg-white/55 lg:px-3 lg:py-3 lg:hover:bg-white ${v ? "block" : "hidden"}`}>
+      <span className="flex items-center gap-2.5 font-semibold">
+        <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${x.jobs.length ? "alive bg-[#12805a]" : "bg-ink/30"}`} />
+        <span className="min-w-0 [overflow-wrap:anywhere]">{say}</span>
+      </span>
+      {part !== null && <span aria-hidden className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-ink/15"><span className="block h-full origin-left rounded-full bg-[#12805a] transition-transform duration-700" style={{ transform: `scaleX(${part})` }} /></span>}
+      {trains && <span className="mt-2 block text-[14px] leading-snug text-soft">{t.done} of {t.of} loops{t.left !== null && <><br />Done around {clockAt(t.left, x.at)}</>}</span>}
     </a>
   );
 }

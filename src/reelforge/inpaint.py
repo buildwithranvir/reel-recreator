@@ -4,7 +4,7 @@ What is removed is described by a MaskSource: either OCR caption boxes (`--inpai
 rebuilt layers (each text layer's per-frame ink box grown by its outline, shadow and box; each overlay's
 cut-out), so V1 shows the footage without them and the editable layers on top replace them.
 
-ProPainter (https://github.com/sczhou/ProPainter) is licensed under the NTU S-Lab License 1.0 — non-commercial
+ProPainter (https://github.com/sczhou/ProPainter) is licensed under the NTU S-Lab License 1.0: non-commercial
 use only. It is cloned into the model cache and run as a subprocess with this venv's Python.
 
 6 GB VRAM budget: ProPainter runs at a reduced work resolution (long side ≤ 640, multiples of 8, fp16, short

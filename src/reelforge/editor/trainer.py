@@ -163,6 +163,21 @@ def finished(r: dict) -> bool:
     return not r.get("redo") and (n >= LOOPS or n >= 2 and (r.get("best") or 0) >= DECENT)
 
 
+def planned(r: dict) -> int:
+    """How many loops a reel gets in all, going by its score so far."""
+    n = max(0, r.get("passes", 0) - r.get("base", 0))
+    if finished(r) or r.get("state") == "failed":
+        return n
+    return max(n + 1, r.get("want") or (2 if (r.get("best") or 0) >= DECENT else LOOPS))
+
+
+def each(curve: list[dict]) -> float:
+    """Seconds one loop takes, from the last ones that followed each other without a break."""
+    gaps = [b["when"] - a["when"] for a, b in zip(curve, curve[1:])]
+    gaps = [g for g in gaps if 60 < g < LONGEST][-20:]
+    return float(np.mean(gaps)) if gaps else 20 * 60.0
+
+
 class Trainer:
     """One thread. busy(): is the user's own work waiting or running?"""
 
@@ -171,6 +186,7 @@ class Trainer:
         self.lock = threading.Lock()
         self.wake = threading.Event()
         self.now: dict[str, Any] = {}
+        self.began = 0.0  # when the loop that runs now began
         self.thread = threading.Thread(target=self._loop, name="trainer", daemon=True)
 
     # ---- state
@@ -209,6 +225,16 @@ class Trainer:
                 f = film.setdefault(m["title"], {**m, "reels": 0})
                 f["reels"] += 1
         return {"week": week(s), "film": sorted(film.values(), key=lambda f: -f["reels"])[:8], "reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
+
+    def ahead(self) -> dict:
+        """How far the training is, for the page: loops done and planned, reels finished, seconds left."""
+        s = self.state()
+        R = [s["reels"].get(rid(p), {}) for p in reels()]
+        done, of = sum(max(0, r.get("passes", 0) - r.get("base", 0)) for r in R), sum(planned(r) for r in R)
+        one = each(s["curve"])
+        left = (of - done) * one - (min(time.time() - self.began, 0.9 * one) if self.now else 0)
+        how = "nothing" if not R else "finished" if of == done else "paused" if s["paused"] else "running" if self.now else "waiting"
+        return {"state": how, "done": done, "of": of, "ready": sum(planned(r) == max(0, r.get("passes", 0) - r.get("base", 0)) for r in R), "all": len(R), "left": round(max(0.0, left))}
 
     def pause(self, on: bool) -> None:
         self._change(lambda s: s.update(paused=on))
@@ -371,6 +397,7 @@ class Trainer:
                 return self.busy() or self.state()["paused"]
 
         began = time.monotonic()
+        self.began = time.time()
 
         def say(text: str, part: float = 0.0) -> None:
             if Stop.is_set():

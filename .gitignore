@@ -20,3 +20,15 @@ training/videos/*
 training/raw clips/
 training/runs/
 .cache-reelforge.log
+
+# notes and helpers for working on it on this computer
+docs/
+scripts/archive/
+scripts/edit/
+scripts/edit_live.py
+scripts/live_status.py
+scripts/score_text.py
+scripts/using_laptop.py
+training/labels/
+ui/shot.mjs
+.playwright-mcp/

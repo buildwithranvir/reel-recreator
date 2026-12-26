@@ -8,13 +8,24 @@ import Loops from "./Loops";
 export default function TheAI({ d, act }: { d: Director; act: Act }) {
   return (
     <>
-      <Live on={!!d.learning?.on} act={act} />
+      <Live act={act} />
+      <Tabs on="gemma" />
       <div className="rounded-[26px] bg-white p-5 lg:p-7">
         {d.learning && <Learned l={d.learning} d={d} act={act} />}
         <Team />
-        <p className="border-t-2 border-line pt-5">For reels in which nobody talks there is a second, smaller training: <a className="link" href="#/train">the reel copier</a>.</p>
       </div>
     </>
+  );
+}
+
+/** The two that are trained, one page each under the same bar. */
+export function Tabs({ on }: { on: "gemma" | "copier" }) {
+  return (
+    <nav aria-label="Who is trained" className="mb-5 flex gap-2">
+      {([["gemma", "#/editor/ai", "Gemma"], ["copier", "#/train", "The reel copier"]] as const).map(([k, href, name]) => (
+        <a key={k} href={href} aria-current={k === on ? "page" : undefined} className={`press rounded-xl px-4 py-2 font-semibold ${k === on ? "bg-ink text-white" : "bg-white hover:bg-white/70"}`}>{name}</a>
+      ))}
+    </nav>
   );
 }
 
@@ -57,26 +68,16 @@ function Fold({ title, n, children }: { title: string; n?: number; children: Rea
 /** Gemma studies and trains on its own while the computer is free. */
 function Learned({ l, d, act }: { l: Learning; d: Director; act: Act }) {
   const rules = [...(l.train?.rules ?? []), ...l.notes.tall_full, ...l.notes.tall_beside, ...l.notes.full, ...l.notes.beside];
-  const next = l.on ? (l.train?.progress?.next ?? []) : [];
+  const next = l.on && !l.finished ? (l.train?.progress?.next ?? []) : [];
   return (
     <section aria-labelledby="practice-h" data-testid="practice">
-      <h2 id="practice-h" className="display text-[26px]">What Gemma trains on</h2>
-      <p className="mt-2 max-w-[68ch] text-soft">Gemma studies the reels and YouTube videos you add, then designs moments from them itself, without looking, and compares. What helps is saved as rules and examples that it uses in your videos.</p>
-      <div className="mt-6 grid gap-x-12 gap-y-6 lg:grid-cols-2" data-testid="sources">
-        <Sources name="Reels" L={d.reels} none="None yet. Paste some under Learns from." />
-        <Sources name="YouTube videos" L={d.creators} none="None yet. Paste some under Learns from." />
-      </div>
-      {d.creators.length + d.reels.length > 0 && <div className="mt-8">
-        <h3 className="title">Training loops</h3>
-        <p className="mb-3 mt-1 max-w-[68ch] text-soft">One loop: Gemma designs every moment of a video once and compares. It stops by itself after two loops with a decent mark, or after three. Marks go from 0 to 10.</p>
-        <Loops of="videos" act={act} go={api.learnAgain} busy={l.on ? (l.finished ? "Everything has had its loops. Nothing is running." : undefined) : "Training is switched off. This switches it on."}
-          L={[...d.reels, ...d.creators].map((c) => ({ id: c.id, name: c.title || plain(c.name), loops: c.training?.loops ?? 0, want: c.training?.want, finished: !!c.training?.finished, mark: c.training?.mark ?? null, begun: c.training?.begun }))} />
+      <h2 id="practice-h" className="display text-[26px]">Gemma designs your graphics</h2>
+      <p className="mt-2 max-w-[68ch] text-soft">In one loop it designs every moment of a video itself, without looking, and compares. What helps is saved as rules and examples for your videos. Marks go from 0 to 10.</p>
+      {d.creators.length + d.reels.length > 0 && <div className="mt-6">
+        <Loops of="videos" act={act} go={api.learnAgain} busy={l.on ? undefined : "Training is paused. This starts it."}
+          L={[...d.reels.map((c) => ["reels", c] as const), ...d.creators.map((c) => ["creators", c] as const)].map(([from, c]) => ({ id: c.id, name: c.title || plain(c.name), picture: c.ready && !c.missing ? api.directorThumb(from, c.id) : undefined, loops: c.training?.loops ?? 0, want: c.training?.want, finished: !!c.training?.finished, mark: c.training?.mark ?? null, begun: c.training?.begun }))} />
       </div>}
-      <dl className="mb-7 mt-8 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-4">
-        {([["Reels studied", l.reels], ["YouTube videos studied", l.studied], ["Training designs", l.practised + (l.train?.rounds ?? 0)], ["Kept as good examples", l.good]] as const).map(([k, n]) => (
-          <div key={k} className="flex flex-col-reverse justify-end"><dt className="text-soft">{k}</dt><dd className="display text-[34px] tabular-nums">{n}</dd></div>
-        ))}
-      </dl>
+      <p className="mb-7 mt-6 text-soft">So far it has drawn {l.practised + (l.train?.rounds ?? 0)} training designs and kept {l.good} as good examples.</p>
       {next.length > 0 && <Fold title="What it does next">
         <ol className="max-w-[60ch] space-y-2">{next.map((q, i) => <li key={i} className="flex justify-between gap-4"><span className="min-w-0">{q.title}</span><span className="shrink-0 text-soft">about {q.minutes} min</span></li>)}</ol>
       </Fold>}
@@ -85,16 +86,6 @@ function Learned({ l, d, act }: { l: Learning; d: Director; act: Act }) {
         <Fold key={k} title={k} n={L.length}><ul className="max-w-[80ch] list-disc space-y-2 pl-5">{L.map((x) => <li key={x} className="break-words">{x}</li>)}</ul></Fold>
       ))}
     </section>
-  );
-}
-
-/** The videos it learns from, by name. */
-function Sources({ name, L, none }: { name: string; L: Director["reels"]; none: string }) {
-  return (
-    <div className="min-w-0">
-      <h3 className="title">{name} <span className="font-normal tabular-nums text-soft">{L.length}</span></h3>
-      {L.length ? <ul className="mt-2 space-y-1">{L.map((c) => <li key={c.id} className="truncate" title={c.title || plain(c.name)}>{c.title || plain(c.name)}{!c.learned && <span className="text-soft">, not studied yet</span>}</li>)}</ul> : <p className="mt-2 text-soft">{none}</p>}
-    </div>
   );
 }
 

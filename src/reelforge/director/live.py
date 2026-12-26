@@ -129,6 +129,25 @@ def _job(id: str, title: str, since: float | None, last: dict | None = None, **m
             "at": x.get("at"), "n": x.get("n"), "of": x.get("of"), "done": None, "part": "", "pieces": [], "video": None, "outside": False} | more
 
 
+def training(learner, coach) -> list[dict]:
+    """Both trainings: how many loops are done, how many are planned, and about how long the rest takes."""
+    from . import train
+
+    def look() -> list[dict]:
+        out = []
+        L = shelf.liked()
+        if L:
+            t = train.ahead(L)
+            how = "running" if learner.working else "finished" if t["left"] == 0 else "paused" if not learner.on() else "waiting"
+            out.append({"who": "gemma", "state": how} | t)
+        if coach:
+            c = coach.ahead()
+            if c["state"] != "nothing":
+                out.append({"who": "copier"} | c)
+        return out
+    return _every("training", 3.0, look)  # type: ignore[return-value]
+
+
 def public(maker, worker=None, coach=None) -> dict:
     from . import train, videos
     jobs: list[dict] = []
@@ -175,6 +194,6 @@ def public(maker, worker=None, coach=None) -> dict:
     for x in feed:
         x["at"] = round(x["at"] + (x["took"] or 0), 1)  # when it was done, not when it began
     feed.sort(key=lambda x: -x["at"])
-    on = school.on()
-    return {"at": time.time(), "jobs": jobs, "feed": feed[:FEED], "practice": "on" if school.working else "off" if not on else "waits" if school.taken() else "starts",
+    on, done = school.on(), getattr(school, "done", False)
+    return {"at": time.time(), "jobs": jobs, "feed": feed[:FEED], "practice": "on" if school.working else "off" if not on else "waits" if school.taken() else "finished" if done else "starts",
             "models": _every("models", 1.5, _models), "card": _every("card", 1.5, _card)}

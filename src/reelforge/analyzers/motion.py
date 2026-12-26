@@ -1,7 +1,7 @@
 """Per-shot zoom / pan estimation (M4).
 
 For consecutive frames in a shot (every 2nd frame, grey, ≤480 px): ORB features, brute-force Hamming matching,
-RANSAC similarity fit (cv2.estimateAffinePartial2D — a homography restricted to scale+rotation+translation,
+RANSAC similarity fit (cv2.estimateAffinePartial2D: a homography restricted to scale+rotation+translation,
 which is far more stable than a full 8-DoF homography for zoom/pan). Transforms are chained to get the
 content's scale and the image-centre displacement relative to the shot's first frame.
 

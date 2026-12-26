@@ -18,7 +18,7 @@ const AREAS = {
   reels: ["Learns from", "Paste reels you love. It studies them by itself, and you can have any of them made again with you in it."],
   creators: ["Learns from", "Add YouTube videos whose editing you love. Gemma trains on them, and your wide videos follow their style."],
   brand: ["My brand", "Set this once. Every video uses it, and it saves by itself."],
-  ai: ["The AI", "Gemma designs your videos on this laptop, for free. Your clips and words never leave it."],
+  ai: ["Training", "It learns from the reels and videos you add, on this laptop and for free. It stops by itself."],
 } as const;
 type Area = keyof typeof AREAS;
 const areaOf = (): Area => {

@@ -49,7 +49,7 @@ def default_out_root() -> Path:
 
 @dataclass(frozen=True)
 class OutputLayout:
-    """out/<reel_id>/ layout from the PRD, plus analysis/ for cached analyzer results."""
+    """out/<reel_id>/ layout, plus analysis/ for cached analyzer results."""
 
     root: Path
 
