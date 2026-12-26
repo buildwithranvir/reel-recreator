@@ -38,15 +38,18 @@ function say(t: TrainingRun, first: boolean): string {
 }
 
 /** How much of all training is done, and when the rest will be. */
-export default function Progress({ x, onSwitch }: { x: Going; onSwitch: (who: TrainingRun["who"], on: boolean) => void }) {
+export default function Progress({ x, onEnd, onSwitch }: { x: Going; onEnd: () => void; onSwitch: (who: TrainingRun["who"], on: boolean) => void }) {
   const now = useNow();
   const L = x.training ?? [];
   const s = sum(L);
   if (!L.length)
     return (
-      <div data-testid="train-status">
-        <h2 className="display text-[clamp(28px,3vw,40px)]">Nothing to learn yet</h2>
-        <p className="mt-2 text-white/75">Add a reel or a YouTube video under <a className="link text-white" href="#/editor/reels">Learns from</a>, and training begins by itself.</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-10 gap-y-5" data-testid="train-status">
+        <div>
+          <h2 className="display text-[clamp(28px,3vw,40px)]">Give it something to learn from</h2>
+          <p className="mt-2 text-white/75">Training begins by itself, takes two or three loops for each, and then stops.</p>
+        </div>
+        <a className="go press" href="#/editor/reels">Add a reel or a video</a>
       </div>
     );
   const p = s.of ? s.done / s.of : 1;
@@ -82,6 +85,10 @@ export default function Progress({ x, onSwitch }: { x: Going; onSwitch: (who: Tr
           </li>
         ))}
       </ul>
+      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px] text-white/75">
+        <button type="button" className="btn press text-white hover:bg-white/15" data-testid="end-training" onClick={onEnd}>{s.state === "finished" ? "Clear the trained videos" : "End training"}</button>
+        {s.state === "finished" ? "Takes them off this page. What was learned stays." : "Stops it and takes the videos off this page. What was learned stays."}
+      </p>
     </div>
   );
 }

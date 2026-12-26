@@ -36,6 +36,26 @@ export function Plus({ className = "h-9 w-9" }: { className?: string }) {
   );
 }
 
+/** One line that opens. Everything that is only sometimes interesting stands behind one. */
+export function Fold({ title, n, children }: { title: string; n?: number; children: React.ReactNode }) {
+  return (
+    <details className="fold border-t-2 border-line first:border-t-0">
+      <summary className="py-4 text-[18px]">{title}{n !== undefined && <span className="ml-2 font-normal tabular-nums text-soft">{n}</span>}</summary>
+      <div className="pb-7 pt-2">{children}</div>
+    </details>
+  );
+}
+
+/** What was put away: still used, and one press brings it back. */
+export function Away({ n, act, children }: { n: number; act: Act; children: React.ReactNode }) {
+  return (
+    <Fold title="Put away" n={n}>
+      <p className="mb-5 max-w-[68ch] text-soft">Your videos still use everything that was learned from these. <button type="button" className="quiet" data-testid="bring-back" onClick={() => act(api.showAll())}>Show them again</button></p>
+      {children}
+    </Fold>
+  );
+}
+
 /** Two or more words to choose one from. The white patch slides to the chosen one. */
 export function Switch<T extends string>({ all, on, pick, label }: { all: readonly (readonly [T, string])[]; on: T; pick: (x: T) => void; label: string }) {
   const n = all.findIndex(([k]) => k === on);

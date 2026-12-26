@@ -121,9 +121,9 @@ def test_both_trainings_say_how_far_they_are(app, monkeypatch):  # noqa: F811
     quiet(monkeypatch)
     from reelforge.director import train
     monkeypatch.setattr(shelf, "liked", lambda: [{"id": "a", "path": "v"}])
-    monkeypatch.setattr(train, "ahead", lambda L: {"done": 2, "of": 2, "ready": 1, "all": 1, "left": 0})
+    monkeypatch.setattr(train, "ahead", lambda L, skip=(): {"done": 2, "of": 2, "ready": 1, "all": 1, "left": 0})
     school = type("S", (), {"working": False, "done": True, "log": [], "on": lambda self: True, "taken": lambda self: False})()
-    coach = type("C", (), {"now": {}, "ahead": lambda self: {"state": "waiting", "done": 1, "of": 4, "ready": 0, "all": 2, "left": 900}})()
+    coach = type("C", (), {"now": {}, "ahead": lambda self, old=(): {"state": "waiting", "done": 1, "of": 4, "ready": 0, "all": 2, "left": 900}})()
     a, b = live.training(school, coach)
     assert (a["who"], a["state"], b["who"], b["left"]) == ("gemma", "finished", "copier", 900)
     assert live.public(type("M", (), {"now": None, "learner": school})(), None, coach)["practice"] == "finished"

@@ -58,7 +58,7 @@ def listing() -> list[dict]:
 def restore(name: str) -> None:
     """Go back to a copy. What there is now is kept first, as "before going back"."""
     src = home() / name
-    if not name or "/" in name or "\\" in name or name.startswith(".") or not (src / "when.json").is_file():
+    if name not in {d["id"] for d in listing()}:
         raise FileNotFoundError(name)
     make(f"before going back {time.strftime('%Y-%m-%d %H-%M-%S')}")
     for f in FILES:

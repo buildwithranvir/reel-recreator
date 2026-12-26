@@ -13,7 +13,7 @@ from ..paths import reelforge_home
 
 _lock = threading.Lock()
 
-# where it starts: the user's own words so far (docs/editing-lessons.md)
+# where it starts: the user's own words so far
 START = {
     "tr": {"flash": 1.5, "whipl": 1.0, "whipr": 1.0, "whipu": .6, "whipd": .5, "zoomin": .4, "zoomout": .3, "spin": .5, "burn": .4,
            "blink": .3, "mask": .8, "hand": 1.0},

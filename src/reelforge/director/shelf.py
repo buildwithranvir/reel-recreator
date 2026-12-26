@@ -107,6 +107,9 @@ class Shelf:
                     self._change(vid, path=str(path))
                 elif self.folder in path.parents and Path(old["path"]) != path:
                     path.unlink(missing_ok=True)  # the copy just made is not needed
+                from . import fresh
+                if vid in fresh.old(self.name):
+                    fresh.show({self.name: [vid]})  # it was put away, and is wanted again
                 return None
             q = {"id": vid, "path": str(path), "name": path.name, "added": time.time(), "state": "new", "kind": None} | ({"title": title} if title else {})
             _write(self.file, [*L, q])
@@ -225,7 +228,7 @@ REELS = Shelf("reels", listen=False, learn=True)  # upright and short: what is l
 
 def liked() -> list[dict]:
     """Everything the AI trains on, reels first: only what was looked at already and is still there."""
-    return [x for s in (REELS, CREATORS) for x in s.items() if x["state"] == "seen" and not x.get("problem") and Path(x["path"]).is_file()]
+    return [x for s in (REELS, CREATORS) for x in s.items() if x["state"] == "seen" and not x.get("problem") and not x.get("rest") and Path(x["path"]).is_file()]
 
 
 def pick(title: str) -> list[Path]:

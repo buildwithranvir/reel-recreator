@@ -130,7 +130,7 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; state: string; first: number | null; best: number | null; passes: number; loops?: number; want?: number | null; finished?: boolean; begun?: number | null; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
+  reels: { name: string; old?: boolean; state: string; first: number | null; best: number | null; passes: number; loops?: number; want?: number | null; finished?: boolean; begun?: number | null; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
     verdict: { good: boolean; parts: string[]; when: number } | null }[];
   film: { title: string; tip: string; move: boolean; reels: number }[];
   week: Week;
@@ -178,6 +178,8 @@ export interface ShelfItem {
   copied: boolean;
   /** how many videos are made from it */
   used?: number;
+  /** put away: not shown, still used */
+  old?: boolean;
   /** its graphics were studied */
   learned?: boolean;
   /** how far Gemma's training on this video is */
@@ -256,6 +258,8 @@ export interface Director {
   reels: ShelfItem[];
   links: LinkItem[];
   brand: Brand;
+  /** something was put away */
+  fresh?: boolean;
   videos: MadeVideo[];
   learning: Learning;
   /** work that was started outside the app and runs now */
@@ -525,6 +529,9 @@ export const api = {
   trainAgain: (reels: string[], loops: number | null) => rf("/api/training/again", json("POST", { reels, loops })).then((r) => handle<{ reels: number }>(r)),
   reelFilm: (id: string) => u(`/api/director/reels/${id}/film`),
   learning: (on: boolean) => rf("/api/director/learning", json("POST", { on })).then((r) => handle<Learning>(r)),
+  /** takes videos off the pages, all or some, and trains on them no more. What was learned stays. */
+  putAway: (which?: { creators?: string[]; reels?: string[]; copier?: string[] }) => rf("/api/director/fresh", json("POST", { on: true, end: true, which })).then((r) => handle<{ on: boolean }>(r)),
+  showAll: () => rf("/api/director/fresh", json("POST", { on: false })).then((r) => handle<{ on: boolean }>(r)),
   directorOrder: (to: Shelf, ids: string[]) => rf(`/api/director/${to}/order`, json("PUT", { ids })).then((r) => handle<Ok>(r)),
   directorKind: (id: string, kind: "talking" | "extra") => rf(`/api/director/clips/${id}/kind`, json("POST", { kind })).then((r) => handle<Ok>(r)),
   directorRemove: (from: Shelf, id: string) => rf(`/api/director/${from}/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),

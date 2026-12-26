@@ -29,7 +29,7 @@ def _loads(path: Path) -> bool:
     import torch
 
     try:
-        torch.load(str(path), map_location="cpu", weights_only=False)
+        torch.load(str(path), map_location="cpu", weights_only=True)
         return True
     except Exception as exc:  # truncated / corrupt download
         log.warning("beat_this checkpoint %s is unreadable (%s); moving it aside", path.name, type(exc).__name__)

@@ -9,6 +9,8 @@ The engine listens on 127.0.0.1 only, but any web page open in the user's browse
   Other origins get 403 and no CORS headers, so their scripts cannot read anything.
 * CSRF: every state-changing request (not GET/HEAD/OPTIONS) must carry `X-ReelForge: 1`. A custom header forces the
   browser to send a CORS preflight first, which other origins fail; plain HTML form posts cannot set it.
+* Other sites: a page elsewhere cannot make the browser load pictures or videos from /api (Sec-Fetch-Site).
+* Every answer tells the browser to run only the app's own scripts and never to show the app inside another page.
 * CORS + Private Network Access: allowed origins get Access-Control-Allow-Origin, and preflights are answered,
   including Chrome's `Access-Control-Request-Private-Network` (a public https page calling a loopback address).
 """
@@ -28,6 +30,12 @@ CSRF_HEADER = "x-reelforge"
 _LOCAL_ORIGIN = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}  # testserver = FastAPI TestClient
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+HEADERS = [
+    (b"content-security-policy", b"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; "
+                                 b"connect-src 'self' http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'self'; "
+                                 b"frame-ancestors 'none'"),
+    (b"x-content-type-options", b"nosniff"), (b"x-frame-options", b"DENY"), (b"referrer-policy", b"no-referrer")]
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -70,6 +78,11 @@ class LocalEngineGuard:
             await _deny(send, "Opaque origins are not allowed.")
             return
 
+        # a picture or a video asked for by another website carries no Origin, but the browser says where it comes from
+        if not origin and headers.get("sec-fetch-site") == "cross-site" and scope["path"].startswith("/api") and not allowed_origins():
+            await _deny(send, "Other websites cannot use this app.")
+            return
+
         if method == "OPTIONS" and "access-control-request-method" in headers:
             h = _cors_headers(origin)
             h += [(b"access-control-allow-methods", b"GET, POST, PUT, DELETE, OPTIONS"),
@@ -89,8 +102,8 @@ class LocalEngineGuard:
         cors = _cors_headers(origin)
 
         async def send_with_cors(message: dict[str, Any]) -> None:
-            if message["type"] == "http.response.start" and cors:
-                message = {**message, "headers": list(message.get("headers", [])) + cors}
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": list(message.get("headers", [])) + cors + HEADERS}
             await send(message)
 
         await self.app(scope, receive, send_with_cors)

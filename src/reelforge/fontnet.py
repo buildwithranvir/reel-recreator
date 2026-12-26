@@ -260,7 +260,7 @@ def train(steps: int = 60000, batch: int = 192, lr: float = 2e-3, workers: Optio
     start = 0
     wp = weights_path()
     if resume and wp.is_file():
-        ck = torch.load(wp, map_location="cpu", weights_only=False)
+        ck = torch.load(wp, map_location="cpu", weights_only=True)
         if ck.get("paths") == paths:
             model.load_state_dict(ck["state"])
             start = int(ck.get("step", 0))
@@ -340,7 +340,7 @@ def load_model():
     try:
         import torch
 
-        ck = torch.load(wp, map_location="cpu", weights_only=False)
+        ck = torch.load(wp, map_location="cpu", weights_only=True)
         idx = fontindex.load_index()
         paths = [f.path for f in idx.faces]
         if ck.get("paths") != paths:
@@ -388,5 +388,5 @@ def status() -> dict:
 def _meta(wp: Path) -> dict:
     import torch
 
-    ck = torch.load(wp, map_location="cpu", weights_only=False)
+    ck = torch.load(wp, map_location="cpu", weights_only=True)
     return {k: ck.get(k) for k in ("step", "val_top1", "val_top5", "val_top20")} | {"faces": len(ck.get("paths", []))}

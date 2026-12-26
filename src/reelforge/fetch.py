@@ -1,8 +1,10 @@
 """Reels from a link: Instagram, TikTok, YouTube Shorts and the many other sites yt-dlp knows. Only the video is kept."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -13,13 +15,34 @@ LONGEST = 240  # seconds: a reel, not a film
 TITLES: dict[str, str] = {}  # file name -> what the video is called on the website
 
 
+HOME = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
+                                          "::/128", "::1/128", "fc00::/7", "fe80::/10")]  # this computer and the network at home
+
+
+def at_home(host: str) -> bool:
+    """Does this name lead to this computer or to a device at home? Also when it is written as a number or hidden behind a name."""
+    try:
+        found = {a[4][0].split("%")[0] for a in socket.getaddrinfo(host, None)}
+    except (OSError, UnicodeError):
+        return False  # there is no such address: the download says so
+    for a in found:
+        ip = ipaddress.ip_address(a)
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if any(ip.version == n.version and ip in n for n in HOME):
+            return True
+    return False
+
+
 def check_link(url: str) -> str:
     url = url.strip().strip("<>\"' ")
-    u = urlparse(url)
+    try:
+        u = urlparse(url)
+    except ValueError:
+        raise ReelForgeError("That is not a link.", "Copy the reel's link (Share → Copy link) and paste it here.") from None
     if u.scheme not in ("http", "https") or not u.netloc or " " in url:
         raise ReelForgeError("That is not a link.", "Copy the reel's link (Share → Copy link) and paste it here.")
-    host = u.hostname or ""
-    if host in ("localhost",) or re.fullmatch(r"[\d.]+|\[[0-9a-f:]+\]", host) or host.endswith(".local"):
+    host = (u.hostname or "").rstrip(".")
+    if "." not in host or re.fullmatch(r"[\d.]+|0x[0-9a-f.x]+", host) or host.endswith((".local", ".localhost")):
         raise ReelForgeError("Only links to websites work here.", "Paste a link to a reel on Instagram, TikTok or YouTube.")
     return url
 
@@ -40,6 +63,8 @@ def download(url: str, folder: Path, cookies_from: str | None = None, longest: i
     import yt_dlp
 
     url = check_link(url)
+    if at_home(urlparse(url).hostname or ""):
+        raise ReelForgeError("Only links to websites work here.", "Paste a link to a reel on Instagram, TikTok or YouTube.")
     folder.mkdir(parents=True, exist_ok=True)
     got: list[str] = []
 

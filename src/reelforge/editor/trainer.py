@@ -157,6 +157,8 @@ def remember_cuts(name: str, video: Path, E: dict) -> None:
 
 def finished(r: dict) -> bool:
     """A reel has had its loops: as many as were asked for, or by itself two when the score is decent by then, else three, however it came out. Only a 👎 or Train again opens it once more."""
+    if r.get("ended") and not r.get("redo"):
+        return True  # the user ended it
     n = r.get("passes", 0) - r.get("base", 0)
     if r.get("want"):
         return not r.get("redo") and n >= r["want"]
@@ -226,10 +228,13 @@ class Trainer:
                 f["reels"] += 1
         return {"week": week(s), "film": sorted(film.values(), key=lambda f: -f["reels"])[:8], "reels": out, "status": what, "now": self.now or None, "lessons": s["lessons"][::-1][:40], "curve": s["curve"][-60:]}
 
-    def ahead(self) -> dict:
-        """How far the training is, for the page: loops done and planned, reels finished, seconds left."""
+    def ahead(self, old: set[str] = frozenset()) -> dict:
+        """How far the training is, for the page: loops done and planned, reels finished, seconds left.
+        old: reels from before a fresh start. They count for as long as one of them is still in training."""
         s = self.state()
-        R = [s["reels"].get(rid(p), {}) for p in reels()]
+        A = [(p.name in old, s["reels"].get(rid(p), {})) for p in reels()]
+        rest = any(o and planned(r) > max(0, r.get("passes", 0) - r.get("base", 0)) for o, r in A)
+        R = [r for o, r in A if rest or not o]
         done, of = sum(max(0, r.get("passes", 0) - r.get("base", 0)) for r in R), sum(planned(r) for r in R)
         one = each(s["curve"])
         left = (of - done) * one - (min(time.time() - self.began, 0.9 * one) if self.now else 0)
@@ -313,10 +318,20 @@ class Trainer:
         def put(s: dict) -> None:
             for p in L:
                 r = s["reels"].setdefault(rid(p), {})
-                r.update(base=r.get("passes", 0), want=loops, begun=r.get("best"), state="waiting", tries=0)
+                r.update(base=r.get("passes", 0), want=loops, begun=r.get("best"), state="waiting", tries=0, ended=False)
         self._change(put)
         self.wake.set()
         return len(L)
+
+    def end(self, names: list[str]) -> None:
+        """No more training on these reels, also when one of them is in training now. What was learned stays."""
+        L = [p for p in reels() if p.name in names]
+
+        def put(s: dict) -> None:
+            for p in L:
+                s["reels"].setdefault(rid(p), {}).update(ended=True, redo=False)
+        self._change(put)
+        self.wake.set()
 
     def _loop(self) -> None:
         time.sleep(5)
@@ -391,10 +406,11 @@ class Trainer:
 
         key = rid(p)
 
-        class Stop:  # looks like a threading.Event: set when the user needs the computer, or pauses
+        class Stop:  # looks like a threading.Event: set when the user needs the computer, pauses, or ends it
             @staticmethod
             def is_set() -> bool:
-                return self.busy() or self.state()["paused"]
+                s = self.state()
+                return self.busy() or s["paused"] or bool(s["reels"].get(key, {}).get("ended"))
 
         began = time.monotonic()
         self.began = time.time()

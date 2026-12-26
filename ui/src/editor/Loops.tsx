@@ -22,13 +22,13 @@ function Dots({ i }: { i: LoopItem }) {
   return (
     <span className="flex shrink-0 items-center gap-2.5 text-[15px] tabular-nums" title={say}>
       {of > 0 && of <= 10 && <span aria-hidden className="flex gap-1">{Array.from({ length: of }, (_, k) => <span key={k} className={`h-2.5 w-2.5 rounded-full ${k < i.loops ? "bg-[#12805a]" : !i.want && k === 2 ? "border-2 border-dashed border-ink/30" : "border-2 border-ink/35"}`} />)}</span>}
-      <span className={i.finished ? "font-semibold" : "text-soft"}>{i.finished ? (i.loops ? "Finished" : "Nothing to train on") : `${i.loops} of ${i.want ?? "2 to 3"}`}</span>
+      <span className={i.finished ? "font-semibold" : "text-soft"}>{i.finished ? (i.loops ? "Finished" : "Not trained") : `${i.loops} of ${i.want ?? "2 to 3"}`}</span>
     </span>
   );
 }
 
 /** How often it trains on which videos. By itself it stops after two or three loops; or exactly the number that is chosen. */
-export default function Loops({ L, of, go, act, busy }: { L: LoopItem[]; of: string; go: (ids: string[], loops: number | null) => Promise<unknown>; act: Act; busy?: string }) {
+export default function Loops({ L, of, go, away, act, busy }: { L: LoopItem[]; of: string; go: (ids: string[], loops: number | null) => Promise<unknown>; away?: (ids: string[]) => Promise<unknown>; act: Act; busy?: string }) {
   const [on, setOn] = useState<string[]>([]);
   const [n, setN] = useState("auto");
   if (!L.length) return null;
@@ -59,6 +59,10 @@ export default function Loops({ L, of, go, act, busy }: { L: LoopItem[]; of: str
         <button type="button" className="go press hover:bg-ink hover:text-white disabled:bg-line disabled:text-soft disabled:hover:bg-line disabled:hover:text-soft" data-testid="loops-go" disabled={!picked.length} onClick={() => act(go(picked, n === "auto" ? null : Number(n)).then(() => setOn([])))}>
           {picked.length > 1 ? `Train again on ${picked.length} ${of}` : "Train again"}
         </button>
+        {away && <button type="button" className="quiet" data-testid="loops-away" disabled={!picked.length} onClick={() => {
+          const open = L.filter((i) => picked.includes(i.id) && !i.finished).length;
+          if (!open || confirm(`Training on ${open === 1 ? "one of these is" : `${open} of these are`} not finished yet and ends now. What was learned so far stays. Remove from this page?`)) act(away(picked).then(() => setOn([])));
+        }}>Remove from page</button>}
         <p className="text-[15px] text-soft" role="status">{busy ?? (picked.length ? "" : `Choose one or more ${of} first.`)}</p>
       </div>
     </div>

@@ -332,7 +332,10 @@ def mark_of(s: dict, L: list[dict]) -> float | None:
 
 def finished(s: dict, L: list[dict]) -> bool:
     """As many loops as were asked for; by itself two when the mark is decent by then, else three, however it came out."""
-    n, want = loops(s, L), (s["loops"].get(L[0]["video"]) or {}).get("want")
+    k = s["loops"].get(L[0]["video"]) or {}
+    n, want = loops(s, L), k.get("want")
+    if k.get("ended"):
+        return True  # the user ended it
     return n >= want if want else n >= LOOPS or n >= 2 and (mark_of(s, L) or 0) >= DECENT
 
 
@@ -371,33 +374,46 @@ def again(creators: list[dict], want: int | None = None) -> int:
     return len(creators)
 
 
+def end(creators: list[dict]) -> None:
+    """No more loops on these videos. What was learned stays."""
+    if creators:
+        s = state()
+        for c in creators:
+            s["loops"].setdefault(c["path"], {})["ended"] = True
+        save(s)
+
+
 def table(creators: list[dict]) -> dict[str, dict]:
     """For the page: how far each video is. id -> {loops, want, finished, mark, begun, moments}"""
     s = state()
-    q = usable(s, creators)
+    ready = {c["id"] for c in creators if usable(s, [c]) is not None}  # one that is not looked at yet does not hide the others
+    q = usable(s, [c for c in creators if c["id"] in ready])
     V = by_video(q[0]) if q else {}
     out = {}
     for c in creators:
         L, k = V.get(c["path"]), s["loops"].get(c["path"]) or {}
-        out[c["id"]] = {"loops": loops(s, L), "want": k.get("want"), "finished": finished(s, L), "mark": mark_of(s, L), "begun": k.get("begun"), "moments": len(L)} if L else {"loops": 0, "want": k.get("want"), "finished": bool(q), "mark": None, "begun": None, "moments": 0}
+        out[c["id"]] = {"loops": loops(s, L), "want": k.get("want"), "finished": finished(s, L), "mark": mark_of(s, L), "begun": k.get("begun"), "moments": len(L)} if L else {"loops": 0, "want": k.get("want"), "finished": c["id"] in ready, "mark": None, "begun": None, "moments": 0}
     return out
 
 
-def ahead(creators: list[dict]) -> dict:
-    """How far the training is: loops done and planned, videos finished, seconds left. left is None while a video still has to be looked at."""
+def ahead(creators: list[dict], skip: set[str] = frozenset()) -> dict:
+    """How far the training is: loops done and planned, videos finished, seconds left. left is None while a video still has to be looked at.
+    skip: paths of videos that are not counted."""
     s = state()
-    q = usable(s, creators)
-    if q is None:
-        return {"done": 0, "of": 0, "ready": 0, "all": len(creators), "left": None}
+    q, new = usable(s, creators), 0
+    if q is None:  # a video that is not looked at yet counts with the fewest loops it can get
+        known = [c for c in creators if usable(s, [c]) is not None]
+        q, new = usable(s, known) or ([], []), len({c["path"] for c in creators} - {c["path"] for c in known} - skip)
+    V = {k: L for k, L in by_video(q[0]).items() if k not in skip}
     done = of = ready = rounds = 0
-    for L in by_video(q[0]).values():
+    for L in V.values():
         n, want = loops(s, L), (s["loops"].get(L[0]["video"]) or {}).get("want")
         end = finished(s, L)
         plan = n if end else max(n + 1, want or (2 if (mark_of(s, L) or 0) >= DECENT else LOOPS))
         t, base = times(s), (s["loops"].get(L[0]["video"]) or {}).get("base", {})
         done, of, ready = done + n, of + plan, ready + end
         rounds += 0 if end else sum(max(0, plan - t.get(m["id"], 0) + base.get(m["id"], 0)) for m in L)
-    return {"done": done, "of": of, "ready": ready, "all": len(by_video(q[0])), "left": round(rounds * each(s))}
+    return {"done": done, "of": of + 2 * new, "ready": ready, "all": len(V) + new, "left": None if new else round(rounds * each(s))}
 
 
 def each(s: dict) -> float:

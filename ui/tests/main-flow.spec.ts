@@ -22,7 +22,7 @@ test("step by step: drop a reel, see it separated, learn which clips are needed"
 
   await page.getByRole("link", { name: "All recreated reels" }).click();
   await page.goto("/#/train");
-  await expect(page.getByTestId("train-status")).toContainText("Nothing to learn yet");
+  await expect(page.getByTestId("train-status")).toContainText("Give it something to learn from");
 
   await page.goto("/#/recreate");
   await expect(page.getByTestId("project")).toHaveCount(1);

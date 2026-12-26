@@ -90,13 +90,17 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             coach.thread.start()
         yield
 
-    app = FastAPI(title="ReelForge", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="ReelForge", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalEngineGuard)  # host/origin/CSRF checks + CORS for the hosted web app (security.py)
     app.state.store, app.state.worker, app.state.coach = store, worker, coach
 
     @app.exception_handler(ReelForgeError)
     async def _rf_error(_req: Request, exc: ReelForgeError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"error": exc.to_dict()})
+
+    @app.exception_handler(json.JSONDecodeError)
+    async def _not_json(_req: Request, _exc: json.JSONDecodeError) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"error": {"code": "bad_request", "message": "This request could not be read.", "fix": "Reload the page and try again."}})
 
     def job_or_404(jid: str) -> dict[str, Any]:
         job = store.get(jid)
@@ -129,11 +133,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         if file is not None and file.filename:
             up = reelforge_home() / "uploads" / uuid.uuid4().hex[:8]
             up.mkdir(parents=True, exist_ok=True)
-            dst = up / Path(file.filename).name
-            with dst.open("wb") as f:
-                while chunk := await file.read(1 << 20):
-                    f.write(chunk)
-            source = str(dst)
+            source = str(await keep(file, up))
         if not source:
             raise ReelForgeError("No video given.", "Drop your downloaded reel (.mp4) or paste its file path.")
         check_video_file(Path(source))
@@ -281,16 +281,19 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     # ------------------------------------------------------------------ the personal editor
     async def keep(up: UploadFile, folder: Path) -> Path:
-        dst = folder / Path(up.filename or "video.mp4").name
-        n = 2
+        name = Path(re.sub(r'[<>:"|?*\x00-\x1f]', "_", Path(up.filename or "video.mp4").name))
+        dst, n = folder / name, 2
         while dst.exists():
-            dst = folder / f"{Path(up.filename or 'video.mp4').stem} ({n}){Path(up.filename or '').suffix}"
+            dst = folder / f"{name.stem} ({n}){name.suffix}"
             n += 1
-        tmp = dst.with_name(dst.name + ".part")
-        with tmp.open("wb") as f:
-            while chunk := await up.read(1 << 20):
-                f.write(chunk)
-        tmp.replace(dst)
+        tmp = dst.with_name(f"{dst.name}.{uuid.uuid4().hex[:6]}.part")
+        try:
+            with tmp.open("wb") as f:
+                while chunk := await up.read(1 << 20):
+                    f.write(chunk)
+            tmp.replace(dst)
+        finally:
+            tmp.unlink(missing_ok=True)  # it broke off: half a video is of no use
         return dst
 
     @app.get("/api/clips")
@@ -515,7 +518,12 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     # ---- train the model
     @app.get("/api/training")
     def get_training() -> dict[str, Any]:
-        return {**coach.public(), "clips": len(library.clips()), "links": links.public()}
+        from ..director import fresh
+
+        old, p = fresh.old("copier"), coach.public()
+        for r in p["reels"]:
+            r["old"] = r["name"] in old
+        return {**p, "clips": len(library.clips()), "links": links.public()}
 
     @app.post("/api/training/reels")
     async def add_training(files: list[UploadFile] = File(...)) -> dict[str, int]:
@@ -624,6 +632,9 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     def drop_training(name: str) -> dict[str, bool]:
         if not coach.remove(name):
             raise ReelForgeError("It is training on this reel right now.", "Pause training first.")
+        from ..director import fresh
+
+        fresh.show({"copier": [name]})  # another reel may get this name later
         return {"ok": True}
 
     def arrived(p: Path) -> None:  # a reel from a link: checked, then given to training
@@ -673,7 +684,11 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         b = await request.json()
         from ..director.routes import loops_asked
 
-        n = coach.again([str(x) for x in b["reels"]] if isinstance(b.get("reels"), list) else None, loops_asked(b))
+        from ..director import fresh
+
+        names = [str(x) for x in b["reels"]] if isinstance(b.get("reels"), list) else None
+        fresh.show({"copier": names if names is not None else list(fresh.old("copier"))})
+        n = coach.again(names, loops_asked(b))
         coach.pause(False)
         return {"reels": n}
 

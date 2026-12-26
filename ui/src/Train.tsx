@@ -27,6 +27,7 @@ import { Library } from "./panels";
 import ReportCard from "./components/ReportCard";
 import Live from "./editor/Live";
 import Loops from "./editor/Loops";
+import { Away } from "./editor/bits";
 import { Tabs } from "./editor/TheAI";
 
 const STATE: Record<string, string> = {
@@ -91,87 +92,14 @@ export default function Train() {
   const shown = t?.reels.filter((r) => r.result) ?? [];
   const sel = shown.find((r) => r.name === pick) ?? shown[0] ?? null;
   const avg = t?.week.avg ?? null;
+  const now = t?.reels.filter((r) => !r.old) ?? [];
+  const old = t?.reels.filter((r) => r.old) ?? [];
+  const loops = (L: Training["reels"]) => (
+    <Loops of="reels" away={L === now ? (ids) => api.putAway({ copier: ids }) : undefined} act={act} go={api.trainAgain} L={L.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), picture: api.trainingThumb(r.name), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
+  );
 
-  return (
-    <Shell at="train" title="Training" about="It learns from the reels and videos you add, on this laptop and for free. It stops by itself.">
-      <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
-      {clips && (
-        <Library
-          clips={clips}
-          onClose={() => (setClips(null), load())}
-          onChanged={() => api.clips().then(setClips)}
-          onError={(e) => setErr(e)}
-        />
-      )}
-        <Live act={act} />
-        <Tabs on="copier" />
-        {t && t.reels.length > 0 && (
-          <section className="rounded-[26px] bg-white p-5 lg:p-7">
-            <h2 className="display text-[26px]">The reel copier repeats cuts and effects</h2>
-            <p className="mb-6 mt-2 max-w-[68ch] text-soft">It is used for reels in which nobody talks. In one loop it recreates a reel with your clips and compares. Scores go from 0 to 100, on average {avg == null ? "none yet" : Math.round(avg)}.</p>
-            <Loops of="reels" act={act} go={api.trainAgain} L={t.reels.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), picture: api.trainingThumb(r.name), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
-          </section>
-        )}
-
-        <div className="mt-5 grid gap-5 xl:grid-cols-2">
-            <section className="rounded-[26px] bg-white p-5 lg:p-7">
-              <h2 className="title">Give it more</h2>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Drop
-                  title="Reels"
-                  hint={t ? `${t.reels.length} so far` : ""}
-                  testid="train-reels"
-                  onFiles={(f) => add(f, "reels")}
-                />
-                <Drop
-                  title="Your clips"
-                  hint={t ? `${t.clips} so far` : ""}
-                  testid="train-clips"
-                  onFiles={(f) => add(f, "clips")}
-                />
-              </div>
-              <button
-                type="button"
-                data-testid="manage-clips"
-                className="link mt-2 text-[15px]"
-                onClick={openLibrary}
-              >
-                Manage my clips: favourites, never use, tags
-              </button>
-              <Links t={t} onAdded={load} onError={setErr} />
-            </section>
-
-            {t && t.film.length > 0 && (
-              <section
-                data-testid="film-next"
-                className="rounded-[26px] bg-white p-5 lg:p-7"
-              >
-                <h2 className="title">Film these next</h2>
-                <p className="mt-1 text-soft">
-                  The shots your clips are missing most.
-                </p>
-                <ol className="mt-3 space-y-3">
-                  {t.film.slice(0, 3).map((f, i) => (
-                    <li key={f.title} className="flex gap-3">
-                      <span className="display grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[15px] text-white">
-                        {i + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <b className="font-semibold">{f.title}</b>
-                        <span className="text-[14px]">
-                          {" "}
-                          in {f.reels} {f.reels === 1 ? "reel" : "reels"}
-                        </span>
-                        <p className="text-[15px] leading-snug">{f.tip}</p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
-        </div>
-        <div className="mt-5 rounded-[26px] bg-white px-5 py-2 lg:px-7">
+  const known = (
+    <>
           {t && t.reels.length > 0 && (
             <Fold title={t.reels.length === 1 ? "1 reel and its edit" : `${t.reels.length} reels and their edits`}>
             {sel ? (
@@ -249,10 +177,9 @@ export default function Train() {
                             type="button"
                             className="absolute -right-1 -top-1 hidden h-6 w-6 place-items-center rounded-full bg-white text-[13px] text-soft shadow ring-1 ring-line hover:text-now group-focus-within:grid group-hover:grid"
                             aria-label={`Remove ${r.name}`}
-                            title="Remove this reel"
+                            title="Remove from this page"
                             onClick={() =>
-                              confirm(`Stop training on ${r.name}?`) &&
-                              act(api.removeTraining(r.name))
+                              act(api.putAway({ copier: [r.name] }))
                             }
                           >
                             ×
@@ -339,6 +266,93 @@ export default function Train() {
               <GoBack onDone={load} onError={setErr} />
             </Fold>
           </div>
+    </>
+  );
+  return (
+    <Shell at="train" title="Training" about="It learns from the reels and videos you add, on this laptop and for free. It stops by itself.">
+      <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
+      {clips && (
+        <Library
+          clips={clips}
+          onClose={() => (setClips(null), load())}
+          onChanged={() => api.clips().then(setClips)}
+          onError={(e) => setErr(e)}
+        />
+      )}
+        <Live act={act} />
+        <Tabs on="copier" />
+        {t && (
+          <section className="rounded-[26px] bg-white p-5 lg:p-7">
+            <h2 className="display text-[26px]">The reel copier repeats cuts and effects</h2>
+            <p className={`mt-2 max-w-[68ch] text-soft ${now.length ? "mb-6" : ""}`}>It is used for reels in which nobody talks. In one loop it recreates a reel with your clips and compares. Scores go from 0 to 100{avg == null || !now.length ? "" : `, on average ${Math.round(avg)}`}.</p>
+            {loops(now)}
+          </section>
+        )}
+
+        <div className={`mt-5 grid gap-5 ${now.length && t?.film.length ? "xl:grid-cols-2" : ""}`}>
+            <section className="rounded-[26px] bg-white p-5 lg:p-7">
+              <h2 className="title">Give it more</h2>
+              <div className={now.length ? "" : "grid gap-x-12 lg:grid-cols-2"}>
+              <div>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Drop
+                  title="Reels"
+                  hint={now.length ? `${now.length} so far` : "The ones to copy"}
+                  testid="train-reels"
+                  onFiles={(f) => add(f, "reels")}
+                />
+                <Drop
+                  title="Your clips"
+                  hint={t && (now.length || !old.length) && t.clips ? `${t.clips} so far` : "The ones it cuts with"}
+                  testid="train-clips"
+                  onFiles={(f) => add(f, "clips")}
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="manage-clips"
+                className="link mt-2 text-[15px]"
+                onClick={openLibrary}
+              >
+                Manage my clips: favourites, never use, tags
+              </button>
+              </div>
+              <Links t={t} onAdded={load} onError={setErr} />
+              </div>
+            </section>
+
+            {t && now.length > 0 && t.film.length > 0 && (
+              <section
+                data-testid="film-next"
+                className="rounded-[26px] bg-white p-5 lg:p-7"
+              >
+                <h2 className="title">Film these next</h2>
+                <p className="mt-1 text-soft">
+                  The shots your clips are missing most.
+                </p>
+                <ol className="mt-3 space-y-3">
+                  {t.film.slice(0, 3).map((f, i) => (
+                    <li key={f.title} className="flex gap-3">
+                      <span className="display grid h-7 w-7 shrink-0 place-items-center rounded-full bg-ink text-[15px] text-white">
+                        {i + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <b className="font-semibold">{f.title}</b>
+                        <span className="text-[14px]">
+                          {" "}
+                          in {f.reels} {f.reels === 1 ? "reel" : "reels"}
+                        </span>
+                        <p className="text-[15px] leading-snug">{f.tip}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+
+        </div>
+        <div className="mt-5 rounded-[26px] bg-white px-5 py-2 lg:px-7">
+          {old.length > 0 ? <>{now.length > 0 && known}<Away n={old.length} act={act}>{loops(old)}{!now.length && <div className="mt-6">{known}</div>}</Away></> : known}
         </div>
     </Shell>
   );

@@ -248,7 +248,7 @@ def studied(c: dict) -> bool:
 def to_study() -> list[dict]:
     """What it has not looked at yet, reels first."""
     from . import shelf
-    return [c for c in [*shelf.REELS.items(), *shelf.CREATORS.items()] if c["state"] == "seen" and not c.get("problem") and Path(c["path"]).is_file() and not studied(c)]
+    return [c for c in [*shelf.REELS.items(), *shelf.CREATORS.items()] if c["state"] == "seen" and not c.get("problem") and not c.get("rest") and Path(c["path"]).is_file() and not studied(c)]
 
 
 REEL = 3  # a reel is short: three looks at it are enough

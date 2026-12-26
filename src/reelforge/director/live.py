@@ -96,6 +96,12 @@ def _every(name: str, seconds: float, look):
         return x
 
 
+def forget(name: str) -> None:
+    """Look it up anew next time: something was changed by hand."""
+    with _lock:
+        _kept.pop(name, None)
+
+
 def _models() -> list[dict] | None:
     """The AI models in memory right now. None: the program that runs them does not answer."""
     from . import videos
@@ -131,17 +137,21 @@ def _job(id: str, title: str, since: float | None, last: dict | None = None, **m
 
 def training(learner, coach) -> list[dict]:
     """Both trainings: how many loops are done, how many are planned, and about how long the rest takes."""
-    from . import train
+    from . import fresh, train
 
     def look() -> list[dict]:
         out = []
-        L = shelf.liked()
-        if L:
-            t = train.ahead(L)
+        L, old = shelf.liked(), fresh.old("creators") | fresh.old("reels")
+        if old and (far := train.table(L)) and all(far[c["id"]]["finished"] for c in L if c["id"] in old):
+            skip = {c["path"] for c in L if c["id"] in old}  # after a fresh start the bar begins anew
+        else:
+            skip = set()
+        if any(c["path"] not in skip for c in L):
+            t = train.ahead(L, skip)
             how = "running" if learner.working else "finished" if t["left"] == 0 else "paused" if not learner.on() else "waiting"
             out.append({"who": "gemma", "state": how} | t)
         if coach:
-            c = coach.ahead()
+            c = coach.ahead(fresh.old("copier"))
             if c["state"] != "nothing":
                 out.append({"who": "copier"} | c)
         return out

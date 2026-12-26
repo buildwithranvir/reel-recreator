@@ -1,4 +1,4 @@
-"""Parts of the editing engine: colour, decoding, person masks, encoding, CapCut project. Rules: docs/editing-lessons.md."""
+"""Parts of the editing engine: colour, decoding, person masks, encoding, CapCut project."""
 from __future__ import annotations
 
 import importlib.util

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import learn, live, shelf, train, videos
+from . import fresh, learn, live, shelf, train, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
 SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS, "reels": shelf.REELS}
@@ -46,6 +46,16 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
             raise HTTPException(404, "no such list")
         return SHELVES[name]
 
+    def paused(do: Callable[[], Any], then: bool = False) -> None:
+        """Do something to what Gemma has learned while it rests: it must not write its own count over the new one."""
+        was = maker.learner.on()
+        maker.learner.switch(False)
+        maker.learner.wait()
+        try:
+            do()
+        finally:
+            maker.learner.switch(was or then)
+
     @app.get("/api/director")
     def everything() -> dict[str, Any]:
         for s in SHELVES.values():
@@ -58,7 +68,35 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         far = train.table(shelf.liked())
         for x in [*lists["creators"], *lists["reels"]]:
             x["training"] = far.get(x["id"])
-        return lists | {"links": linked(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
+        for k in ("creators", "reels"):
+            old = fresh.old(k)
+            for x in lists[k]:
+                x["old"] = x["id"] in old
+        return lists | {"fresh": bool(fresh.read()), "links": linked(), "brand": shelf.brand(), "videos": maker.public(), "learning": maker.learner.public(), "outside": live.outside()}
+
+    @app.post("/api/director/fresh")
+    async def start_fresh(request: Request) -> dict[str, bool]:
+        """on: put videos away, all of them or only which: {creators, reels, copier}. end: and train on them no more.
+        Off: show everything again. Nothing is deleted either way."""
+        b = await request.json()
+        on, end = b.get("on") is True, b.get("end") is True
+        which = {k: [str(x) for x in v] for k, v in b["which"].items() if k in fresh.KINDS and isinstance(v, list)} if isinstance(b.get("which"), dict) else None
+
+        def go() -> None:
+            if not on:
+                return fresh.show()
+            new = fresh.put(which)
+            if end:
+                away = which if which is not None else fresh.read()
+                if coach:
+                    coach.end(list(away.get("copier") or ()))
+                paused(lambda: fresh.end(away), then=which is None)
+                if coach and which is None:
+                    coach.pause(False)  # nothing is left to do, and what is added next begins by itself
+            return None
+        await run_in_threadpool(go)
+        live.forget("training")
+        return {"on": on}
 
     @app.get("/api/director/helpers")
     def helpers() -> dict[str, Any]:
@@ -92,11 +130,8 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
         loops = loops_asked(b)
 
         def go() -> None:
-            was = maker.learner.on()
-            maker.learner.switch(False)  # it must not write its own count over the new one
-            maker.learner.wait()
-            train.again(L, loops)
-            maker.learner.switch(True if L else was)
+            fresh.show({"creators": [c["id"] for c in L], "reels": [c["id"] for c in L]})
+            paused(lambda: train.again(L, loops), bool(L))
         await run_in_threadpool(go)
         return {"videos": len(L)}
 

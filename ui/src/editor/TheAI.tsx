@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Director, type Helpers, type Learning, type Schooling } from "../api";
-import { plain, type Act } from "./bits";
+import { Away, Fold, plain, type Act } from "./bits";
 import Live from "./Live";
 import Loops from "./Loops";
 
@@ -55,36 +55,35 @@ function Team() {
   );
 }
 
-/** One line that opens. Everything that is only sometimes interesting stands behind one. */
-function Fold({ title, n, children }: { title: string; n?: number; children: React.ReactNode }) {
-  return (
-    <details className="fold border-t-2 border-line">
-      <summary className="py-4 text-[18px]">{title}{n !== undefined && <span className="ml-2 font-normal tabular-nums text-soft">{n}</span>}</summary>
-      <div className="pb-7 pt-2">{children}</div>
-    </details>
-  );
-}
-
 /** Gemma studies and trains on its own while the computer is free. */
 function Learned({ l, d, act }: { l: Learning; d: Director; act: Act }) {
   const rules = [...(l.train?.rules ?? []), ...l.notes.tall_full, ...l.notes.tall_beside, ...l.notes.full, ...l.notes.beside];
   const next = l.on && !l.finished ? (l.train?.progress?.next ?? []) : [];
-  return (
-    <section aria-labelledby="practice-h" data-testid="practice">
-      <h2 id="practice-h" className="display text-[26px]">Gemma designs your graphics</h2>
-      <p className="mt-2 max-w-[68ch] text-soft">In one loop it designs every moment of a video itself, without looking, and compares. What helps is saved as rules and examples for your videos. Marks go from 0 to 10.</p>
-      {d.creators.length + d.reels.length > 0 && <div className="mt-6">
-        <Loops of="videos" act={act} go={api.learnAgain} busy={l.on ? undefined : "Training is paused. This starts it."}
-          L={[...d.reels.map((c) => ["reels", c] as const), ...d.creators.map((c) => ["creators", c] as const)].map(([from, c]) => ({ id: c.id, name: c.title || plain(c.name), picture: c.ready && !c.missing ? api.directorThumb(from, c.id) : undefined, loops: c.training?.loops ?? 0, want: c.training?.want, finished: !!c.training?.finished, mark: c.training?.mark ?? null, begun: c.training?.begun }))} />
-      </div>}
+  const all = [...d.reels.map((c) => ["reels", c] as const), ...d.creators.map((c) => ["creators", c] as const)];
+  const [now, old] = [all.filter(([, c]) => !c.old), all.filter(([, c]) => c.old)];
+  const loops = (L: typeof all) => L.length > 0 && (
+    <Loops of="videos" away={L === now ? (ids) => api.putAway({ reels: ids, creators: ids }) : undefined} act={act} go={api.learnAgain} busy={l.on ? undefined : "Training is paused. This starts it."}
+      L={L.map(([from, c]) => ({ id: c.id, name: c.title || plain(c.name), picture: c.ready && !c.missing ? api.directorThumb(from, c.id) : undefined, loops: c.training?.loops ?? 0, want: c.training?.want, finished: !!c.training?.finished, mark: c.training?.mark ?? null, begun: c.training?.begun }))} />
+  );
+  const known = (
+    <>
       <p className="mb-7 mt-6 text-soft">So far it has drawn {l.practised + (l.train?.rounds ?? 0)} training designs and kept {l.good} as good examples.</p>
-      {next.length > 0 && <Fold title="What it does next">
-        <ol className="max-w-[60ch] space-y-2">{next.map((q, i) => <li key={i} className="flex justify-between gap-4"><span className="min-w-0">{q.title}</span><span className="shrink-0 text-soft">about {q.minutes} min</span></li>)}</ol>
-      </Fold>}
       {l.train && l.train.rounds > 0 && <Fold title="Its exam marks"><Exams t={l.train} /></Fold>}
       {([["Rules it follows", rules], ["Learned from its own mistakes", l.mistakes.map((m) => m.do)], ["Learned from you", l.wishes]] as const).map(([k, L]) => L.length > 0 && (
         <Fold key={k} title={k} n={L.length}><ul className="max-w-[80ch] list-disc space-y-2 pl-5">{L.map((x) => <li key={x} className="break-words">{x}</li>)}</ul></Fold>
       ))}
+    </>
+  );
+  return (
+    <section aria-labelledby="practice-h" data-testid="practice">
+      <h2 id="practice-h" className="display text-[26px]">Gemma designs your graphics</h2>
+      <p className="mt-2 max-w-[68ch] text-soft">In one loop it designs every moment of a video itself, without looking, and compares. What helps is saved as rules and examples for your videos. Marks go from 0 to 10.</p>
+      <div className="mb-7 mt-6">{loops(now)}</div>
+      {!old.length && known}
+      {next.length > 0 && <Fold title="What it does next">
+        <ol className="max-w-[60ch] space-y-2">{next.map((q, i) => <li key={i} className="flex justify-between gap-4"><span className="min-w-0">{q.title}</span><span className="shrink-0 text-soft">about {q.minutes} min</span></li>)}</ol>
+      </Fold>}
+      {old.length > 0 && <Away n={old.length} act={act}>{loops(old)}{known}</Away>}
     </section>
   );
 }

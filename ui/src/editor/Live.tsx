@@ -43,9 +43,9 @@ export default function Live({ act }: { act: Act }) {
   const { x, lost } = useLive();
   const now = useNow();
   return (
-    <section aria-label="Training" className="on-ink mb-5 min-h-[260px] rounded-[26px] bg-ink p-5 text-white lg:p-7" data-testid="live">
+    <section aria-label="Training" className={`on-ink mb-5 rounded-[26px] bg-ink p-5 text-white lg:p-7 ${!x || x.training?.length ? "min-h-[260px]" : ""}`} data-testid="live">
       {lost && <p className="mb-4 font-semibold text-sun" role="status">The app does not answer. This is how it was a moment ago.</p>}
-      {x && <Progress x={x} onSwitch={(who, on) => act(who === "gemma" ? api.learning(on) : api.pauseTraining(!on))} />}
+      {x && <Progress x={x} onEnd={() => ((x.training ?? []).every((t) => t.state === "finished") || confirm("End all training now? The loops that are left are not done. What was learned so far stays.")) && act(api.putAway())} onSwitch={(who, on) => act(who === "gemma" ? api.learning(on) : api.pauseTraining(!on))} />}
       {x && x.jobs.length > 0 && (
         <div className={`mt-7 grid gap-x-12 gap-y-8 border-t border-white/15 pt-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] ${lost ? "opacity-50" : ""}`}>
           <div className="min-w-0">

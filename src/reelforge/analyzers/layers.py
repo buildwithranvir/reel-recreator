@@ -259,6 +259,9 @@ def _regions(samples: np.ndarray, shots: np.ndarray, fps: float, cut_frames: lis
         persist = cv2.dilate(persist, np.ones((3, 3), np.uint8))
         cands = _rect_candidates(persist, w, h) + _ellipse_candidates(persist, w, h)
         full = None
+        # how much each point changes from one picture to the next: worked out once, then read for every candidate
+        moves = sum(np.abs(samples[i].astype(np.int16) - samples[j]).sum(axis=2, dtype=np.int64) for i, j in zip(idx, idx[1:])) if cands else None
+        per = (len(idx) - 1) * samples.shape[3]
         accepted: list[MaskedRegion] = []
         for x, y, bw, bh, shape, cover, r_px in cands:
             bb = BBox(x=x / w, y=y / h, w=bw / w, h=bh / h)
@@ -280,10 +283,7 @@ def _regions(samples: np.ndarray, shots: np.ndarray, fps: float, cut_frames: lis
             if border:  # exact outer edge of the drawn border
                 bx0, by0, bx1, by1 = border
                 bb = BBox(x=bx0 / W, y=by0 / H, w=(bx1 - bx0) / W, h=(by1 - by0) / H)
-            e_in = np.mean([np.abs(samples[i][inside].astype(np.int16) - samples[j][inside]).mean()
-                            for i, j in zip(idx, idx[1:])])
-            e_out = np.mean([np.abs(samples[i][outside].astype(np.int16) - samples[j][outside]).mean()
-                             for i, j in zip(idx, idx[1:])])
+            e_in, e_out = moves[inside].mean() / per, moves[outside].mean() / per
             independent = max(e_in, e_out) > 4 and max(e_in, e_out) > 3 * max(min(e_in, e_out), 0.5)
             if not (framed or independent):
                 continue  # a box-shaped thing in the footage (a window, a screen, a pattern): not a layer

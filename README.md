@@ -218,13 +218,15 @@ flowchart LR
     class A,B,C,F step
 ```
 
-Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Its training**, with a Forget button.
+Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Training**, with a Forget button.
 
 ---
 
 ## Train the model
 
 There are two trainings: one for the designer of the graphics, which learns from the reels and YouTube videos you add, and a smaller one for reels without talking. Both step aside the moment you make a video, and pick up where they were after a restart.
+
+**End training** stops both and takes the trained videos off the page. To clear only some, tick them and press **Remove from page**. What was learned from them stays in use, and **Show them again** under *Put away* brings them back.
 
 ```mermaid
 flowchart LR

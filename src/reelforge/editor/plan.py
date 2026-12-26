@@ -1,5 +1,5 @@
 """Plan an edit without help: which clip plays in each shot of the reference, how it moves and arrives, and where every
-word goes. The rules come from docs/editing-lessons.md."""
+word goes."""
 from __future__ import annotations
 
 from pathlib import Path
