@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type Going } from "../api";
+import { api, HOSTED, type Going } from "../api";
+import { OFF } from "../App";
 import { clockAt, sum } from "../editor/Progress";
 
 const GROUPS = [
@@ -33,6 +34,10 @@ export default function Shell({ at, title, about, action, children, ...rest }: {
           ))}
         </nav>
         <Now />
+        {!HOSTED && <button type="button" data-testid="shut-down" onClick={shutDown} className={`press mt-3 flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[15px] font-semibold hover:bg-white/70 lg:mt-2 ${open ? "" : "max-lg:hidden"}`}>
+          <svg aria-hidden width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M8 1.5v6M4.4 3.8a5.5 5.5 0 1 0 7.2 0" /></svg>
+          Shut down
+        </button>}
       </header>
       <main className="min-w-0 overflow-x-clip px-5 pb-16 pt-6 lg:px-8 lg:pt-7">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
@@ -46,6 +51,18 @@ export default function Shell({ at, title, about, action, children, ...rest }: {
       </main>
     </div>
   );
+}
+
+async function shutDown() {
+  const jobs = await api.live().then((g) => g.jobs.filter((j) => !j.outside)).catch(() => []);
+  const video = jobs.some((j) => j.video);
+  if (jobs.length && !confirm(video ? "Your video is not finished. Shut down anyway? You can continue it next time." : "It is still working. Shut down anyway? What is finished stays.")) return;
+  try {
+    await api.shutDown();
+    window.dispatchEvent(new Event(OFF));
+  } catch {
+    alert("It could not be shut down. Reload the page and try again.");
+  }
 }
 
 /** What the laptop does at this moment. The same line at the same place on every page. */

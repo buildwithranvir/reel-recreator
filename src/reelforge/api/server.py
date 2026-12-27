@@ -93,6 +93,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     app = FastAPI(title="ReelForge", version=__version__, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(LocalEngineGuard)  # host/origin/CSRF checks + CORS for the hosted web app (security.py)
     app.state.store, app.state.worker, app.state.coach = store, worker, coach
+    app.state.leave = None  # serve() says how the app ends; as a part of something else it does not end itself
 
     @app.exception_handler(ReelForgeError)
     async def _rf_error(_req: Request, exc: ReelForgeError) -> JSONResponse:
@@ -123,6 +124,13 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
                 "has_gpu": dev.has_gpu, "premiere": [v for _p, v in find_premiere()],
                 "filmcraft": _filmcraft_installed(), "capcut": _capcut_installed(),
                 "stages": stage_labels(), "out_root": str(out_root)}
+
+    @app.post("/api/shutdown")
+    def shutdown() -> dict[str, bool]:
+        if app.state.leave is None:
+            raise ReelForgeError("It cannot be shut down from here.", "Close the program that started it.")
+        threading.Thread(target=app.state.leave, args=(maker, worker), name="leave", daemon=True).start()
+        return {"ok": True}
 
     # ------------------------------------------------------------------ jobs
     @app.post("/api/jobs")
@@ -877,9 +885,11 @@ def serve(port: int = 8765, open_browser: bool = True, out_root: Path = Path("ou
     import uvicorn
 
     from .. import speed
+    from .off import leave
 
     speed.keep()
     app = create_app(out_root)
+    app.state.leave = leave
     url = f"http://127.0.0.1:{port}/"
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(url)).start()

@@ -43,7 +43,7 @@ export default function Working({ v, act, clips }: { v: MadeVideo; act: Act; cli
             </>
           } />
       </div>
-      <p className="mt-7 text-white/75" data-testid="local">All of this runs on your laptop.{local(v.outside)} You can close this page, it keeps working.</p>
+      <p className="mt-7 text-white/75" data-testid="local">All of this runs on your laptop.{local(v.outside)} You can close this page, it keeps working until you press Shut down.</p>
     </div>
   );
 }

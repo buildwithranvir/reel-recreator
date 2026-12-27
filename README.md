@@ -334,7 +334,7 @@ flowchart LR
 - The models for recreating reels (about 450 MB) download the first time you use them.
 - `uv run reelforge doctor` checks everything at any time.
 
-Then **double-click the Reel Recreator icon**. It opens in your browser at `http://127.0.0.1:8765`.
+Then **double-click the Reel Recreator icon**. It opens in your browser at `http://127.0.0.1:8765`. Closing the tab leaves it running, so a video can be finished. **Shut down** in the menu ends it, together with the AI it started.
 
 ## Command line
 

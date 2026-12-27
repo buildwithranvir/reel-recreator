@@ -522,6 +522,7 @@ export const api = {
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string, to: "creators" | "reels") => rf("/api/director/links", json("POST", { text, to })).then((r) => handle<{ added: number }>(r)),
   trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
+  shutDown: () => rf("/api/shutdown", { method: "POST" }).then((r) => handle<Ok>(r)),
   live: () => rf("/api/director/live").then((r) => handle<Going>(r)),
   helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),
   beatUrl: (clips: string) => u(`/api/director/beat.wav?c=${encodeURIComponent(clips)}`),
