@@ -24,7 +24,7 @@ def reelforge_home() -> Path:
 
 
 def models_dir() -> Path:
-    return reelforge_home() / "models"
+    return (reelforge_home() / "models").resolve()  # one name for it, also when it is only linked here: the font index goes by it
 
 
 def configure_model_cache() -> None:

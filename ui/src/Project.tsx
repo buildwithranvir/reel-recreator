@@ -6,9 +6,11 @@ import {
   type Clip,
   type Job,
   type Plan,
+  type ReelText,
   type ShotChange,
   type ShotListData,
   type ShotRow,
+  type Ways,
   type WordChange,
 } from "./api";
 import Problem from "./components/Problem";
@@ -20,6 +22,8 @@ import {
   Library,
   Pieces,
   ShotPanel,
+  Texts,
+  WaysPanel,
   WordPanel,
 } from "./panels";
 import { usePlayer } from "./player";
@@ -36,6 +40,9 @@ const GROUND: Record<Step, string> = {
   clips: "bg-sun",
   edit: "bg-white",
 };
+/** A shot shows the reel's own clip, or whichever of yours fits. Anything else is the name of a clip. */
+const REEL = "reel";
+const MINE = "mine";
 const saved = (key: string): Record<string, string> => {
   try {
     return JSON.parse(localStorage.getItem(key) ?? "{}");
@@ -65,6 +72,9 @@ export default function Project({
   const [run, setRun] = useState(0);
   const key = `reelforge.assign.${id}`;
   const [mine, setMine] = useState(() => saved(key));
+  const [ways, setWays] = useState<Partial<Ways>>({}); // what you set here; the rest stays as in the reel
+  const [texts, setTexts] = useState<ReelText[] | null>(null);
+  const [said, setSaid] = useState(false); // the texts were changed here
 
   useEffect(() => {
     let alive = true;
@@ -102,6 +112,7 @@ export default function Project({
   const study = job?.phase === "study";
   const active = job?.status === "queued" || job?.status === "running";
   const apart = !!job && (!study || job.stages.study?.status === "done"); // the cuts are known
+  const read = !!job && (!study || ["done", "skipped"].includes(job.stages.texts?.status ?? "")); // whose shots they are, and what stands on them
   const now: Step = step ?? (study || !job ? "reel" : "edit");
 
   const load = useCallback(
@@ -109,8 +120,9 @@ export default function Project({
       Promise.all([
         api.clips().then(setClips),
         apart ? api.shotList(id).then(setList) : null,
+        read ? api.texts(id).then(setTexts) : null,
       ]).catch((e) => setErr(netError(e))),
-    [id, apart],
+    [id, apart, read],
   );
   useEffect(() => {
     load();
@@ -118,7 +130,11 @@ export default function Project({
 
   const clipOf = useCallback(
     (r: ShotRow) =>
-      mine[r.id] !== undefined
+      mine[r.id] === REEL || (mine[r.id] === undefined && r.reel)
+        ? REEL
+        : mine[r.id] === MINE
+        ? r.clip
+        : mine[r.id] !== undefined
         ? clips.some((c) => c.id === mine[r.id])
           ? mine[r.id]
           : null
@@ -152,13 +168,15 @@ export default function Project({
     const assign: Record<string, string[]> = {};
     for (const r of list?.rows ?? []) {
       const c = clipOf(r);
-      if (c) assign[r.id] = [c];
+      if (mine[r.id] !== undefined) assign[r.id] = [c ?? MINE];
+      else if (c && c !== REEL && list?.kind.style === "song") assign[r.id] = [c];
     }
+    const was = list?.chosen;
     if (
-      await act(
-        () => api.startEdit(id, { assign, captions: true, effects: true }),
-        true,
-      )
+      await act(async () => {
+        if (said && texts) await api.saveTexts(id, texts.filter((x) => x.t.trim()));
+        await api.startEdit(id, { assign, captions: null, effects: null, sound: "", ...(was && Object.fromEntries(Object.entries(was).filter(([, v]) => v !== null))), ...ways });
+      }, true)
     )
       window.location.hash = `/project/${id}/edit`;
   }
@@ -290,11 +308,34 @@ export default function Project({
               >
                 See all my clips ({clips.length})
               </button>
+              <div className="mt-10 grid items-start gap-4 lg:grid-cols-2">
+                <section className="rounded-3xl bg-white p-6" data-testid="texts">
+                  <h2 className="title">Text and pictures on the screen</h2>
+                  {texts ? (
+                    <Texts
+                      of={id}
+                      texts={texts}
+                      empty="This reel has none. You can add your own."
+                      onChange={(t) => (setTexts(t), setSaid(true))}
+                    />
+                  ) : (
+                    <p className="mt-2 text-soft">Reading it now…</p>
+                  )}
+                  {!!list.left?.length && <p className="mt-4 text-soft">Not copied, because it moves: {list.left.join(", ")}. The Editor can copy that.</p>}
+                </section>
+                {list.kind.style && (
+                  <WaysPanel
+                    kind={list.kind}
+                    ways={{ ...list.chosen, ...ways }}
+                    onChange={(w) => setWays((o) => ({ ...o, ...w }))}
+                  />
+                )}
+              </div>
               <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-end gap-x-5 gap-y-2 bg-sun px-5 py-4 lg:px-10">
                 <span>
                   {active
                     ? study
-                      ? "Still reading the captions…"
+                      ? "Still reading the reel…"
                       : "Already editing…"
                     : !clips.length
                       ? "Add at least one clip."
@@ -341,8 +382,8 @@ export default function Project({
         <main className="px-5 pt-4 lg:px-10">
           <h1 className="display huge">Making your edit</h1>
           <p className="mt-4 max-w-[56ch] text-[18px]">
-            It picks your best moments, cuts them to the song, then checks its
-            own work before it shows you.
+            Your clips go where the creator is seen, and everything else follows
+            the reel. This takes a minute or two.
           </p>
         </main>
       )}
@@ -459,7 +500,8 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
         })),
     [plan, words],
   );
-  const changes = Object.keys(shots).length + Object.keys(words).length;
+  const [texts, setTexts] = useState<ReelText[] | null>(null); // the changed ones, not in the video yet
+  const changes = Object.keys(shots).length + Object.keys(words).length + (texts ? 1 : 0);
   useEffect(() => {
     const stop = (e: BeforeUnloadEvent) => e.preventDefault();
     if (changes) window.addEventListener("beforeunload", stop);
@@ -557,6 +599,7 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
                     api.savePlan(id, {
                       shots: Object.values(shots),
                       words: Object.values(words),
+                      ...(texts && { texts: texts.filter((x) => x.t.trim()) }),
                     }),
                   true,
                 )
@@ -567,7 +610,7 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
             <button
               type="button"
               className="btn h-11"
-              onClick={() => (setShots({}), setWords({}))}
+              onClick={() => (setShots({}), setWords({}), setTexts(null))}
             >
               Undo
             </button>
@@ -619,10 +662,18 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
             )}
             <Ask
               job={job}
-              disabled={active || busy || changes > 0}
+              active={active}
+              disabled={busy || changes > 0}
               onAgain={() => act(async () => undefined, true)}
+              onUndo={plan?.undo ? () => act(() => api.undo(id), true) : undefined}
               onError={onError}
             />
+            {plan && (
+              <section className="mt-7 border-t-2 border-line pt-5" data-testid="edit-texts">
+                <h2 className="title">Text and pictures on the screen</h2>
+                <Texts of={id} texts={texts ?? plan.texts} empty="There is none in this video." onChange={setTexts} />
+              </section>
+            )}
             <section className="mt-7 border-t-2 border-line pt-5">
               <h2 className="title">Next to the reel</h2>
               <p className="mt-1 text-[15px] text-soft">

@@ -14,7 +14,7 @@ from typing import Callable
 import numpy as np
 
 from .. import ffmpeg
-from . import borrow, broll, direct, doing, pattern, talk
+from . import borrow, broll, direct, doing, pattern, sides, talk
 from .direct import Sentence
 from .listen import Said
 
@@ -111,6 +111,7 @@ class Clock:
     pairs: dict[int, int]
     reel: float
     own: float
+    ties: list = field(default_factory=list)  # (moment of the reel, moment of the user's video): clips of the reel that stand between two sentences
     loose: bool = field(init=False)  # hardly anything is the same: only order and length are followed
 
     def __post_init__(self) -> None:
@@ -118,7 +119,7 @@ class Clock:
 
     def __call__(self, t: float) -> float | None:
         if self.loose:
-            return t / max(self.reel, 0.1) * self.own
+            return self.between(t)
         r = min(range(len(self.R)), key=lambda i: max(self.R[i].a - t, t - self.R[i].b, 0))
         mine = [s for s, q in self.pairs.items() if q == r]
         if not mine:
@@ -129,6 +130,12 @@ class Clock:
             return max(0.0, w.a + t - near.a)
         k = (t - A.a) / max(0.2, A.b - A.a)
         return max(0.0, B[0].a + k * (B[1].b - B[0].a)) if 0 <= k <= 1 else max(0.0, B[0].a + (t - A.a) if k < 0 else B[1].b + (t - A.b))
+
+    def between(self, t: float) -> float:
+        """The same when the user says nothing like it: between what was matched before and after."""
+        ties = [(0.0, 0.0), *sorted([*self.ties, *([] if self.loose else ((self.R[r].a, self.S[s].a) for s, r in self.pairs.items()))]), (max(self.reel, 0.1), self.own)]
+        x, y = zip(*((a, b) for i, (a, b) in enumerate(ties) if i == 0 or a > ties[i - 1][0]))
+        return float(np.interp(t, x, np.maximum.accumulate(y)))
 
 
 def flat(s: str) -> str:
@@ -156,15 +163,20 @@ def schedule(P: dict, clock: Clock, total: float, brand: dict | None = None) -> 
             if t["what"] == "creator_mark":
                 notes.append(f"Left out: “{title(t)}”, it is the creator's own mark.")
             continue
+        if t.get("own"):  # it has a place of its own between two sentences, see sides.py
+            continue
         a = clock(t["a"])
+        if a is None and t.get("side"):  # whatever is said meanwhile: it still shows what the reel shows
+            a = clock.between(t["a"])
         if a is None:
             notes.append(f"Not in your video: “{title(t)}”. The reel shows it while a line is said that you do not say.")
             continue
         z = clock(t["b"])
-        long = max(LEAST, (t["b"] - t["a"]) * fits)
+        least = sides.SHORT if t.get("side") else LEAST
+        long = max(least, (t["b"] - t["a"]) * fits)
         z = a + long if z is None or not 0.5 * long <= z - a <= 2 * long else z
-        a, z = max(0.0, min(a, total - LEAST)), min(z, total)
-        if z - a < LEAST * 0.8:
+        a, z = max(0.0, min(a, total - least)), min(z, total)
+        if z - a < least * 0.8:
             continue
         q = json.loads(json.dumps(t)) | {"a": round(a, 3), "b": round(z, 3), "from": t["id"]}
         k = (z - a) / max(0.1, t["b"] - t["a"])
@@ -297,7 +309,7 @@ def fill(b, want: list[dict], seen: list[dict], S: list[Sentence]) -> dict[str, 
         return {}
     out: dict[str, int] = {}
     for q in sorted(got, key=lambda q: -q["fits"]):
-        if q["fits"] >= 6 and (i := want[q["place"] - 1]["id"]) not in out:
+        if q["fits"] >= (8 if want[q["place"] - 1].get("side") else 6) and (i := want[q["place"] - 1]["id"]) not in out:
             out[i] = q["clip"] - 1
     return out
 
@@ -431,11 +443,14 @@ def named(b, video: Path, P: dict) -> dict:
         if not P.get("named"):
             name_things(None, video, P, place_of(video) / "look")
             borrow.recordings(video, P)
+        if sides.read(video, P, place_of(video), b) and P.get("named"):
+            _write(place_of(video) / "pattern.json", P)
         return P
     name_things(b, video, P, place_of(video) / "look")
     doing.say("Following the recordings the reel shows", by="This app")
     borrow.recordings(video, P)
     P["named"] = True
+    sides.read(video, P, place_of(video), b)
     _write(place_of(video) / "pattern.json", P)
     return P
 

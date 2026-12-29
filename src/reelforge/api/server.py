@@ -18,6 +18,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -30,7 +31,7 @@ from ..ingest import check_video_file
 from .security import LocalEngineGuard
 from ..paths import OutputLayout, app_db_path, reelforge_home
 from ..pipeline import RunOptions, regenerate
-from ..editor import library, memory, remake, taste, trainer
+from ..editor import library, remake, taste, trainer, wishes
 from .jobs import JobStore, Worker, stage_labels
 
 log = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
     maker = videos.Maker(worker.busy)
     worker.hold = maker.busy
+    worker.free = maker.after
     coach = trainer.Trainer(lambda: worker.busy() or maker.busy())
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -407,8 +409,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         if not library.clips():
             raise ReelForgeError("You have no clips yet.", "Add some of your own videos first.")
         b = await request.json()
-        worker.again(jid, phase="edit", clips=[str(x) for x in b.get("clips", [])], effects=bool(b.get("effects", True)),
-                     captions=bool(b.get("captions", True)),
+        worker.again(jid, phase="edit", clips=[str(x) for x in b.get("clips", [])], **{k: None if b.get(k) is None else bool(b[k]) for k in ("effects", "captions")},
+                     sound=b["sound"] if b.get("sound") in ("mine", "reel") else "",
                      assign={str(k): [str(x) for x in v] for k, v in (b.get("assign") or {}).items()})
         return {"ok": True}
 
@@ -490,30 +492,54 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     @app.post("/api/jobs/{jid}/ask")
     async def ask(jid: str, request: Request) -> dict[str, Any]:
         job = job_or_404(jid)
-        if job["status"] in ("queued", "running"):
-            raise ReelForgeError("It is still working on this reel.", "Wait until it is done.")
-        root = layout_of(job).root
         text = str((await request.json()).get("text") or "").strip()[:600]
-        has = (root / "plan.json").is_file()
-        E = remake.load_plan(root) if has else None
-        wishes, lost = memory.understand(text, [w["t"] for w in E["words"]] if E else [])
-        done = []
-        for w in wishes:
-            if w["shot"] is not None and (E is None or not 0 <= w["shot"] < len(E["shots"])):
-                lost.append(f"shot {w['shot'] + 1}")
-                continue
-            if E:
-                memory.apply(E, w)
-            if w["always"]:
-                taste.add_rule(text, w["say"], w["effect"])
-            done.append({"say": w["say"], "always": w["always"]})
-        for x in lost:
-            taste.add_note(x, job.get("title") or "")
-        again = bool(done) and E is not None and job["options"].get("phase") != "study"
-        if again:
-            remake.save_plan(root, E)
-            worker.again(jid, phase="render")
-        return {"done": done, "lost": lost, "again": again}
+        if not text:
+            raise ReelForgeError("Write what you want changed first.", "")
+        root = layout_of(job).root
+        busy = job["status"] in ("queued", "running")
+        if not busy and not (root / "plan.json").is_file():
+            raise ReelForgeError("There is no edit yet.", "Add your clips and make the edit first. Then say what should be different.")
+        wishes.ask(root, text)
+        if not busy:
+            worker.again(jid, phase="ask")
+        return {"waiting": busy}
+
+    @app.get("/api/jobs/{jid}/asks")
+    def get_asks(jid: str) -> list[dict[str, Any]]:
+        """What was asked for, and what came of it."""
+        return wishes.asks(layout_of(job_or_404(jid)).root)
+
+    @app.post("/api/jobs/{jid}/undo")
+    def undo_edit(jid: str) -> dict[str, bool]:
+        job = job_or_404(jid)
+        if job["status"] in ("queued", "running"):
+            raise ReelForgeError("This reel is still being edited.", "Wait until it is done.")
+        if not remake.undo(layout_of(job).root):
+            raise ReelForgeError("There is nothing to take back.", "")
+        worker.again(jid, phase="render")
+        return {"ok": True}
+
+    @app.get("/api/jobs/{jid}/texts")
+    def get_texts(jid: str) -> list[dict[str, Any]]:
+        """The texts that stand on the reel, as they will be written on the edit."""
+        return remake.texts_read(layout_of(job_or_404(jid)).root)
+
+    @app.get("/api/jobs/{jid}/picture/{pid}")
+    def get_picture(jid: str, pid: str) -> FileResponse:
+        """A picture that stands on the reel, cut out."""
+        root = layout_of(job_or_404(jid)).root
+        f = next((Path(d["img"]) for d in remake.texts_read(root, False) if d["id"] == pid and d.get("img")), None)
+        if f is None or not f.is_file():
+            raise HTTPException(404, "no such picture")
+        return FileResponse(f)
+
+    @app.put("/api/jobs/{jid}/texts")
+    async def put_texts(jid: str, request: Request) -> dict[str, bool]:
+        """texts: [{id, t}]; one that is left out is not written; one without an id is new."""
+        job = job_or_404(jid)
+        root = layout_of(job).root
+        remake.set_texts(root, (await request.json()).get("texts") or [])
+        return {"ok": True}
 
     @app.get("/api/memory")
     def get_memory() -> list[dict[str, Any]]:
@@ -526,22 +552,29 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     # ---- train the model
     @app.get("/api/training")
     def get_training() -> dict[str, Any]:
-        from ..director import fresh
+        from ..director import both, fresh
 
         old, p = fresh.old("copier"), coach.public()
+        names = {q.name: both.id_of(q) for q in trainer.reels()}
         for r in p["reels"]:
             r["old"] = r["name"] in old
+            r["id"] = names.get(r["name"])
         return {**p, "clips": len(library.clips()), "links": links.public()}
 
     @app.post("/api/training/reels")
     async def add_training(files: list[UploadFile] = File(...)) -> dict[str, int]:
-        folder = trainer.home() / "reels"
+        """Example reels for both tools."""
+        from ..director import both
+
+        folder = trainer.home() / "incoming"
+        folder.mkdir(parents=True, exist_ok=True)
         for up in files:
             if Path(up.filename or "").suffix.lower() not in trainer.VIDEO:
                 raise ReelForgeError(f"{up.filename} is not a video.", "Use .mp4 or .mov reels.")
             p = await keep(up, folder)
             try:
                 check_video_file(p)
+                await run_in_threadpool(both.give, p)
             except ReelForgeError:
                 p.unlink(missing_ok=True)
                 raise
@@ -646,13 +679,14 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         return {"ok": True}
 
     def arrived(p: Path) -> None:  # a reel from a link: checked, then given to training
+        from ..director import both
+
         try:
             check_video_file(p)
         except ReelForgeError:
             p.unlink(missing_ok=True)
             raise
-        dst = trainer.home() / "reels" / p.name
-        p.replace(dst)
+        both.give(p)
         coach.wake.set()
 
     links = fetch.Queue(trainer.home() / "incoming", arrived)
@@ -722,10 +756,11 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         for i, s in enumerate(E["shots"]):
             now = next((k for k, o in enumerate(s.get("options", [])) if o["src"] == s["src"] and o["t"] == s["t"]), None)
             shots.append({"i": i, "start": E["shots"][i - 1]["end"] / E["fps"] if i else 0, "end": s["end"] / E["fps"], "option": now,
-                          "clip": Path(s["src"]).name, "options": [Path(o["src"]).name for o in s.get("options", [])],
+                          "clip": Path(s["src"]).name, "reel": bool(s.get("reel")), "options": [Path(o["src"]).name for o in s.get("options", [])],
                           "tr": s.get("tr"), "zoom": s.get("zoom_kind", "reference"), "fx": s["fx"][0][0] if s.get("fx") else None,
                           "speed": "fixed" if s.get("native") else "ramp" if s.get("ramp") is not None else "normal"})
-        return {"marks": E.get("marks"), "has": trainer.features(E), "shots": shots, "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
+        return {"marks": E.get("marks"), "has": trainer.features(E), "shots": shots, "texts": [{"id": d["id"], "t": d["t"], "img": bool(d.get("img")), "start": d["a"], "end": d["b"]} for d in E.get("texts", [])],
+                "voice": bool(E.get("voice")), "undo": any((root / "before").glob("*.json")), "transitions": remake.TRANSITIONS, "effects": remake.EFFECTS,
                 "words": [{"i": k, "t": w["t"], "start": w["a"] / E["fps"], "end": w["b"] / E["fps"], "behind": bool(w.get("behind"))}
                           for k, w in enumerate(E["words"])]}
 
@@ -734,7 +769,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
 
         from ..ffmpeg import ffmpeg as ff
 
-        o = E["shots"][i]["options"][k]
+        s = E["shots"][i]
+        o = (s.get("options") or [s])[k]
         w, h = E["pic"][2:]
         cx, cy, cw = o["crop"]
         ch = int(cw * h / w) // 2 * 2
@@ -758,7 +794,7 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             try:
                 for k in range(8):
                     for i, q in enumerate(E["shots"]):
-                        if k < len(q.get("options", [])):
+                        if k < len(q.get("options") or [q]):
                             still_of(root, E, i, k)
             except Exception as exc:  # only pictures: they are made again when asked for
                 log.info("stills: %s", exc)
@@ -786,6 +822,8 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         try:
             shots, words = body.get("shots", []), body.get("words", [])
             E = remake.edit_plan(remake.load_plan(root), shots, words)
+            if isinstance(body.get("texts"), list):
+                E["texts"] = remake.with_texts(E.get("texts", []), body["texts"], E)
             taste.learn_changes(remake.load_plan(root), shots, words)
         except (IndexError, KeyError, TypeError, ValueError) as exc:
             raise ReelForgeError("That change does not fit this edit.", "Reload the page and try again.") from exc

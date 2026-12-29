@@ -5,8 +5,6 @@ import Problem from "./components/Problem";
 import Shell from "./components/Shell";
 import { hasFiles } from "./editor/bits";
 import BrandRoom from "./editor/BrandRoom";
-import Creators from "./editor/Creators";
-import TheAI from "./editor/TheAI";
 import MakeVideo, { firstChoice, keepChoice, type Choice } from "./editor/MakeVideo";
 import { morph } from "./editor/motion";
 import Rack from "./editor/Rack";
@@ -15,11 +13,8 @@ import Working from "./editor/Working";
 import { steadily } from "./steady";
 
 const AREAS = {
-  videos: ["My reels", ""],
-  reels: ["Learns from", "Paste reels you love. It studies them by itself, and you can have any of them made again with you in it."],
-  creators: ["Learns from", "Add YouTube videos whose editing you love. Gemma trains on them, and your wide videos follow their style."],
+  videos: ["My videos", ""],
   brand: ["My brand", "Set this once. Every video uses it, and it saves by itself."],
-  ai: ["Training", "It learns from the reels and videos you add, on this laptop and for free. It stops by itself."],
 } as const;
 type Area = keyof typeof AREAS;
 const areaOf = (): Area => {
@@ -111,7 +106,7 @@ export default function ReelEditor() {
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!d) return;
-    const L = d.reels.filter((r) => !r.done);
+    const L = d.reels.filter((r) => !r.done && !r.example);
     const fresh_ = known.current ? L.filter((r) => !known.current!.has(r.id)) : choice.like === undefined ? L : [];
     known.current = new Set(L.map((r) => r.id));
     const r = fresh_.filter((q) => !q.missing && !q.problem).at(-1);
@@ -158,12 +153,8 @@ export default function ReelEditor() {
       <p role="status" data-testid="told" className={told ? "mb-4 rounded-2xl bg-mint px-5 py-3 font-semibold text-ink [overflow-wrap:anywhere]" : "sr-only"}>{told}</p>
           {!d ? (
             <Opening failed={!!lost} />
-          ) : area === "creators" || area === "reels" ? (
-            <Creators key={area} to={area} d={d} busy={busy(area)} onAdd={(f) => add(area, f)} onChoose={() => choose(area)} act={act} />
           ) : area === "brand" ? (
             <BrandRoom brand={d.brand} onError={setErr} onSaved={(b) => setD((x) => x && { ...x, brand: b })} />
-          ) : area === "ai" ? (
-            <TheAI d={d} act={act} />
           ) : (
             <div className={d.videos.length ? "grid grid-cols-[minmax(0,1fr)] items-start gap-x-6 gap-y-4 xl:grid-cols-[164px_minmax(0,1fr)] 2xl:grid-cols-[204px_minmax(0,1fr)]" : ""}>
               {d.videos.length > 0 && <Rack videos={d.videos} on={v ? on : "new"} fresh={fresh.filter((x) => x !== on)} pick={pick} />}

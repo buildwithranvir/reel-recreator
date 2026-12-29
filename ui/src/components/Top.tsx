@@ -14,7 +14,7 @@ export default function Top({
       <a href="#/" className="display text-[22px] leading-none" translate="no">
         REEL RECREATOR
       </a>
-      <a href="#/recreate" className="font-semibold underline-offset-4 hover:underline">All recreated reels</a>
+      <a href="#/" className="font-semibold underline-offset-4 hover:underline">All recreated reels</a>
       {children}
     </header>
   );

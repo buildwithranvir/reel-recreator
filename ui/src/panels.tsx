@@ -3,15 +3,17 @@ import {
   api,
   netError,
   type ApiErrorBody,
-  type Asked,
   type Clip,
   type ClipPrefs,
   type Job,
   type Parts,
   type Plan,
+  type ReelText,
   type ShotChange,
   type ShotListData,
   type ShotRow,
+  type Ways,
+  type Wish,
   type WordChange,
 } from "./api";
 import { Toggle } from "./components/Toggle";
@@ -294,6 +296,7 @@ function Card({
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const theirs = clip === "reel";
 
   async function add(f: File | undefined) {
     if (!f) return;
@@ -336,7 +339,16 @@ function Card({
           </figcaption>
         </figure>
         <figure className="min-w-0 flex-1">
-          {clip ? (
+          {theirs ? (
+            <img
+              src={api.refUrl(job.id, Math.round(row.at * 1000))}
+              alt=""
+              width={200}
+              height={112}
+              onError={hide}
+              className="aspect-video w-full rounded-xl bg-line object-cover ring-[3px] ring-[#12805a]"
+            />
+          ) : clip ? (
             <img
               src={api.clipThumb(clip)}
               alt=""
@@ -355,9 +367,11 @@ function Card({
             </button>
           )}
           <figcaption
-            className={`mt-1 text-[14px] ${clip ? "font-semibold text-blue" : "text-soft"}`}
+            className={`mt-1 text-[14px] ${theirs ? "font-semibold text-[#0d6647]" : clip ? "font-semibold text-blue" : "text-soft"}`}
           >
-            {clip
+            {theirs
+              ? row.own ? "The reel’s clip, with its sound" : "The reel’s clip"
+              : clip
               ? "Your clip"
               : row.move
                 ? "Optional transition"
@@ -367,12 +381,22 @@ function Card({
           </figcaption>
         </figure>
       </div>
-      <h2 className="title mt-2">{row.title}</h2>
+      <h2 className="title mt-2">{theirs ? "Side clip" : row.title}</h2>
       {!clip && (
         <p className="mt-1 text-[15px] leading-snug text-soft">{row.tip}</p>
       )}
-      <div className="mt-2 flex gap-4 text-[15px]">
-        {clip && (
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[15px]">
+        {theirs && (
+          <button type="button" className="link" data-testid="use-mine" onClick={() => onPick(row.id, "mine")}>
+            Use my clip
+          </button>
+        )}
+        {!theirs && row.whose && row.whose !== "me" && (
+          <button type="button" className="link" data-testid="use-reel" onClick={() => onPick(row.id, "reel")}>
+            Use the reel’s clip
+          </button>
+        )}
+        {clip && !theirs && (
           <button
             type="button"
             className="link"
@@ -382,7 +406,7 @@ function Card({
             {busy ? "Adding…" : "Replace"}
           </button>
         )}
-        {clips.length > 0 && (
+        {clips.length > 0 && !theirs && (
           <button
             type="button"
             className="link"
@@ -428,47 +452,149 @@ function Card({
   );
 }
 
+// ------------------------------------------------------------------ the text on the screen, and how it is made
+
+/** Every text in a box of its own. What is emptied or removed is not written. */
+export function Texts({
+  of,
+  texts,
+  empty,
+  onChange,
+}: {
+  of: string;
+  texts: ReelText[];
+  empty: string;
+  onChange: (t: ReelText[]) => void;
+}) {
+  return (
+    <div className="mt-3 space-y-3">
+      {!texts.length && <p className="text-soft">{empty}</p>}
+      {texts.map((x, i) => (
+        <div key={x.id ?? `new${i}`} className="flex items-start gap-3">
+          {x.img && x.id ? (
+            <span className="flex min-w-0 flex-1 items-center gap-3">
+              <img src={api.pictureUrl(of, x.id)} alt="" className="h-14 w-20 shrink-0 rounded-xl bg-wash object-contain p-1.5" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{x.t.charAt(0).toUpperCase() + x.t.slice(1)}</span>
+            </span>
+          ) : (
+          <textarea
+            aria-label={`Text ${i + 1}`}
+            data-testid="reel-text"
+            rows={Math.min(8, Math.max(1, x.t.split("\n").length))}
+            className="field resize-y"
+            value={x.t}
+            onChange={(e) =>
+              onChange(texts.map((q, k) => (k === i ? { ...q, t: e.target.value } : q)))
+            }
+          />
+          )}
+          <button
+            type="button"
+            className="link mt-2 shrink-0 text-[15px]"
+            aria-label={x.img ? `Remove picture: ${x.t}` : `Remove text ${i + 1}`}
+            onClick={() => onChange(texts.filter((_, k) => k !== i))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        data-testid="add-text"
+        className="btn"
+        onClick={() => onChange([...texts, { t: "" }])}
+      >
+        Add text
+      </button>
+    </div>
+  );
+}
+
+export function WaysPanel({
+  kind,
+  ways,
+  onChange,
+}: {
+  kind: ShotListData["kind"];
+  ways: Ways;
+  onChange: (w: Partial<Ways>) => void;
+}) {
+  const sound = ways.sound || (kind.talked ? "mine" : "reel");
+  return (
+    <section className="rounded-3xl bg-white p-6" data-testid="ways">
+      <h2 className="title">How it is made</h2>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1">
+        <span id="sound-of">Sound</span>
+        <span role="group" aria-labelledby="sound-of" className="flex rounded-full bg-wash p-1">
+          {([["mine", "My voice"], ["reel", "The reel’s sound"]] as const).map(([k, name]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={sound === k}
+              className={`h-9 rounded-full px-3.5 text-[15px] font-semibold ${sound === k ? "bg-ink text-white" : "hover:bg-line"}`}
+              onClick={() => onChange({ sound: k })}
+            >
+              {name}
+            </button>
+          ))}
+        </span>
+      </div>
+      <Toggle label="Captions that follow the voice" on={ways.captions ?? !!kind.captions} onChange={(captions) => onChange({ captions })} />
+      <Toggle label="Extra zooms, flashes and transitions" on={ways.effects ?? kind.style === "song"} onChange={(effects) => onChange({ effects })} />
+      <p className="mt-2 text-[15px] text-soft">It starts out like the reel. Text on the screen stays, with or without captions.</p>
+    </section>
+  );
+}
+
 // ------------------------------------------------------------------ changes, in words
 
-// one tap: sent as they are, and kept for every edit after this one
+// one tap: sent as they are
 const IDEAS = [
-  "More of me",
-  "Fewer captions",
+  "Bigger text",
+  "Text further down",
+  "No captions",
+  "Captions as I speak",
   "Brighter",
-  "Darker",
   "Less zoom",
-  "Stronger beat punches",
-  "No beat punches",
-  "More flashes on me",
-  "More transitions",
-  "More speed ramps",
-  "Less colour grading",
-  "No sound effects",
-  "Bigger captions",
-  "Captions at the bottom",
+  "No transitions",
+  "Less colour",
+  "My voice louder",
+  "No music",
 ];
 
 export function Ask({
   job,
+  active,
   disabled,
   onAgain,
+  onUndo,
   onError,
 }: {
   job: Job;
+  active: boolean;
   disabled: boolean;
   onAgain: () => void;
+  onUndo?: () => void;
   onError: Fail;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const key = `reelforge.asked.${job.id}`;
-  const [said, setSaid] = useState<{ text: string; got: Asked }[]>(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem(key) ?? "[]");
-    } catch {
-      return [];
-    }
-  });
+  const [said, setSaid] = useState<Wish[]>([]);
+  const waits = said.some((s) => s.state === "waiting");
+  useEffect(() => {
+    let alive = true;
+    const look = () =>
+      api
+        .asks(job.id)
+        .then((L) => alive && setSaid(L))
+        .catch(() => undefined);
+    look();
+    const t = waits || active ? window.setInterval(look, 2000) : 0;
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [job.id, job.finished, waits, active]);
 
   async function send(phrase?: string) {
     const t = (phrase ?? text).trim();
@@ -477,11 +603,9 @@ export function Ask({
     onError(null);
     try {
       const got = await api.ask(job.id, t);
-      const all = [{ text: t, got }, ...said].slice(0, 10);
-      setSaid(all);
-      sessionStorage.setItem(key, JSON.stringify(all));
       if (phrase === undefined) setText("");
-      if (got.again) onAgain();
+      setSaid(await api.asks(job.id));
+      if (!got.waiting) onAgain();
     } catch (e) {
       onError(netError(e));
     }
@@ -490,9 +614,16 @@ export function Ask({
 
   return (
     <section data-testid="ask">
-      <h2 className="title" id="ask-title">
-        What should change?
-      </h2>
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 className="title" id="ask-title">
+          What should change?
+        </h2>
+        {onUndo && (
+          <button type="button" data-testid="undo" className="link text-[15px] disabled:opacity-45" disabled={active || disabled} onClick={onUndo}>
+            Undo the last change
+          </button>
+        )}
+      </div>
       <form
         className="mt-3"
         onSubmit={(e) => {
@@ -504,12 +635,13 @@ export function Ask({
           aria-labelledby="ask-title"
           data-testid="ask-text"
           rows={3}
+          maxLength={600}
           className="field resize-none"
-          placeholder="Write it your way, like “less zoom and bigger captions”…"
+          placeholder="Say it your way, in English or Hindi. For example: no captions, only the text, and make it bigger"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               if (!disabled && !busy) send();
             }
@@ -539,28 +671,21 @@ export function Ask({
         </button>
       </form>
       <ul aria-live="polite" className="mt-4 space-y-3 empty:hidden">
-        {said.map((s, k) => (
-          <li key={k} data-testid="answer">
-            <p className="text-soft">“{s.text}”</p>
-            {s.got.done.length > 0 && (
-              <p className="font-semibold">
-                {s.got.done.map((d) => d.say).join(" ")}{" "}
-                {s.got.done.some((d) => d.always) && (
-                  <span className="font-normal text-blue">
-                    Saved to its memory.
-                  </span>
-                )}
+        {said
+          .slice(-6)
+          .reverse()
+          .map((s) => (
+            <li key={s.id} data-testid="answer" className="[overflow-wrap:anywhere]">
+              <p className="text-soft">“{s.text}”</p>
+              <p className={s.state === "done" ? "font-semibold" : ""}>
+                {s.state === "waiting"
+                  ? active
+                    ? "In line. It is read as soon as this step is done."
+                    : "Waiting to be read"
+                  : s.answer}
               </p>
-            )}
-            {s.got.lost.length > 0 && (
-              <p>
-                I didn’t understand “{s.got.lost.join("”, “")}”. Try naming one
-                thing: zooms, captions, flashes, transitions, brightness or a
-                shot number.
-              </p>
-            )}
-          </li>
-        ))}
+            </li>
+          ))}
       </ul>
       <p className="mt-4 text-soft">
         You can also click any shot or word on the timeline.
@@ -667,6 +792,14 @@ export function ShotPanel({
     <div data-testid="shot-panel">
       <Head title={`Shot ${shot.i + 1}`} onDone={onDone} />
       <h3 className="mb-2 mt-4 font-semibold">Clip</h3>
+      {shot.reel && (
+        <p>
+          This one comes from the reel.{" "}
+          <a className="link" href={`#/project/${job.id}/clips`}>
+            Take one of mine
+          </a>
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2">
         {shot.options.map((name, k) => (
           <button

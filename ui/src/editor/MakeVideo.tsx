@@ -81,7 +81,7 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
         <div className="flex items-center justify-between gap-10 lg:pb-2 lg:pl-3">
           <div className="min-w-0">
             <h2 id="make-h" className="display text-[clamp(36px,5.2vw,76px)]">Any reel,<br />with you in it</h2>
-            <p className="mt-4 max-w-[44ch] text-[18px] text-white/85">You get the same reel back: its graphics, logos and subtitles, with your face and your voice.</p>
+            <p className="mt-4 max-w-[44ch] text-[18px] text-white/85">You get the same reel back, with your face and your voice: its graphics, logos, text, side clips, cuts and subtitles.</p>
           </div>
           <Swap />
         </div>
@@ -107,7 +107,7 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
         <Step n={1}>Choose a reel</Step>
         {pick}
         <div className="mt-8"><Step n={2}>Add your clips</Step></div>
-        {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does, or <a className="link text-white" href="#/recreate">use the reel’s own song and cuts</a>.</p>}
+        {!usable.length && <p className="mt-2 text-white/75">None of these clips has you talking in it. Add one that does, or <a className="link text-white" href="#/">use the Recreator, which keeps the reel’s own sound and cuts</a>.</p>}
         <Lane title="You talking" hint="In the order you say it. Leave mistakes in, they are cut out." L={talking} all={d.clips} act={act} big testid="talking"
           end={
             <button type="button" data-testid="clips-drop" disabled={!!busy} onClick={onChoose} title="Chosen files stay where they are, dropped files are copied"

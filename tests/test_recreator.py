@@ -1,0 +1,308 @@
+"""Text that stands on the screen, whose shot is whose, and changes in plain words: what a plain reel needs to come out as it is."""
+import copy
+import subprocess
+
+import numpy as np
+import pytest
+
+from reelforge.director import edits, sides
+from reelforge.director.direct import Sentence
+from reelforge.director.listen import Heard, Said
+from reelforge.director.roughcut import Piece
+from reelforge.editor import overlay, people, pictures, plain, remake, sound, wishes
+from reelforge.editor.base import FONTS
+from reelforge.errors import ReelForgeError
+
+
+def text(t="Top 5 things", y=.2, **k):
+    return {"id": "t1", "t": t, "x": .5, "y": y, "size": .06, "gap": .075, "track": 0.0, "al": "c", "font": str(FONTS / "InterTight-700.ttf"), "fill": [1, 1, 1], "outline": [0, 0, 0], "ow": .06, "box": None, "pics": {},
+            "a": 0.0, "b": None, "whole": True} | k
+
+
+def edit(**k):
+    shots = [dict(src="C:/me.mp4", t=1.0, sp=1.0, crop=[540, 960, 1080], at=[.5, .4], look="plain", gain=1.0, curve=[0.0, 0.0], end=60),
+             dict(src="C:/reel.mp4", t=4.0, sp=1.0, crop=[540, 960, 1080], at=[.5, .5], look="plain", gain=1.0, curve=[0.0, 0.0], end=90, reel=[120, 150], of=1, chosen=True)]
+    return dict(w=1080, h=1920, fps=30, reel_fps=30, pic=[0, 0, 1080, 1920], shots=shots, words=[], texts=[text(), text("1. milk\n2. tea\n3. rice", .4, id="t2")], voice="C:/me.mp4",
+                sound=[dict(kind="voice", src="C:/me.mp4", t=1.0, at=0.0, dur=3.0)]) | k
+
+
+# ---- whose shot is it?
+def face(k):
+    v = np.zeros(8, np.float32)
+    v[k] = 1
+    return v
+
+
+def test_the_creator_is_the_one_seen_longest():
+    none = np.eye(5, dtype=np.float32)
+    seen = [[(.3, face(0))], [(.3, face(1))], [], [(.2, face(0))], [(.4, face(2))]]
+    assert people.sort(seen, [3, 1, 1, 2, .5], none) == ["me", "other", "side", "me", "other"]
+    assert people.sort([[], []], [1, 1], none[:2]) == ["me", "me"]  # nobody is seen: then all of it is the creator's filming
+
+
+def test_a_talked_reel_asks_for_one_take():
+    from reelforge.editor import remake
+    rows = [dict(id=0, shots=[0], whose="me", clip=None, quick=False), dict(id=1, shots=[1], whose="other", clip=None, quick=False), dict(id=2, shots=[2], whose="me", clip=None, quick=True)]
+    d = {"shots": [dict(a=0, b=90), dict(a=90, b=120), dict(a=120, b=210)]}
+    lib = {"wall": dict(dur=60, faces=[None] * 5), "me": dict(dur=20, faces=[[1], [1], None])}
+    out = remake.talking(rows, {"talked": True}, lib, 30, d)
+    assert [(q["id"], q["shots"], q["clip"]) for q in out] == [(0, [0, 2], "me"), (1, [1], None)] and out[0]["title"] == "You talking" and out[0]["seconds"] == 9
+    assert remake.talking(rows, {"talked": False}, lib, 30, d) == rows
+
+
+# ---- text
+def test_a_text_is_drawn_where_it_stands():
+    im, x, y = overlay.picture(text(), 1080, 1920)
+    assert abs(x + im.shape[1] / 2 - 540) < 8 and .15 * 1920 < y < .22 * 1920 and im.shape[1] > 250
+
+
+def test_texts_go_below_a_face_they_would_cover():
+    T, face_ = [text(y=.45)], (.5, .45, .5, .35)
+    by = plain.aside(T, 1080, 1920, [face_], [(.5, .2, .2, .14)])
+    im, _, y = overlay.picture({**T[0], "y": .45 + by}, 1080, 1920)
+    assert by > 0 and y / 1920 >= .45 + .5 * .35 - .02
+    assert plain.aside(T, 1080, 1920, [(.5, .15, .3, .1)], []) == 0  # there is room already
+
+
+def test_a_text_is_not_written_twice_over_a_clip_that_carries_it():
+    E = edit(was=[text()])
+    runs = {d["id"]: r for d, r in plain.shown(E)}
+    assert runs["t1"] == [(0, 60)] and runs["t2"] == [(0, 90)]
+    E["texts"][0]["t"] = "Another title"
+    assert dict((d["id"], r) for d, r in plain.shown(E))["t1"] == [(0, 90)]
+
+
+# ---- pictures beside the text
+def moving(n=30, h=120, w=160):
+    """Filming that never stands still, as compression leaves it."""
+    r = np.random.default_rng(1)
+    base = r.integers(0, 255, (h + n * 3, w, 3), np.uint8)
+    return np.stack([base[k * 3:k * 3 + h] for k in range(n)])
+
+
+def test_a_picture_is_cut_out_by_the_moment_it_comes():
+    F = moving()
+    yy, xx = np.mgrid[:120, :160]
+    disc = (yy - 60) ** 2 + (xx - 80) ** 2 < 25 ** 2
+    F[10:22][:, disc] = (240, 90, 40)
+    there, m, _ = pictures.shape(F, 15, (50, 40, 115, 80), [15], [3, 27])
+    assert (int(there.nonzero()[0][0]), int(there.nonzero()[0][-1])) == (10, 21) and (pictures.tidy(m) != disc).mean() < .01
+
+
+def test_what_moves_is_no_picture():
+    assert pictures.shape(moving(), 15, (50, 40, 110, 80), [15], []) is None
+
+
+def picture(tmp_path, **k):
+    m = np.zeros((40, 60), bool)
+    m[5:35, 10:50] = True
+    pictures.cut_out(m, np.full((40, 60, 3), (200, 30, 30), np.uint8), tmp_path / "p.png")
+    return dict(id="p1", t="red card", img=str(tmp_path / "p.png"), x=.25, y=.75, size=.2, a=1.0, b=2.0, whole=False) | k
+
+
+def test_a_picture_goes_the_same_way_as_a_text(tmp_path):
+    E = edit(texts=[text(), picture(tmp_path)])
+    im, x, y = overlay.picture(E["texts"][1], 1080, 1920)
+    assert im.shape[1] == 216 and abs(x + 108 - 270) <= 1 and abs(y + im.shape[0] / 2 - 1440) <= 1 and tuple(im[im.shape[0] // 2, 108]) == (200, 30, 30, 255)
+    ask(E, "text_size", number=0, how="more")  # "make the text bigger" is not about the picture
+    assert E["texts"][1]["size"] == .2 and E["texts"][0]["size"] > .06
+    assert ask(E, "text_size", number=2, how="more")[0] == "Bigger picture" and E["texts"][1]["size"] > .2
+    ask(E, "move_text", number=2, place="top")
+    assert E["texts"][1]["y"] < .2
+    with pytest.raises(wishes.Cannot):
+        ask(E, "change_text", number=2, to="x")
+    assert ask(E, "remove_text", number=2)[0] == "Picture “red card” removed" and len(E["texts"]) == 1
+
+
+# ---- example reels
+def film(path, w, h):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s={w}x{h}:r=25:d=1", "-pix_fmt", "yuv420p", str(path)], check=True)
+    return path
+
+
+def test_an_example_reel_trains_both_and_a_wide_video_the_editor(tmp_path, monkeypatch):
+    from reelforge.director import both, shelf
+    from reelforge.editor import trainer
+    monkeypatch.setenv("REELFORGE_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(shelf.Shelf, "look", lambda self: None)
+    assert both.give(film(tmp_path / "up.mp4", 72, 128)) == "both" and both.give(film(tmp_path / "wide.mp4", 128, 72)) == "editor"
+    (r,), (s,) = trainer.reels(), shelf.REELS.items()
+    assert both.id_of(r) == s["id"] and s["example"] and [x["name"] for x in shelf.CREATORS.items()] == ["wide.mp4"]
+    both.give(film(tmp_path / "again.mp4", 72, 128))  # the same reel under another name
+    assert len(trainer.reels()) == len(shelf.REELS.items()) == 1
+    shelf.REELS.add(film(tmp_path / "mine.mp4", 72, 128))  # now a video like it is wanted
+    assert not shelf.REELS.items()[0]["example"]
+
+
+# ---- changes in plain words, as the AI hands them over
+def ask(E, do, **k):
+    again = {}
+    return wishes.do(E, {"do": do, **k}, again), again
+
+
+def test_text_changes():
+    E = edit()
+    ask(E, "change_text", number=2, line=3, to="Coffee")
+    assert E["texts"][1]["t"] == "1. milk\n2. tea\n3. Coffee"
+    ask(E, "text_size", number=2, how="less")
+    assert E["texts"][1]["size"] < .06
+    ask(E, "text_colour", number=1, to="#ffd400")
+    assert E["texts"][0]["fill"] == [1.0, .831, 0.0]
+    ask(E, "add_text", text="Follow for part 2", place="bottom", start=1, end=3)
+    assert E["texts"][2]["t"].replace("\n", " ") == "Follow for part 2" and E["texts"][2]["a"] == 1 and E["texts"][2]["y"] > .7
+    ask(E, "remove_text", number=1)
+    assert [d["id"] for d in E["texts"]][:1] == ["t2"]
+    with pytest.raises(wishes.Cannot):
+        ask(E, "change_text", number=9, to="x")
+
+
+def test_no_captions_leaves_the_text():
+    E = edit(words=[dict(t="hello", a=0, b=9)])
+    said, again = ask(E, "captions_off")
+    assert E["words"] == [] and len(E["texts"]) == 2 and again == {"captions": False} and "only the text" in said
+
+
+def test_cutting_takes_picture_sound_and_text_along():
+    E = edit()
+    ask(E, "cut_out", start=.5, end=1)
+    assert [s["end"] for s in E["shots"]] == [15, 45, 75] and E["shots"][1]["t"] == 2.0
+    assert [(q["at"], q["dur"]) for q in E["sound"]] == [(0.0, .5), (.5, 2.0)]
+    with pytest.raises(wishes.Cannot):
+        ask(E, "cut_out", start=0, end=99)
+
+
+def test_speech_is_never_made_faster():
+    with pytest.raises(wishes.Cannot):
+        ask(edit(), "speed", number=1, how="more")
+
+
+# ---- sound
+def tone(f, path, seconds, loud):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f={f}:r=44100:d={seconds}", "-af", f"volume={loud}", str(path)], check=True)
+    return str(path)
+
+
+def test_the_volumes_that_were_asked_for(tmp_path):
+    E = edit(sound=[dict(kind="voice", src=tone(300, tmp_path / "v.wav", 2, .5), t=0.0, at=0.0, dur=2.0), dict(kind="music", src=tone(900, tmp_path / "m.wav", 1, .5), t=0.0, at=0.0, dur=3.0)], level=None)
+    before = sound.get(sound.make(E, tmp_path / "a.wav"))
+    ask(E, "music_volume", how="off")
+    after = sound.get(sound.make(E, tmp_path / "b.wav"))
+    assert len(before) == len(after) == 3 * sound.SR
+    assert sound.loud(before[int(2.2 * sound.SR):]) > .01 and sound.loud(after[int(2.2 * sound.SR):]) < 1e-4 and sound.loud(after[:sound.SR]) > .01
+
+
+# ---- the same in the Editor
+def words(t, a, n0=0):
+    out = []
+    for i, w in enumerate(t.split()):
+        out.append(Said(w, round(a + i * .3, 2), round(a + i * .3 + .25, 2), 1.0, f"0:{a + i * .3:.1f}"))
+    return out
+
+
+def reel():
+    base = dict(x=0.0, y=0.0, w=1.0, h=1.0, come="cut", took=0.0, go="cut", text=[], pictures=[], calm=0.0)
+    return {"seconds": 12.0, "size": [1080, 1920], "words": [], "captions": None, "scenes": [
+        dict(a=0.0, b=4.0, kind="you", face=[.5, .3, .2]), dict(a=4.0, b=6.0, kind="you", face=[.5, .3, .2]), dict(a=6.0, b=9.0, kind="you", face=[.5, .3, .2]), dict(a=9.0, b=10.0, kind="footage", face=None), dict(a=10.0, b=12.0, kind="graphic", face=None)],
+        "things": [dict(base, id="r1", a=4.5, b=5.5, w=.2, h=.1, what="tool_logo"), dict(base, id="r2", a=9.0, b=10.0, whole=True, what="photo", shows="a cat"), dict(base, id="r3", a=10.0, b=12.0, whole=True, what="app_screen"), dict(base, id="r4", a=1.0, b=3.0, w=.2, h=.1, what="tool_logo")]}
+
+
+def test_the_clips_between_come_along_whole():
+    P = reel()
+    sides.sort(P, ["me", "other", "me", "side", "side"], [False, True, False, False, False])
+    T = {t["id"]: t for t in P["things"]}
+    assert set(T) == {"r4", "side2", "side4", "r3"}  # what is drawn on somebody else's clip comes with it; a drawn scene has its own way
+    assert T["side2"]["own"] and not T["side4"]["own"] and T["side4"]["shows"] == "a cat" and all(T[k]["what"] == "app_screen" for k in ("side2", "side4"))
+
+
+def test_a_clip_with_its_own_sound_stands_between_two_sentences():
+    W = words("This is the first thing I say. ", 0.0) + words("And that is the second one. ", 3.0)
+    h = Heard(W, np.full(600, -20.0), "en", 6)
+    S = [Sentence(W[:7]), Sentence(W[7:])]
+    P = reel()
+    sides.sort(P, ["me", "other", "me", "side", "side"], [False, True, False, False, False])
+    R = [Sentence(words("Something else is said here.", 1.0)), Sentence(words("And here as well.", 6.5))]
+    at = sides.anchors(P, S, R, {0: 0, 1: 1})
+    assert at == {"side2": W[6].id}
+    pieces = sides.put_in([Piece(0, 0.0, 6.0, "all")], [h], [(1, 2.0, at["side2"])])
+    assert [p.clip for p in pieces] == [0, 1, 0] and pieces[0].b == pieces[2].a and W[6].b <= pieces[0].b <= W[7].a and pieces[1].b == 2.0
+    assert [p.clip for p in sides.put_in([Piece(0, 0.0, 6.0, "all")], [h], [(1, 2.0, "")])] == [1, 0]
+    assert sides.left(W[6].id, [w.id for w in W], {w.id for w in W[:3]}) == W[2].id  # the sentence was cut out: behind the last one that is left
+
+
+def test_other_things_stay_beside_a_clip_that_is_heard():
+    assert sides.beside(1, 6, [(4, 8)]) == (1, 4) and sides.beside(5, 12, [(4, 8)]) == (8, 12) and sides.beside(1, 3, [(4, 8)]) == (1, 3)
+    for a, b in (sides.beside(5, 7, [(4, 8)]), sides.beside(3.9, 8.1, [(4, 8)])):
+        assert 0 <= b - a < .2
+
+
+def test_what_comes_behind_a_clip_in_the_reel_does_so_here():
+    from reelforge.director import like
+    c = like.Clock([], [], {}, 12.0, 30.0, [(4.0, 20.0), (6.0, 22.0)])
+    assert c(6.0) == 22.0 and c(9.0) == 26.0 and c(2.0) == 10.0
+
+
+def test_the_reels_clips_are_as_loud_as_the_user():
+    v = np.concatenate([np.full(48000, .2), np.full(48000, .02), np.full(48000, .2)]).astype(np.float32)
+    out = sides.level(v, [Piece(0, 0, 1, ""), Piece(1, 0, 1, ""), Piece(0, 1, 2, "")], {1}, 48000, 1.0, .5)
+    assert abs(out[60000] - .1) < .01 and out[10] == v[10]
+
+
+def test_the_maker_is_not_written_on_the_video():
+    P = reel()
+    P["things"][0]["text"] = [{"t": "Best free tools"}]
+    assert sides.known({"t": "@somebody"}, P) and sides.known({"t": "Best free tools"}, P) and not sides.known({"t": "Top 5 things"}, P)
+
+
+BOARD = {"seconds": 20.0, "lines": [{"id": "a", "ids": ["a"], "text": "One.", "keep": True, "at": 0.0}, {"id": "b", "ids": ["b"], "text": "Two.", "keep": True, "at": 8.0}, {"id": "c", "ids": ["c"], "text": "Three.", "keep": True, "at": 12.0}],
+         "graphics": [], "words": [], "texts": [text()], "subtitles_on": True}
+
+
+class Says:
+    def __init__(self, *ops):
+        self.ops = [dict(do="", number=0, line=0, text="", to="", place="", how="", start=0, end=0) | q for q in ops]
+
+    def ask(self, *a, **k):
+        return {"instructions": copy.deepcopy(self.ops)}
+
+
+def test_the_editor_can_do_the_same(tmp_path):
+    E = edits.Edits(tmp_path)
+    E.ask("everything at once")
+    edits.settle(Says({"do": "subtitles_off"}, {"do": "change_text", "number": 1, "to": "New title"}, {"do": "add_text", "text": "Link in bio", "place": "bottom"}, {"do": "zoom", "how": "off"}, {"do": "voice_volume", "how": "more"},
+                      {"do": "cut_out", "start": 7.8, "end": 12}, {"do": "music_on", "text": "reel"}, {"do": "subtitle_place", "place": "top"}, {"do": "cannot", "text": "a dancing cat"}), E, BOARD)
+    d = E.read()
+    assert d["subtitles"] is False and [x["t"] for x in d["texts"]] == ["New title", "Link in bio"] and d["lines"] == {"b": False}
+    assert d["set"] == {"zoom": 0.0, "voice": 1.5, "song": True, "beat": False, "sub_place": "top"}
+    assert d["requests"][0]["state"] == "done" and "I cannot do this yet: a dancing cat. What I can change" in d["requests"][0]["answer"]
+    E.ask("take that back")
+    edits.settle(Says({"do": "undo"}), E, BOARD)
+    assert "sub_place" not in E.read()["set"]
+
+
+def test_changes_from_outside_are_checked():
+    for op in ({"do": "set", "key": "nonsense", "value": 1}, {"do": "set", "key": "voice", "value": "loud"}, {"do": "set", "key": "sub_colour", "value": "red"}, {"do": "text", "act": "captions_off"}, {"do": "text", "act": "change_text", "number": 7, "to": "x"}):
+        with pytest.raises(ReelForgeError):
+            edits.do(op, BOARD)
+    d = edits._empty()
+    edits.do({"do": "set", "key": "voice", "value": 99}, BOARD)(d)
+    assert d["set"]["voice"] == 6.0
+
+
+def test_videos_from_before_do_not_look_changed():
+    old = {k: v for k, v in edits._empty().items() if k in edits.KEPT and k not in edits.LATER}
+    import json
+    assert edits.wanted(edits._empty()) == json.dumps(old, sort_keys=True)
+
+
+# ---- a reel cut to a song
+def test_in_a_song_reel_nothing_of_the_reel_is_taken_unasked():
+    who = ["me", "other", "side"]
+    assert [remake.usual({"style": "plain", "who": who}, i) for i in range(3)] == [False, True, True]
+    assert not any(remake.usual({"style": "song", "who": who}, i) for i in range(3))
+
+
+def test_a_sung_line_is_a_caption_and_a_title_is_not():
+    words = [("winners", 1.4, 1.7), ("never", 1.7, 1.9), ("quit", 1.9, 2.4), ("lives", 13.4, 14)]
+    assert plain.sung(text("winners never quit", a=1.3, b=2.6, whole=False), words)
+    assert plain.sung(text("KS", a=5.8, b=7.6, whole=False), words)
+    assert not plain.sung(text("How I edit my reels", a=0.0, b=3.0, whole=False), words)

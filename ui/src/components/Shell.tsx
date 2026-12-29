@@ -5,17 +5,16 @@ import { clockAt, sum } from "../editor/Progress";
 import { steadily } from "../steady";
 
 const GROUPS = [
-  [null, [["videos", "#/", "My reels"], ["reels", "#/editor/reels", "Learns from"], ["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "Training"]]],
+  ["Recreator", [["recreate", "#/", "Recreate a reel"]]],
+  ["Editor", [["videos", "#/editor", "My videos"], ["brand", "#/editor/brand", "My brand"]]],
+  [null, [["train", "#/train", "Training"]]],
 ] as const;
-/** Pages that belong to one of the four. */
-const UNDER: Partial<Record<At, At>> = { creators: "reels", recreate: "videos", train: "ai" };
-export type At = "videos" | "reels" | "creators" | "brand" | "ai" | "recreate" | "train";
+export type At = "videos" | "brand" | "recreate" | "train";
 
 /** The frame of every page: one menu, one line about what runs, and below the title one thing to do. */
 export default function Shell({ at, title, about, action, children, ...rest }: { at: At; title: string; about?: string; action?: React.ReactNode } & Omit<React.HTMLAttributes<HTMLDivElement>, "title">) {
   const [open, setOpen] = useState(false); // the menu on a small screen
   useEffect(() => setOpen(false), [at]);
-  const main = UNDER[at] ?? at;
   return (
     <div className="room min-h-full lg:grid lg:grid-cols-[216px_minmax(0,1fr)]" {...rest}>
       <header className="bg-side px-5 py-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:px-4 lg:py-6">
@@ -28,8 +27,8 @@ export default function Shell({ at, title, about, action, children, ...rest }: {
             <div key={name ?? ""} role="group" aria-label={name ?? undefined}>
               {name && <p aria-hidden className="mb-1 px-3 text-[15px] text-soft">{name}</p>}
               {L.map(([k, href, label]) => (
-                <a key={k} href={href} aria-current={k === main ? "page" : undefined} onClick={() => setOpen(false)}
-                  className={`press block rounded-xl px-3 py-2 text-[17px] font-semibold ${k === main ? "bg-ink text-white" : "hover:bg-white/70"}`}>{label}</a>
+                <a key={k} href={href} aria-current={k === at ? "page" : undefined} onClick={() => setOpen(false)}
+                  className={`press block rounded-xl px-3 py-2 text-[17px] font-semibold ${k === at ? "bg-ink text-white" : "hover:bg-white/70"}`}>{label}</a>
               ))}
             </div>
           ))}
@@ -87,7 +86,7 @@ function Now() {
   const part = v ? v.done : trains && t.of ? t.done / t.of : null;
   const say = v ? `Making your video${far === null ? "" : `, ${far}%`}` : trains ? "Training" : x.jobs.length ? x.jobs[0].title : "Nothing is running";
   return (
-    <a href={v ? "#/" : "#/editor/ai"} data-testid="now" className={`press mt-4 rounded-xl text-[15px] tabular-nums lg:mt-auto lg:block lg:bg-white/55 lg:px-3 lg:py-3 lg:hover:bg-white ${v ? "block" : "hidden"}`}>
+    <a href={v ? "#/editor" : "#/train"} data-testid="now" className={`press mt-4 rounded-xl text-[15px] tabular-nums lg:mt-auto lg:block lg:bg-white/55 lg:px-3 lg:py-3 lg:hover:bg-white ${v ? "block" : "hidden"}`}>
       <span className="flex items-center gap-2.5 font-semibold">
         <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${x.jobs.length ? "alive bg-[#12805a]" : "bg-ink/30"}`} />
         <span className="min-w-0 [overflow-wrap:anywhere]">{say}</span>

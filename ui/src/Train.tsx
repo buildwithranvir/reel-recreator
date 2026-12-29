@@ -4,6 +4,7 @@ import {
   netError,
   type ApiErrorBody,
   type Clip,
+  type Director,
   type Rule,
   type Training,
 } from "./api";
@@ -26,9 +27,9 @@ import Shell from "./components/Shell";
 import { Library } from "./panels";
 import ReportCard from "./components/ReportCard";
 import Live from "./editor/Live";
-import Loops from "./editor/Loops";
-import { Away } from "./editor/bits";
-import { Tabs } from "./editor/TheAI";
+import Loops, { type LoopItem } from "./editor/Loops";
+import { Away, plain } from "./editor/bits";
+import { EditorLearned, Team } from "./editor/TheAI";
 import { steadily } from "./steady";
 
 const STATE: Record<string, string> = {
@@ -47,9 +48,10 @@ function Fold({ title, open, children }: { title: string; open?: boolean; childr
   );
 }
 
-/** Train the model: reels and clips go in, it trains by itself. */
+/** Example reels go in at one place, and both tools train on them. */
 export default function Train() {
   const [t, setT] = useState<Training | null>(null);
+  const [d, setD] = useState<Director | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
   const [err, setErr] = useState<ApiErrorBody | null>(null);
   const [pick, setPick] = useState<string | null>(null);
@@ -65,12 +67,13 @@ export default function Train() {
       Promise.all([
         api.training().then(setT),
         api.memory().then(setRules),
+        api.director().then(setD),
       ]).catch((e) => setErr(netError(e))),
     [],
   );
   useEffect(() => {
     load();
-    return steadily(load, 2000);
+    return steadily(load, 2500);
   }, [load]);
 
   async function add(files: File[], where: "reels" | "clips") {
@@ -91,14 +94,22 @@ export default function Train() {
   const done = t?.reels.filter((r) => r.best != null) ?? [];
   const shown = t?.reels.filter((r) => r.result) ?? [];
   const sel = shown.find((r) => r.name === pick) ?? shown[0] ?? null;
-  const avg = t?.week.avg ?? null;
-  const now = t?.reels.filter((r) => !r.old) ?? [];
-  const old = t?.reels.filter((r) => r.old) ?? [];
-  const loops = (L: Training["reels"]) => (
-    <Loops of="reels" away={L === now ? (ids) => api.putAway({ copier: ids }) : undefined} act={act} go={api.trainAgain} L={L.map((r) => ({ id: r.name, name: r.name.replace(/\.[^.]+$/, ""), picture: api.trainingThumb(r.name), loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best, begun: r.begun }))} />
-  );
 
-  const known = (
+  const all = t && d ? together(t, d) : [];
+  const [now, old] = [all.filter((e) => !e.old), all.filter((e) => e.old)];
+  const again = (ids: string[], loops: number | null) => {
+    const L = all.filter((e) => ids.includes(e.id));
+    const [names, videos] = [L.flatMap((e) => e.copier ?? []), L.flatMap((e) => e.video ?? [])];
+    return Promise.all([names.length && api.trainAgain(names, loops), videos.length && api.learnAgain(videos, loops)]);
+  };
+  const away = (ids: string[]) => {
+    const L = all.filter((e) => ids.includes(e.id));
+    const videos = L.flatMap((e) => e.video ?? []);
+    return api.putAway({ copier: L.flatMap((e) => e.copier ?? []), reels: videos, creators: videos });
+  };
+  const list = (L: typeof all) => <Loops of="reels" away={L === now ? away : undefined} act={act} go={again} L={L} />;
+
+  const recreator = (
     <>
           {t && t.reels.length > 0 && (
             <Fold title={t.reels.length === 1 ? "1 reel and its edit" : `${t.reels.length} reels and their edits`}>
@@ -269,67 +280,43 @@ export default function Train() {
     </>
   );
   return (
-    <Shell at="train" title="Training" about="It learns from the reels and videos you add, on this laptop and for free. It stops by itself.">
+    <Shell at="train" title="Training" about="Put reels you love here. The Recreator and the Editor both train on them, on this laptop and for free. It stops by itself.">
       <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
       {clips && (
         <Library
           clips={clips}
-          onClose={() => (setClips(null), load())}
-          onChanged={() => api.clips().then(setClips)}
-          onError={(e) => setErr(e)}
+          onChanged={() => Promise.all([openLibrary(), load()])}
+          onClose={() => setClips(null)}
+          onError={setErr}
         />
       )}
-        <Live act={act} />
-        <Tabs on="copier" />
-        {t && (
-          <section className="rounded-[26px] bg-white p-5 lg:p-7">
-            <h2 className="display text-[26px]">The reel copier repeats cuts and effects</h2>
-            <p className={`mt-2 max-w-[68ch] text-soft ${now.length ? "mb-6" : ""}`}>It is used for reels in which nobody talks. In one loop it recreates a reel with your clips and compares. Scores go from 0 to 100{avg == null || !now.length ? "" : `, on average ${Math.round(avg)}`}.</p>
-            {loops(now)}
+      <section className="mb-5 grid gap-x-10 gap-y-6 rounded-[26px] bg-white p-5 lg:grid-cols-2 lg:p-7" aria-label="Add example reels">
+        <Drop big title="Drop example reels here" hint="Reels with text, with pictures, with graphics: all of them help. Long YouTube videos train the Editor only." testid="train-reels" onFiles={(f) => add(f, "reels")} />
+        <Links t={t} onAdded={load} onError={setErr} />
+      </section>
+      <Live act={act} />
+      <div className="rounded-[26px] bg-white p-5 lg:p-7">
+        {now.length > 0 && (
+          <section className="mb-7" aria-labelledby="examples-h">
+            <h2 id="examples-h" className="display text-[26px]">Your example reels</h2>
+            <p className="mb-6 mt-2 max-w-[68ch] text-soft">In one loop a tool makes the reel again by itself and compares. Marks go from 0 to 10.</p>
+            {list(now)}
           </section>
         )}
-
-        <div className={`mt-5 grid gap-5 ${now.length && t?.film.length ? "xl:grid-cols-2" : ""}`}>
-            <section className="rounded-[26px] bg-white p-5 lg:p-7">
-              <h2 className="title">Give it more</h2>
-              <div className={now.length ? "" : "grid gap-x-12 lg:grid-cols-2"}>
-              <div>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <Drop
-                  title="Reels"
-                  hint={now.length ? `${now.length} so far` : "The ones to copy"}
-                  testid="train-reels"
-                  onFiles={(f) => add(f, "reels")}
-                />
-                <Drop
-                  title="Your clips"
-                  hint={t && (now.length || !old.length) && t.clips ? `${t.clips} so far` : "The ones it cuts with"}
-                  testid="train-clips"
-                  onFiles={(f) => add(f, "clips")}
-                />
-              </div>
-              <button
-                type="button"
-                data-testid="manage-clips"
-                className="link mt-2 text-[15px]"
-                onClick={openLibrary}
-              >
+        <Fold title="What the Recreator learned">{recreator}</Fold>
+        {d?.learning && <Fold title="What the Editor learned"><EditorLearned l={d.learning} /></Fold>}
+        <Fold title="The clips it trains with">
+          <div className="grid gap-x-12 gap-y-6 lg:grid-cols-2">
+            <div>
+              <Drop title="Your clips" hint={t?.clips ? `${t.clips} so far` : "The Recreator cuts with them"} testid="train-clips" onFiles={(f) => add(f, "clips")} />
+              <button type="button" data-testid="manage-clips" className="link mt-2 text-[15px]" onClick={openLibrary}>
                 Manage my clips: favourites, never use, tags
               </button>
-              </div>
-              <Links t={t} onAdded={load} onError={setErr} />
-              </div>
-            </section>
-
-            {t && now.length > 0 && t.film.length > 0 && (
-              <section
-                data-testid="film-next"
-                className="rounded-[26px] bg-white p-5 lg:p-7"
-              >
+            </div>
+            {t && t.film.length > 0 && (
+              <section data-testid="film-next">
                 <h2 className="title">Film these next</h2>
-                <p className="mt-1 text-soft">
-                  The shots your clips are missing most.
-                </p>
+                <p className="mt-1 text-soft">The shots your clips are missing most.</p>
                 <ol className="mt-3 space-y-3">
                   {t.film.slice(0, 3).map((f, i) => (
                     <li key={f.title} className="flex gap-3">
@@ -349,13 +336,42 @@ export default function Train() {
                 </ol>
               </section>
             )}
-
-        </div>
-        <div className="mt-5 rounded-[26px] bg-white px-5 py-2 lg:px-7">
-          {old.length > 0 ? <>{now.length > 0 && known}<Away n={old.length} act={act}>{loops(old)}{!now.length && <div className="mt-6">{known}</div>}</Away></> : known}
-        </div>
+          </div>
+        </Fold>
+        <Team />
+        {old.length > 0 && <Away n={old.length} act={act}>{list(old)}</Away>}
+      </div>
     </Shell>
   );
+}
+
+interface Example extends LoopItem {
+  old: boolean;
+  /** its name in the Recreator's training and its id in the Editor's */
+  copier?: string;
+  video?: string;
+}
+
+/** One line for each reel, whoever trains on it. */
+function together(t: Training, d: Director): Example[] {
+  const out = new Map<string, Example>();
+  for (const r of t.reels)
+    out.set(r.id ?? r.name, {
+      id: r.id ?? r.name, name: r.name.replace(/\.[^.]+$/, ""), picture: api.trainingThumb(r.name), old: !!r.old, copier: r.name,
+      who: [{ name: "Recreator", loops: r.loops ?? r.passes, want: r.want, finished: !!r.finished, mark: r.best == null ? null : r.best / 10, begun: r.begun == null ? null : r.begun / 10, note: r.error }],
+    });
+  for (const from of ["reels", "creators"] as const)
+    for (const c of d[from]) {
+      const who = { name: "Editor", loops: c.training?.loops ?? 0, want: c.training?.want, finished: !!c.training?.finished, mark: c.training?.mark ?? null, begun: c.training?.begun, note: c.missing ? "The file was moved or deleted" : c.problem,
+        only: c.training?.finished && !c.training.moments ? "Learned its look, no graphics in it" : undefined };
+      const e = out.get(c.id);
+      if (e) {
+        e.who.push(who);
+        e.video = c.id;
+        e.old &&= !!c.old;
+      } else out.set(c.id, { id: c.id, name: c.title || plain(c.name), picture: c.ready && !c.missing ? api.directorThumb(from, c.id) : undefined, old: !!c.old, video: c.id, who: [who] });
+    }
+  return [...out.values()];
 }
 
 function Dot({ state, verdict }: { state: string; verdict?: boolean }) {
@@ -674,13 +690,13 @@ function Links({
   }
   const items = t?.links ?? [];
   return (
-    <div className="mt-4">
-      <h3 className="text-[15px] font-semibold" id="links-title">
-        Or paste links to reels
-      </h3>
+    <div>
+      <h2 className="title" id="links-title">
+        Or paste links
+      </h2>
       <p className="text-[14px] text-soft">
-        Instagram, TikTok or YouTube Shorts, one per line. It downloads them by
-        itself.
+        Instagram, TikTok or YouTube, one per line. They are downloaded by
+        themselves.
       </p>
       <form
         className="mt-2 flex flex-col gap-2"
@@ -692,7 +708,7 @@ function Links({
         <textarea
           aria-labelledby="links-title"
           data-testid="links"
-          rows={2}
+          rows={3}
           spellCheck={false}
           className="field flex-1 resize-y"
           placeholder="https://www.instagram.com/reel/…"
@@ -820,11 +836,14 @@ function GoBack({
 }
 
 function Drop({
+  big,
   title,
   hint,
   testid,
   onFiles,
 }: {
+  /** the main thing to do on a page */
+  big?: boolean;
   title: string;
   hint: string;
   testid: string;
@@ -860,14 +879,14 @@ function Drop({
         type="button"
         disabled={left > 0}
         onClick={() => input.current?.click()}
-        className={`flex h-[118px] w-full flex-col items-start justify-between rounded-2xl border-2 border-dashed p-3.5 text-left ${drag ? "border-ink bg-sun" : "border-ink/25 bg-wash hover:border-ink hover:bg-sun"}`}
+        className={`flex w-full flex-col items-start justify-between gap-4 rounded-2xl border-2 text-left ${big ? "h-full min-h-[190px] p-6" : "min-h-[118px] border-dashed p-3.5"} ${drag ? "border-ink bg-sun" : big ? "border-transparent bg-sun hover:border-ink" : "border-ink/25 bg-wash hover:border-ink hover:bg-sun"}`}
       >
-        <span className="display text-[22px]">{title}</span>
-        <span className="block text-[14px] leading-tight">
+        <span className={`display ${big ? "text-[clamp(26px,2.6vw,36px)]" : "text-[22px]"}`}>{title}</span>
+        <span className={`block ${big ? "text-[16px] leading-snug" : "text-[14px] leading-tight"}`}>
           <span className="block font-semibold">
-            {left ? `Adding ${left}…` : drag ? "Drop them" : "Drop or choose"}
+            {left ? `Adding ${left}…` : drag ? "Let go to add them" : big ? "Or click to choose them" : "Drop or choose"}
           </span>
-          <span className="text-soft">{hint}</span>
+          <span className={big ? "" : "text-soft"}>{hint}</span>
         </span>
       </button>
       <input

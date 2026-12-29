@@ -161,6 +161,8 @@ def _fix(E: dict, rep: dict, tried: dict, ref: list[dict]) -> tuple[list[tuple[i
     order = sorted(range(len(rep["shots"])), key=lambda i: rep["shots"][i]["mark"] - .5 * (rep["shots"][i]["clean"] < .4))
     for i in order:
         m, s = rep["shots"][i], E["shots"][i]
+        if s.get("reel"):  # the reel's own clip is right as it is
+            continue
         if m["mark"] > .86 or len(did_s) >= max(2, len(order) // 3):
             break
         why = min(("match", "tone", "light", "clean", "fresh"), key=lambda k: m[k] + (.15 if k == "match" else 0))

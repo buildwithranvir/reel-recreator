@@ -30,8 +30,11 @@ def quality(emb: np.ndarray) -> np.ndarray:
     return (emb @ z["good"].T).max(1) - (emb @ z["bad"].T).max(1)
 
 
-def group(shots: list[dict]) -> list[list[int]]:
-    """Shots that were filmed in one go."""
+def group(shots: list[dict], who: list[str] | None = None) -> list[list[int]]:
+    """Shots that were filmed in one go. who: whose shot each is (see people.py); shots of two people are never one."""
+    if who and len(who) == len(shots) and len(set(who)) > 1:
+        out = [[ids[k] for k in g] for w in dict.fromkeys(who) for ids in [[i for i, x in enumerate(who) if x == w]] for g in group([shots[i] for i in ids])]
+        return sorted(out, key=lambda g: g[0])
     out: list[list[int]] = []
     for i, s in enumerate(shots):
         e = np.asarray(s["emb"], np.float32)
@@ -43,12 +46,12 @@ def group(shots: list[dict]) -> list[list[int]]:
     return out
 
 
-def shot_list(shots: list[dict], fps: float, lib: dict[str, dict]) -> list[dict]:
+def shot_list(shots: list[dict], fps: float, lib: dict[str, dict], who: list[str] | None = None) -> list[dict]:
     """[{id, shots, title, tip, seconds, at, clip, quick}] in order of appearance. quick: on screen for a blink, can be left out. lib: {clip id: look()}.
     clip: the clip the user already has for it, each clip counted once, or None."""
     _, titles, tips = _kinds()
     rows, score = [], []
-    for g in group(shots):
+    for g in group(shots, who):
         e = np.mean([np.asarray(shots[k]["emb"], np.float32) for k in g], 0)
         e /= np.linalg.norm(e)
         kind = kind_of(e)
@@ -56,7 +59,7 @@ def shot_list(shots: list[dict], fps: float, lib: dict[str, dict]) -> list[dict]
         total = sum(shots[k]["b"] - shots[k]["a"] for k in g) / fps
         big = max(g, key=lambda k: shots[k]["b"] - shots[k]["a"])
         rows.append(dict(id=len(rows), shots=g, title=titles[kind], tip=tips[kind], at=(shots[big]["a"] + shots[big]["b"]) / 2 / fps,
-                         seconds=int(max(5, np.ceil(total + 3))), clip=None, quick=total < .35))
+                         seconds=int(max(5, np.ceil(total + 3))), clip=None, quick=total < .35, whose=who[g[0]] if who else "me"))
         fit = {}
         for cid, c in lib.items():
             if c["dur"] < longest + .3:

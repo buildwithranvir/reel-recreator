@@ -81,12 +81,13 @@ def clean(t: str) -> str:
     return re.sub(r"[,;:.।]+$", "", t)
 
 
-def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape: str, aside: list[tuple[float, float, str]], face: float = 0.5, big: float = 1.75, design: captions.Design | None = None, busy: list[tuple[float, float]] = ()) -> list[dict]:
+def layout(L: list[tuple[float, float, list[Said]]], keys: dict[str, int], shape: str, aside: list[tuple[float, float, str]], face: float = 0.5, big: float = 1.75, design: captions.Design | None = None, busy: list[tuple[float, float]] = (), scale: float = 1.0, at: float | None = None) -> list[dict]:
     """Where every spoken word stands and when it comes. The line keeps its place at the bottom; the word that matters is larger and in
     another letter. Beside a floating graphic the lines are narrower and stay with the speaker.
-    design: how the words look and move (captions.py). busy: when the place beside the head is taken."""
+    design: how the words look and move (captions.py). busy: when the place beside the head is taken. scale, at: another size, and how far down (0..1), when the user asked for it."""
     W, H = SIZES[shape]
     size, low, wide = (66, H - 96, 0.74 * W) if shape == "wide" else (84, H - 560, 0.84 * W)
+    size, low = round(size * scale), low if at is None else round(at * H)
     out: list[dict] = []
     for a, b, words in L:
         side = next((s for x, y, s in aside if a < y - 0.2 and b > x + 0.2), "")
@@ -437,10 +438,11 @@ def turns(starts: list[float], busy: list[tuple[float, float]], end: float) -> l
 
 def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]], aside: list[tuple[float, float, Path, str]], broll: list[tuple[float, float, Clip, float]], words: list[dict],
          behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0, accent: str = "#2a3cff", small: bool = True,
-         starts: list[float] = (), tints: dict[float, str] | None = None, stage: dict | None = None, up: float = 0.0, hard: bool = False) -> list[dict]:
+         starts: list[float] = (), tints: dict[float, str] | None = None, stage: dict | None = None, up: float = 0.0, hard: bool = False, zoom: float = 1.0, change: float = 1.0) -> list[dict]:
     """Every segment with all that happens in it, in pictures counted from its own first one.
     starts: where sentences begin. tints: the colour of the graphic that starts at a second.
-    stage: an opening in front of black, {b: until when, top: the film above, edge: where it has faded, face: (x, y, how high)}. up: how far the speaker is moved up. hard: plain cuts only."""
+    stage: an opening in front of black, {b: until when, top: the film above, edge: where it has faded, face: (x, y, how high)}. up: how far the speaker is moved up. hard: plain cuts only.
+    zoom, change: how much of the camera moves and of the transitions there is, 0 to 1 and more."""
     W, H = SIZES[shape]
     fr = lambda t: round(t * FPS)
     G = [(fr(a), fr(b), p) for a, b, p in full]
@@ -451,6 +453,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         same = last == p.clip
         close = not close if same else False
         last = p.clip
+        raw = clips[p.clip].raw
         a, b = fr(t), fr(t + p.b - p.a)
         free = [(a, b)]
         if stage and a < fr(stage["b"]) < b:
@@ -458,7 +461,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         for x, y, *_ in G + B:
             free = [q for u, v in free for q in ((u, min(v, x)), (max(u, y), v)) if q[1] > q[0]]
         for u, v in free:
-            seg.append({"kind": "you", "a": u, "n": v - u, "ss": p.a + (u - a) / FPS, "clip": p.clip, "base": 1.09 if close else 1.03, "join": same and u == a})
+            seg.append({"kind": "you", "a": u, "n": v - u, "ss": p.a + (u - a) / FPS, "clip": p.clip, "base": 1.0 if raw else 1.0 + (0.09 if close else 0.03) * zoom, "join": same and u == a and not raw})
         t += p.b - p.a
     seg += [{"kind": "graphic", "a": x, "n": y - x, "file": str(p)} for x, y, p in G if y > x]
     seg += [{"kind": "broll", "a": x, "n": y - x, "ss": start, "extra": c} for x, y, c, start in B if y > x]
@@ -470,8 +473,10 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             seg.remove(s)
     before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
     T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed, at=[s["a"] for s in seg])
-    if hard:
+    if hard or change <= 0:
         T = [None] * len(T)
+    raw = [s["kind"] == "you" and clips[s["clip"]].raw for s in seg]
+    T = [None if raw[i] or raw[i + 1] or change < 1 and sum(q is not None for q in T[:i]) % 2 else t for i, t in enumerate(T)]  # clips of the reel follow with plain cuts, as they do there
     if small and shape == "wide":  # the speaker stays, small, while a graphic fills the picture
         shown = [i for i, s in enumerate(seg) if s["kind"] == "graphic"]
         for k, i in enumerate(shown):
@@ -522,6 +527,10 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         base = s["base"]
         was = lambda f: base + (NEAR if next((c for q, c in reversed(cuts) if q <= f and q >= a), False) else 0.0)
         s["up"] = up
+        if c.raw:
+            s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": (0.5, 0.5), "keys": [[0, 1.0, 0.0, 0]], "words": rel(words), "behind": [],
+                  "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": True, "to": None} for x, y, p, side in A if side == "as" and x < a + n and y > a], "flash": [], "up": 0.0}
+            continue
         if stage and a < fr(stage["b"]) - 2:
             tall = high(c, W, H)
             x, y, t = stage["face"] or (0.5, 0.62, tall)
@@ -551,6 +560,8 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
                 keys = [[0, q, d, 0]]
             else:
                 keys.append([f - a, q, d, slow])
+        if zoom != 1:
+            keys = [[f, q if f == 0 and q == base else round(1 + (q - 1) * zoom, 4), d, slow] for f, q, d, slow in keys]
         s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": keys, "words": rel(words), "behind": rel(behind),
               "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or side == "as" or (x, y) in hidden, "to": lower.get(str(p))} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
     return seg

@@ -114,7 +114,7 @@ def test_the_reel_copier_is_named_next_to_gemma(app):
     school = type("S", (), {"working": True, "log": [], "on": lambda self: True, "taken": lambda self: False})()
     coach = type("C", (), {"now": {"reel": "hand transition.mp4", "text": "Watching your clips", "part": 0.5}})()
     d = live.public(type("M", (), {"now": None, "learner": school})(), None, coach)
-    assert [(j["title"], j["source"]) for j in d["jobs"]] == [("Gemma is training", ""), ("The reel copier is training", "reel “hand transition”")]
+    assert [(j["title"], j["source"]) for j in d["jobs"]] == [("Gemma is training", ""), ("The Recreator is training", "reel “hand transition”")]
 
 
 def test_both_trainings_say_how_far_they_are(app, monkeypatch):  # noqa: F811

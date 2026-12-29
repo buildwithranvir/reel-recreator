@@ -4,7 +4,7 @@
 
 ### Any reel. Your clips.
 
-[Install](#install) · [How it works](#how-it-works) · [Layers](#separate-the-layers) · [Command line](#command-line)
+[Install](#install) · [Recreator](#the-recreator) · [Editor](#the-editor) · [Layers](#separate-the-layers) · [Command line](#command-line)
 
 ![Python 3.11](https://img.shields.io/badge/Python-3.11-ffd22e?labelColor=2a3cff)
 ![React 19](https://img.shields.io/badge/React-19-ffd22e?labelColor=2a3cff)
@@ -17,19 +17,24 @@
 
 Give it a reel you like and your own clips. It builds that reel again, with you in it.
 
-![The start page: choose a reel, drop your clips](.github/home.png)
+![The start page: drop a reel](.github/home.png)
 
-| Your clips | What you get |
-|---|---|
-| **You talk in them** | Your voice and your words, with the reel's graphics, tool logos, subtitles and order, each at the moment you say the same thing. Pauses and mistakes are cut out. |
-| **Nobody talks** | The reel's own song, cuts, zooms, transitions and captions, with your clips. A finished video and a CapCut project. |
-| **No reel chosen** | Graphics are invented for what you say, upright or wide. |
+There are two tools in it:
+
+| | Recreator | Editor |
+|---|---|---|
+| **For** | Reels with cuts, text and side clips | Reels with motion graphics and screen recordings as well |
+| **Your clips** | Stand wherever the creator is seen | The same |
+| **The reel's side clips** | Come along at their moment, with their own sound if they had one. In a reel cut to a song only the ones you choose | The same |
+| **Text and pictures on the screen** | Written again in the same place, letters and colours. Captions only if the reel has them | The same |
+| **Cuts, zooms, transitions, song** | As in the reel | As in the reel, set to what you say |
+| **Graphics, logos, app windows** | Small pictures beside the text | Drawn again, or invented for what you say |
 
 It can also [take a reel apart](#separate-the-layers): music, vocals, editable captions and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft.
 
-The finished reel gets a name of its own, 10 captions, 10 YouTube titles, 10 YouTube descriptions and a set of YouTube tags in the language you speak, with a little humour and emojis, and goes to your desktop or into CapCut with one button.
+In the Editor the finished reel gets a name of its own, 10 captions, 10 YouTube titles, 10 YouTube descriptions and a set of YouTube tags in the language you speak, with a little humour and emojis, and goes to your desktop or into CapCut with one button.
 
-The creator's face, voice, @name and own logo stay out of your lines. Recordings and an opening that the reel itself shows are used as they are, and the page tells you where. Everything runs on your own computer: no video is uploaded anywhere.
+The creator's face, voice, @name and own logo stay out of your lines. Side clips, recordings and an opening that the reel itself shows are used as they are, and the page tells you where. They are somebody else's film: make sure you may use them. Everything runs on your own computer: no video is uploaded anywhere.
 
 ```mermaid
 flowchart TB
@@ -50,9 +55,9 @@ flowchart TB
 ## Contents
 
 - [How to use it](#how-to-use-it)
-- [Making a reel again](#making-a-reel-again)
-- [Reels without talking](#how-it-works): [finding cuts](#finding-fast-cuts), [the shot list](#the-shot-list), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [memory](#telling-it-what-to-change)
-- [Train the model](#train-the-model)
+- [The Recreator](#the-recreator): [whose shot is it](#whose-shot-is-it), [text on the screen](#text-on-the-screen), [finding cuts](#finding-fast-cuts), [the shot list](#the-shot-list), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [changes in your words](#telling-it-what-to-change)
+- [The Editor](#the-editor)
+- [Training](#training)
 - [Separate the layers](#separate-the-layers)
 - [Install](#install)
 - [Command line](#command-line)
@@ -65,43 +70,18 @@ flowchart TB
 
 | Page | What it is for |
 |---|---|
-| **My reels** | Choose or paste a reel, add your clips, press one button. Your videos are listed below it |
-| **Learns from** | Reels and YouTube videos whose editing you like |
+| **Recreate a reel** | The Recreator: drop a reel, see what it needs, add your clips, get your edit |
+| **My videos** | The Editor: choose a reel, add your clips and recordings, press one button |
 | **My brand** | Your name, colours and logo. They stand where the creator's stood |
-| **Training** | How far the training is, when it will be done, and what is running right now |
+| **Training** | One place for example reels. Both tools train on them |
 
-Put all clips in together: you talking, extra shots, screen recordings. They are sorted by themselves. The finished video plays in step with the original, with a list of things to check.
-
----
-
-## Making a reel again
-
-| Step | How |
-|---|---|
-| **Read the reel** | Cards, logos, windows and subtitles are found by comparing frames. Place, size, round corners, colours, typeface, and how each one arrives and leaves are measured |
-| **Match the words** | A language model on your computer pairs your sentences with the reel's. Something shown on a word appears when you say that word |
-| **Draw it again** | Cards and subtitles are drawn new in the measured place. Tool logos are cut out of the reel, also when you never say the name |
-| **Fill the screens** | Your own screen recording stands in the reel's window. Without one, the recording is taken from the reel and placed on the line of yours that it fits |
-| **Talking reels** | A reel with a speaker, a window and titles keeps that build: subtitles in two colours in its own letters, moved clear of the window and of your face |
-| **Compare** | Each copied thing is laid next to the original and gets a likeness from 0 to 100, shown on the page |
-
-**When it is done**
-
-| Button | What happens |
-|---|---|
-| **Save to my desktop** | The video, named after its subject. Nothing on your desktop is replaced |
-| **Open in CapCut** | A project with every cut as its own clip. In a talking reel the subtitles are text you can change . It is made ready in the background right after the reel; close CapCut before you press the button |
-| **This project is done** | Deletes the project's videos, working files and texts, and shows how much room that frees. What was learned from it stays, and the finished reel lies in the folder Finished Reel on your desktop. Its CapCut projects, what you exported into the folder CapCut Projects, your recordings and the sample go to the recycle bin; untick what you want to keep |
-| **Keep Version 2** | When a reel was made more than once, all versions are listed. The one you keep stays, the others are deleted. Your clips are not touched |
-| **Write new ones** | New captions, titles and descriptions, written from what you say. Numbers, links and promises that are not in your script are thrown out |
-
-Prices and numbers that you did not say are marked for you to check. If you talk about something quite different, only order and look are followed.
+In both, write what should change in your own words. A request is never turned away: while a video is being made it waits, and it is carried out as soon as that one is done.
 
 ---
 
-## How it works
+## The Recreator
 
-This part is for reels in which nobody talks: the song and its cuts carry them.
+You talk in your clips: your voice carries the edit, pauses and mistakes are cut out. Nobody talks: the reel's song and its exact cuts do.
 
 ```mermaid
 flowchart TB
@@ -131,6 +111,24 @@ flowchart TB
     class S1,S2,S3,S4,S5,P1,P2,P3,P4,K1,K2,K3,K4,R1,R2,R3,R4,R5 step
     class T store
 ```
+
+### Whose shot is it
+
+Most reels mix the creator's own shots with clips of others. Faces are compared between shots, and voices too, so each shot is one of three:
+
+| Shot | What stands there in your reel |
+|---|---|
+| The creator | Your clip |
+| Somebody else, often with their own sound | That clip, with its sound |
+| Something else: a screen, a scene, a product | That clip, under your voice |
+
+Each one can be switched on the page **Add clips**: *Use my clip* or *Use the reel's clip*.
+
+### Text on the screen
+
+A headline or a list stands still while captions follow the voice, and the two are kept apart. Text is read once, measured (letters, size, colour, edge, place, when it comes and goes) and written again. It moves below your chin if it would cover your face. A reel without captions gets none.
+
+Logos, photos, stickers and arrows beside the text are found by the AI on your computer and cut out by their pixels: everything that belongs to one picture comes and goes at the same moment. Something that moves by itself is left out, and the page says so.
 
 ### Finding fast cuts
 
@@ -215,31 +213,55 @@ The score out of 100 says how well an edit passes these checks. It is not a meas
 
 ### Telling it what to change
 
-Write it your way: *"less zoom and bigger captions"*, *"no spins"*, *"captions at the bottom"*, *"too dark"*, *"swap shot 4"*, *"change tryna to trying"*. Spelling mistakes are fine. It runs on your computer and needs no account.
+Write it your way, in English or Hindi: *"no captions, only the text"*, *"number 3 should say coffee"*, *"list ko thoda chhota karo"*, *"take the arrow away"*, *"cut the first two seconds"*, *"my voice louder"*, *"swap shot 4"*. Several wishes at once are fine, and **Undo the last change** takes one back.
 
 ```mermaid
 flowchart LR
-    A["less zoom, bigger captions"] --> B{Understood?}
-    B -->|yes| C[Changes this edit]
-    B -->|yes| D[(Saved to memory)]
-    D --> E([Every edit from now on])
-    B -->|no| F[Says so, and gives examples]
+    A["no captions,<br/>make the text bigger"] --> B[Read by the AI<br/>on your computer] --> C{Can it be done?}
+    C -->|yes| D([Done, and told<br/>in one line])
+    C -->|no| E[Says what is not possible,<br/>and what is]
+    F["from now on<br/>no flashes"] --> G[(Remembered for<br/>every edit)]
 
     classDef go fill:#ffd22e,stroke:#0e0f16,color:#0e0f16
     classDef step fill:#2a3cff,stroke:#0e0f16,color:#ffffff
-    class D,E go
-    class A,B,C,F step
+    class D,G go
+    class A,B,C,E,F step
 ```
 
-Wishes about one shot, or that say *"only this reel"*, are not remembered. Everything it remembers is listed under **Training**, with a Forget button.
+A wish counts for the reel it was made for. Only what you say with *always*, *never again* or *from now on* is remembered, and it is listed under **Training** with a Forget button.
 
 ---
 
-## Train the model
+## The Editor
 
-There are two trainings: one for the designer of the graphics, which learns from the reels and YouTube videos you add, and a smaller one for reels without talking. Both step aside the moment you make a video, and pick up where they were after a restart.
+| Step | How |
+|---|---|
+| **Read the reel** | Cards, logos, windows and subtitles are found by comparing frames. Place, size, round corners, colours, typeface, and how each one arrives and leaves are measured |
+| **Match the words** | A language model on your computer pairs your sentences with the reel's. Something shown on a word appears when you say that word |
+| **Draw it again** | Cards and subtitles are drawn new in the measured place. Tool logos are cut out of the reel, also when you never say the name |
+| **Fill the screens** | Your own screen recording stands in the reel's window. Without one, the recording is taken from the reel and placed on the line of yours that it fits |
+| **Talking reels** | A reel with a speaker, a window and titles keeps that build: subtitles in two colours in its own letters, moved clear of the window and of your face |
+| **Compare** | Each copied thing is laid next to the original and gets a likeness from 0 to 100, shown on the page |
 
-**End training** stops both and takes the trained videos off the page. To clear only some, tick them and press **Remove from page**. What was learned from them stays in use, and **Show them again** under *Put away* brings them back.
+**When it is done**
+
+| Button | What happens |
+|---|---|
+| **Save to my desktop** | The video, named after its subject. Nothing on your desktop is replaced |
+| **Open in CapCut** | A project with every cut as its own clip. In a talking reel the subtitles are text you can change. It is made ready in the background right after the reel; close CapCut before you press the button |
+| **This project is done** | Deletes the project's videos, working files and texts, and shows how much room that frees. What was learned from it stays, and the finished reel lies in the folder Finished Reel on your desktop. Its CapCut projects, what you exported into the folder CapCut Projects, your recordings and the sample go to the recycle bin; untick what you want to keep |
+| **Keep Version 2** | When a reel was made more than once, all versions are listed. The one you keep stays, the others are deleted. Your clips are not touched |
+| **Write new ones** | New captions, titles and descriptions, written from what you say. Numbers, links and promises that are not in your script are thrown out |
+
+Prices and numbers that you did not say are marked for you to check. If you talk about something quite different, only order and look are followed.
+
+---
+
+## Training
+
+Drop example reels in one place, as files or as links. The Recreator and the Editor both train on them; long YouTube videos train the Editor only. Training steps aside the moment you make a video, and picks up where it was after a restart.
+
+**End training** stops it and takes the trained videos off the page. To clear only some, tick them and press **Remove from page**. What was learned from them stays in use, and **Show them again** under *Put away* brings them back.
 
 ```mermaid
 flowchart LR
@@ -256,7 +278,7 @@ flowchart LR
 
 **Auto** stops by itself after two or three loops. You can also choose an exact number from 1 to 10, for one reel or several. The models themselves are not changed: what is learned is kept as rules, habits and examples.
 
-What the smaller one learns:
+What the Recreator learns:
 
 | It learns | How |
 |---|---|
@@ -342,7 +364,7 @@ flowchart LR
 
 - Setup asks before each system-wide install (`-Yes` skips the questions) and is safe to run again.
 - It never installs graphics drivers or the CUDA toolkit.
-- To make a reel again with you in it you also need [Ollama](https://ollama.com) and the model that matches the words and designs graphics (about 7 GB, free): `ollama pull gemma4:12b-it-qat`.
+- For the Editor, and to change an edit in your own words, you also need [Ollama](https://ollama.com) and the model that matches the words and designs graphics (about 7 GB, free): `ollama pull gemma4:12b-it-qat`.
 - `fonts install` fetches Google Fonts (about 730 MB), used both to recognise a reel's fonts and to draw captions.
 - The models for recreating reels (about 450 MB) download the first time you use them.
 - `uv run reelforge doctor` checks everything at any time.
@@ -408,14 +430,21 @@ flowchart TB
 | `src/reelforge/director/make.py` | From raw clips to a finished video |
 | `src/reelforge/director/motion/` | Draws the motion graphics |
 | `src/reelforge/director/train.py` | Training of the designer, in loops |
+| `src/reelforge/director/sides.py` | The reel's side clips and texts in the Editor |
+| `src/reelforge/director/edits.py` | Changes in plain words in the Editor |
+| `src/reelforge/director/both.py` | One place for example reels |
+| `src/reelforge/editor/people.py` | Whose shot is it: the creator, somebody else, or something else |
+| `src/reelforge/editor/overlay.py`, `pictures.py` | Text and pictures that stand on the screen |
+| `src/reelforge/editor/plain.py`, `sound.py` | Edits that follow your voice, and what is heard |
+| `src/reelforge/editor/wishes.py` | Changes in plain words in the Recreator |
 | `src/reelforge/editor/study.py` | Measures the reference: picture area, zooms, transitions |
 | `src/reelforge/editor/library.py` | Looks through your clips once and remembers |
 | `src/reelforge/editor/needs.py` | The shot list |
 | `src/reelforge/editor/plan.py` | Chooses clips, places words, picks effects |
 | `src/reelforge/editor/engine.py` | Camera, transitions, masks, text, rendering |
 | `src/reelforge/editor/critic.py` | Finds and fixes its own mistakes |
-| `src/reelforge/editor/trainer.py` | Train the model |
-| `src/reelforge/editor/memory.py` | Understands changes written in plain words |
+| `src/reelforge/editor/trainer.py` | Training of the Recreator |
+| `src/reelforge/editor/memory.py` | The same without an AI, for simple wishes |
 | `src/reelforge/editor/taste.py` | What it remembers |
 | `src/reelforge/analyzers/` | Cuts, stems, beats, speech, captions, fonts, layers |
 | `src/reelforge/writers/` | One file per editing program |

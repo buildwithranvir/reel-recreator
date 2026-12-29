@@ -34,12 +34,12 @@ def _crop(clip, face, aspect):
 
 
 def choose(shots, lib: dict, fps: float, tst: dict, assign: dict[int, list[str]], stars: set[int] = frozenset(),
-           wide: bool = False) -> list[list[dict]]:
-    """For every shot: possible clip moments, the pick first. lib: {path: look()}; assign: {shot: clips meant for it}."""
+           wide: bool = False, skip: set[int] = frozenset()) -> list[list[dict]]:
+    """For every shot: possible clip moments, the pick first; nothing for those in skip. lib: {path: look()}; assign: {shot: clips meant for it}."""
     used: list[tuple] = []  # (path, t0, t1)
     ref_sharp = float(np.median(np.concatenate([c["sharp"] for c in lib.values()])))
     out: list = [None] * len(shots)
-    for si in sorted(range(len(shots)), key=lambda k: -(shots[k]["b"] - shots[k]["a"])):
+    for si in sorted((k for k in range(len(shots)) if k not in skip), key=lambda k: -(shots[k]["b"] - shots[k]["a"])):
         s = shots[si]
         need = (s["b"] - s["a"]) / fps
         cand = []
@@ -139,7 +139,7 @@ def on_beat(shots: list[dict], beats: list[int], down: list[int], fps: float, am
         b, a0 = s["end"], a
         a = b
         nxt = shots[i + 1] if i + 1 < len(shots) else {}
-        if b - a0 < 12 or s.get("native") or s.get("tr") == "hand" or nxt.get("tr") == "hand" or s.get("card") is not None:
+        if b - a0 < 12 or s.get("native") or s.get("reel") or s.get("tr") == "hand" or nxt.get("tr") == "hand" or s.get("card") is not None:
             continue
         got: list[int] = []
         for k in strong:
@@ -474,11 +474,29 @@ def move(g: list[dict], E: dict, spot: int | None = None, size: float = 1.0) -> 
         d.update(x=round(d["x"] + tx - (x0 + x1) / 2, 1), y=round(d["y"] + ty - (y0 + y1) / 2, 1))
 
 
+def write(E: dict, events: list[dict], font: dict | None, effects: bool, stars: dict[int, str], big: int, tst: dict, rng) -> None:
+    """The captions of an edit. events: [{t, a, b (frames), x, y, h (0..1 of the picture)}]"""
+    scene = Scene(E)
+    pic = E["pic"]
+    lo, hi = (.048, .064) if pic[2] / pic[3] > 1.2 else (.075, .105)
+    ref = float(np.median([e["h"] for e in events])) * pic[3] * 1.05 if events else 0
+    swap = tst["swap"]
+    events = [{**e, "t": swap.get(e["t"].lower().strip(".,!?"), e["t"])} for e in events] if tst["captions"] else []
+    if tst.get("thin", 1) < 1:  # fewer captions: only the words that carry the line
+        events = [e for e in events if e["t"].lower().strip(".,!?'\"") not in STOP]
+    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"], font)
+    if effects:
+        behind(E["words"], scene, stars, big)
+    for d in E["words"]:
+        d.pop("key", None)
+
+
 # ------------------------------------------------------------------ the whole edit
 
 def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, src_wh: tuple[int, int], song: Path,
-         effects: bool = True, assign: dict[int, list[str]] | None = None) -> dict:
-    """st: study(); lib: {path: look()}; events: captions; fixed: lines that stay up for most of the reel."""
+         effects: bool = True, assign: dict[int, list[str]] | None = None, side: dict[int, dict] | None = None) -> dict:
+    """st: study(); lib: {path: look()}; events: captions; fixed: lines that stay up for most of the reel; side: {shot: the reel's own clip there}."""
+    side = side or {}
     sw, sh = src_wh
     W, H = (1920, int(1920 * sh / sw) // 2 * 2) if sw > sh else (1080, int(1080 * sh / sw) // 2 * 2)
     p = st["pic"]
@@ -487,12 +505,15 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     tst = taste.load()
     big = int(min(3, max(2, st["n"] / fps / 8)))  # words behind you: two, three in a longer reel
     stars = star_words(events, st["shots"], fps, big) if effects else {}
-    picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2)
+    picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2, set(side))
     seed = int(st["n"]) + len(st["shots"])
     glow = list(GLOW)[seed % len(GLOW)]  # one colour for the whole reel: changing it on every shot looks cheap
     rng = np.random.default_rng(seed + int(tst["edits"]))  # no two edits alike
     shots, last = [], None
     for i, (s, pk) in enumerate(zip(st["shots"], picks)):
+        if i in side:
+            shots.append({**side[i], "end": s["b"]})
+            continue
         d = dress(s["warm"], pk[0], lib[pk[0]["src"]], aspect, glow)
         d.update(end=s["b"], curve=calm(s["curve"], .09 * tst["zoom"]))
         if s.get("lab") and tst.get("look", .5) > 0:
@@ -513,7 +534,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
         d["gain"] = round(d["gain"] * tst["gain"], 3)
         d["options"] = [dress(s["warm"], q, lib[q["src"]], aspect, glow) for q in pk]
         shots.append(d)
-    own = {i for i, paths in (assign or {}).items() if paths and shots[i]["src"] in paths}
+    own = {i for i, paths in (assign or {}).items() if paths and shots[i]["src"] in paths} | set(side)
     glance = lambda path, face, t: dress(0.0, dict(src=path, t=t, sp=1.0, face=tuple(face) if face else None, lum=float(np.median(lib[path]["lum"])), f={}),  # noqa: E731
                                          lib[path], aspect, glow)
     if tst["tr"].get("hand", 1) > 0:
@@ -525,7 +546,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     on_beat(shots, beats, down, fps, tst["pulse"])
     ramps(shots, lib, beats, down, fps, tst["ramp"])
     if effects:  # the person lights up as a shot begins
-        can = [i for i, d in enumerate(shots) if i and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
+        can = [i for i, d in enumerate(shots) if i and i not in side and d["end"] - shots[i - 1]["end"] >= 10 and picks[i][0]["face"]]
         want = max(1, round(st["n"] / fps / 3.5 * min(2.0, max(tst["fx"].values()) / 1.4))) if can else 0
         for i in sorted(rng.permutation(can)[:want]):
             a, i = shots[int(i) - 1]["end"], int(i)
@@ -538,18 +559,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
             shots[i]["fx"] = [[kind, go, min(go + FX_FRAMES[kind], shots[i]["end"])]]
     E = dict(w=W, h=H, fps=fps, pic=pic, shots=shots, words=[], clips="", song=str(song), matting=str(vision.matting_model()), punch=round(.03 * min(2.0, tst["pulse"]), 4), look=round(min(1.0, tst.get("look", .5)), 3), sfx=round(min(1.6, tst["sfx"]), 3),
              cover=shots[-1]["end"] // 2)
-    scene = Scene(E)
-    lo, hi = (.048, .064) if aspect > 1.2 else (.075, .105)
-    ref = float(np.median([e["h"] for e in events])) * pic[3] * 1.05 if events else 0
-    swap = tst["swap"]
-    events = [{**e, "t": swap.get(e["t"].lower().strip(".,!?"), e["t"])} for e in events] if tst["captions"] else []
-    if tst.get("thin", 1) < 1:  # fewer captions: only the words that carry the line
-        events = [e for e in events if e["t"].lower().strip(".,!?'\"") not in STOP]
-    E["words"] = typeset(events, scene, int(np.clip(ref, lo * pic[2], hi * pic[2]) * tst["size"]), tst["text"], rng, tst["spot"], st.get("font"))
-    if effects:
-        behind(E["words"], scene, stars, big)
-    for d in E["words"]:
-        d.pop("key", None)
+    write(E, events, st.get("font"), effects, stars, big, tst, rng)
     for f in fixed if tst["captions"] else ():
         s = int(np.clip(f["h"] * H * .95, .028 * W, .06 * W))
         s = int(min(s, s * .92 * W / width(f["t"], "InterTight-600", s, -15)))

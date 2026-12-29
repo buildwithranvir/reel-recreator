@@ -36,7 +36,9 @@ class Canvas:
 
 
 def grade(f, look, cv, rng, glow=None, gain=1.0):
-    """look: room (dark room, coloured glow) | dark | night | home | sand | warm | teal"""
+    """look: room (dark room, coloured glow) | dark | night | home | sand | warm | teal | plain (as it was filmed)"""
+    if look == "plain":
+        return f.copy() if gain == 1 else (np.clip(f.astype(np.float32) * gain, 0, 255) + .5).astype(np.uint8)
     x = f[..., ::-1].astype(np.float32) / 255 * gain
     vig, curve = .4, .11
     arr = lambda *v: np.array(v, np.float32)  # noqa: E731
@@ -109,14 +111,14 @@ def toward(f: np.ndarray, have, want, amount: float) -> np.ndarray:
     return cv2.cvtColor((np.clip(x, 0, 1) * 255 + .5).astype(np.uint8), cv2.COLOR_LAB2BGR)
 
 
-def decode(src, t, n, fps, speed, crop, crop2, w, h, rot180=False, denoise=True, native=0):
-    """native: use every native-th frame just as it was filmed, instead of keeping time (see hand.py)."""
+def decode(src, t, n, fps, speed, crop, crop2, w, h, rot180=False, denoise=True, native=0, plain=False):
+    """plain: the picture as it is, not cleaned or sharpened. native: use every native-th frame just as it was filmed, instead of keeping time (see hand.py)."""
     p = f"min(1,t/{n / fps:.4f})"
     cw = int(crop[2]) // 2 * 2
     ch = int(cw * h / w) // 2 * 2
     e = lambda i: f"({crop[i]}+({crop2[i]}-{crop[i]})*{p})"  # noqa: E731
     pace = (f"select='not(mod(n,{native}))'," if native else "") + (f"setpts=N/({fps}*TB)," if native else f"setpts=(PTS-STARTPTS)/{speed},fps={fps},")
-    vf = ("hflip,vflip," if rot180 else "") + pace + f"crop={cw}:{ch}:'{e(0)}-{cw / 2}':'{e(1)}-{ch / 2}',"         + ("hqdn3d=4:3:6:5," if denoise else "hqdn3d=1.5:1:3:3,") + f"scale={w}:{h}:flags=lanczos,unsharp=5:5:0.6:5:5:0"
+    vf = ("hflip,vflip," if rot180 else "") + pace + f"crop={cw}:{ch}:'{e(0)}-{cw / 2}':'{e(1)}-{ch / 2}',"         + ("" if plain else "hqdn3d=4:3:6:5," if denoise else "hqdn3d=1.5:1:3:3,") + f"scale={w}:{h}:flags=lanczos" + ("" if plain else ",unsharp=5:5:0.6:5:5:0")
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", str(src), "-t", f"{n / fps * max(1, native) * 2 + 1:.3f}",
                         "-vf", vf, *(["-fps_mode", "passthrough"] if native else []), "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True)
     a = np.frombuffer(r.stdout, np.uint8).reshape(-1, h, w, 3)
@@ -261,7 +263,8 @@ def draft(E, work, name, media):
             busy.append(0)
         busy[t] = d["b"]
         caps.append((k, d, t))
-    tracks = ["Shots", "Words behind you", "You (cut out)"] + [f"Captions {i + 1}" for i in range(len(busy))]
+    stand = [q for q in json.loads((work / "texts.json").read_text(encoding="utf-8")) if q["runs"]] if (work / "texts.json").is_file() else []
+    tracks = ["Shots", "Words behind you", "You (cut out)"] + [f"Captions {i + 1}" for i in range(len(busy))] + [f"Text {i + 1}" for i in range(len(stand))]
     for i, t in enumerate(tracks):
         s.add_track(TrackType.video, t, absolute_index=i * 10)
     s.add_track(TrackType.audio, "Song")
@@ -287,6 +290,10 @@ def draft(E, work, name, media):
             start = sh["end"]
     for k, d, t in caps:
         add(put(work / f"words/w{k:02}.mov", f"{k:02} {clean(d['t'])}.mov"), d["a"], d["b"], f"Captions {t + 1}")
+    for i, q in enumerate(stand):  # one picture for each text: it can be moved, made smaller or taken away
+        pic = put(Path(q["file"]), f"text {i + 1} {clean(q['t'])[:30]}.png")
+        for a, b in q["runs"]:
+            s.add_segment(VideoSegment(pic, Timerange(us(a), us(b) - us(a)), volume=0), f"Text {i + 1}")
     shutil.copy2(E["song"], media / "song.wav")
     plan = {k: E[k] for k in ("fps", "w", "h")} | {"shots": [{k: q.get(k) for k in ("src", "t", "end", "card")} for q in E["shots"]],
                                                    "words": [{"t": q["t"], "behind": bool(q.get("behind"))} for q in E["words"]]}

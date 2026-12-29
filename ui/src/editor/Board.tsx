@@ -158,6 +158,7 @@ export default function Board({ v, act, clips, side, before, log, close, first =
       </div>
       <Tracks v={v} b={b} t={t} shape={shape} sel={sel} onGo={go} onPick={(s, at) => (setSel(s), go(at))} clips={clips} cut={cut} onCut={() => setCut(false)} />
       {side && <div className="mt-8 grid max-lg:order-3 gap-x-10 gap-y-8 lg:grid-cols-2">{asking}{log}</div>}
+      <Writing b={b} edit={edit} busy={busy} />
       <LeftOut b={b} edit={edit} busy={busy} />
     </section>
   );
@@ -492,11 +493,11 @@ function Ask({ v, b, text, setText, ask, busy, working }: { v: MadeVideo; b: Vid
   return (
     <form className="min-w-0" data-testid="ask" onSubmit={(e) => (e.preventDefault(), ask())}>
       <label htmlFor={`ask-${v.id}`} className="title">Ask for any change</label>
-      <p className="mt-1 text-white/75">In English or Hindi. Lines can be cut or brought back, graphics changed, added or removed, subtitles fixed.</p>
-      <textarea id={`ask-${v.id}`} rows={3} className={`${field} mt-3 block text-[17px]`} value={text} maxLength={600} placeholder="Make graphic 2 simpler and cut the line about RAM" onChange={(e) => setText(e.target.value)}
+      <p className="mt-1 text-white/75">In English or Hindi. Lines, graphics, text, subtitles, zooms, light, music and how loud it is.</p>
+      <textarea id={`ask-${v.id}`} rows={3} className={`${field} mt-3 block text-[17px]`} value={text} maxLength={600} placeholder="No subtitles, make the text bigger and my voice louder" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), text.trim() && !busy && ask())} />
       <button type="submit" className="go press mt-2" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Ask the AI"}</button>
-      {working && <p className="mt-2 text-white/75">It reads your request when the graphic it is making is done.</p>}
+      {v.state === "waiting" ? <p className="mt-2 text-white/75">Your request is kept. It starts when the other work is done.</p> : working && <p className="mt-2 text-white/75">It reads your request when the graphic it is making is done.</p>}
       {last.length > 0 && (
         <ul className="mt-4 space-y-2" data-testid="requests">
           {last.map((r) => (
@@ -508,6 +509,29 @@ function Ask({ v, b, text, setText, ask, busy, working }: { v: MadeVideo; b: Vid
         </ul>
       )}
     </form>
+  );
+}
+
+function Writing({ b, edit, busy }: { b: VideoBoard; edit: (op: EditOp) => Promise<boolean>; busy: boolean }) {
+  const [more, setMore] = useState("");
+  if (!b.texts) return null;
+  return (
+    <details className="fold mt-6 max-lg:order-3" data-testid="writing">
+      <summary className="font-semibold">Text on the picture{b.texts.length > 0 && ` (${b.texts.length})`}</summary>
+      <ul className="mt-2">
+        {b.texts.map((x, i) => (
+          <li key={x.id} className="flex items-start justify-between gap-5 border-t border-white/15 py-3">
+            <textarea aria-label={`Text ${i + 1}`} rows={Math.min(6, x.t.split("\n").length)} className={`${field} min-w-0 max-w-[60ch] flex-1`} defaultValue={x.t} key={x.t} disabled={busy} maxLength={400}
+              onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== x.t && edit({ do: "text", act: "change_text", number: i + 1, to: e.target.value.trim() })} />
+            <button type="button" className="quiet shrink-0" disabled={busy} onClick={() => edit({ do: "text", act: "remove_text", number: i + 1 })}>Take it away</button>
+          </li>
+        ))}
+      </ul>
+      <form className="flex flex-wrap items-center gap-3 border-t border-white/15 pt-3" onSubmit={async (e) => (e.preventDefault(), more.trim() && (await edit({ do: "text", act: "add_text", text: more.trim(), place: "" })) && setMore(""))}>
+        <input aria-label="New text" className={`${field} min-w-0 max-w-[60ch] flex-1`} value={more} maxLength={200} placeholder="New text" onChange={(e) => setMore(e.target.value)} />
+        <button type="submit" className={small} disabled={busy || !more.trim()}>Add it</button>
+      </form>
+    </details>
   );
 }
 

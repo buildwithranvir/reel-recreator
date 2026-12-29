@@ -153,6 +153,24 @@ def test_practice_stops_at_once_when_the_user_needs_the_computer():
     assert L.public()["waiting"] and not L.public()["working"]
 
 
+def test_training_ends_when_the_reels_have_no_captions_and_no_graphics(monkeypatch):
+    import time
+
+    opened = []
+    learn.change(lambda d: d.update(on=True, captions={}))
+    monkeypatch.setattr(learn, "to_study", lambda: [])
+    monkeypatch.setattr(learn, "reels", lambda: {})
+    monkeypatch.setattr("reelforge.director.train.todo", lambda videos: False)
+    L = learn.Learner(lambda: False, lambda: opened.append(1) or (None, ""))
+    L.start()
+    until = time.time() + 5
+    while not L.done and time.time() < until:
+        time.sleep(.02)
+    assert L.done and not opened and not L.public()["working"]
+    L.switch(False)
+    L.thread.join(5)
+
+
 def test_scraps_of_an_answer_are_not_rules():
     got = learn.sentences(["**Insets:** place the speaker in a small portrait (", "inset", "Place the list on the side of the picture, three lines at most.", "Set the headline at the top without distracting from-", "- Place the list on the side of the picture, three lines at most."])
     assert got == ["Place the list on the side of the picture, three lines at most."]

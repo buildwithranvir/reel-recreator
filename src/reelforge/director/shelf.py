@@ -55,6 +55,11 @@ def _write(name: str, data) -> None:
 
 
 # ---- clips and creators: two shelves of videos ----------------------------------------------------------------------
+def file_id(path: Path) -> str:
+    with path.open("rb") as f:
+        return hashlib.sha1(f"{path.stat().st_size}|".encode() + f.read(1 << 20)).hexdigest()[:14]
+
+
 class Shelf:
     """An ordered list of videos, looked at in the background: length, shape, picture, and whether somebody talks in it."""
 
@@ -90,15 +95,13 @@ class Shelf:
                     x.update(kw)
             _write(self.file, L)
 
-    def add(self, path: Path, title: str = "") -> dict | None:
-        """Puts a video at the end of the list. None: it is there already."""
+    def add(self, path: Path, title: str = "", example: bool = False) -> dict | None:
+        """Puts a video at the end of the list. None: it is there already. example: to train on, not to make one like it now."""
         path = Path(path).resolve()
         if path.suffix.lower() not in VIDEO_EXTS:
             raise ReelForgeError(f"{path.name} is not a video.", "Use .mp4 or .mov files.")
         check_video_file(path)
-        st = path.stat()
-        with path.open("rb") as f:  # the same file twice, also under another name
-            vid = hashlib.sha1(f"{st.st_size}|".encode() + f.read(1 << 20)).hexdigest()[:14]
+        vid = file_id(path)  # the same file twice, also under another name
         with _lock:
             L = self.items()
             old = next((x for x in L if x["id"] == vid), None)
@@ -107,13 +110,15 @@ class Shelf:
                     self._change(vid, path=str(path))
                 elif self.folder in path.parents and Path(old["path"]) != path:
                     path.unlink(missing_ok=True)  # the copy just made is not needed
+                if old.get("example") and not example:  # now it is wanted for a video as well
+                    self._change(vid, example=False)
                 if old.get("done"):  # its project was ended, and now there is a new one
                     self._change(vid, done=False)
                 from . import fresh
                 if vid in fresh.old(self.name):
                     fresh.show({self.name: [vid]})  # it was put away, and is wanted again
                 return None
-            q = {"id": vid, "path": str(path), "name": path.name, "added": time.time(), "state": "new", "kind": None} | ({"title": title} if title else {})
+            q = {"id": vid, "path": str(path), "name": path.name, "added": time.time(), "state": "new", "kind": None} | ({"title": title} if title else {}) | ({"example": True} if example else {})
             _write(self.file, [*L, q])
         self.look()
         return q
@@ -149,7 +154,7 @@ class Shelf:
         out = []
         for x in self.items():
             p = Path(x["path"])
-            out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style", "done")}
+            out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style", "done", "example")}
                        | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents, "used": (using or {}).get(x["path"], 0)})
         return out
 

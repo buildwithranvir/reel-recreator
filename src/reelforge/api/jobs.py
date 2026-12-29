@@ -13,7 +13,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Optional
 
-from ..editor import remake
+from ..editor import remake, wishes
 from ..errors import Cancelled, ReelForgeError
 from ..pipeline import STAGE_LABELS, STAGES, RunOptions, options_dict, run_pipeline
 
@@ -185,6 +185,9 @@ class Worker:
         self.store.update(jid, status="queued", options=o, stages=blank_stages(o), error=None, started=None, finished=None)
         self.q.put(jid)
 
+    def free(self) -> None:
+        """Called when nothing is left to do. Set from outside, like hold."""
+
     def hold(self) -> bool:
         """Must it wait for something else? The app replaces this."""
         return False
@@ -223,7 +226,7 @@ class Worker:
         if o.get("kind") == "remake":
             go, opts = remake.run, remake.RemakeOptions(
                 source=o["source"], out_root=Path(o.get("out_root") or self.out_root), clips=o.get("clips") or [],
-                effects=o.get("effects", True), captions=o.get("captions", True), name=o.get("name", ""),
+                effects=o.get("effects"), captions=o.get("captions"), sound=o.get("sound") or "", name=o.get("name", ""),
                 phase=o.get("phase", "study"), assign=o.get("assign") or {})
         else:
             go, opts = run_pipeline, RunOptions(
@@ -272,6 +275,17 @@ class Worker:
             logging.getLogger().removeHandler(handler)
             self.cancels.pop(jid, None)
             self.current = None
+        self.after(jid)
+        if not self.busy():  # what was asked of the Editor meanwhile
+            self.free()
+
+    def after(self, jid: str) -> None:
+        """What the user asked for while the edit was being made is done now."""
+        job = self.store.get(jid)
+        if job and job["status"] == "done" and job["options"].get("kind") == "remake" and job.get("out_dir"):
+            root = Path(job["out_dir"])
+            if (root / "plan.json").is_file() and wishes.waiting(root):
+                self.again(jid, phase="ask")
 
     def delete(self, jid: str) -> bool:
         job = self.store.get(jid)

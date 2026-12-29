@@ -10,7 +10,15 @@ from . import moves, vision
 
 def picture(fr: np.ndarray) -> tuple[float, float, float, float]:
     """(x, y, w, h), 0..1: the part that moves. Black or static bars around it are left out."""
-    s = fr[np.linspace(0, len(fr) - 1, min(40, len(fr))).astype(int)].astype(np.float32).mean(3)
+    some = fr[np.linspace(0, len(fr) - 1, min(40, len(fr))).astype(int)].astype(np.float32)
+    s, still = some.mean(3), some.mean(0)
+
+    def bar(part, edge) -> bool:
+        """Is this a bar, or a wall behind somebody who sits still? A bar has one colour, and a line where it ends."""
+        if not part.size:
+            return True
+        off = np.abs(part - np.median(part.reshape(-1, 3), 0)).max(2)
+        return (off < 5).mean() > .75 or (off < 16).mean() > .6 and (np.abs(edge).max(1) > 14).mean() > .6
     act = s.std(0) > 5
 
     def run(v):
@@ -26,8 +34,19 @@ def picture(fr: np.ndarray) -> tuple[float, float, float, float]:
     x0, x1 = run(act[int(y0 * H):max(int(y0 * H) + 1, int(y1 * H))].mean(0))
     if y1 - y0 > .88 or y1 - y0 < .2:
         y0, y1 = 0.0, 1.0
+    a, b = int(y0 * H), int(y1 * H)
+    if a > 2 and not bar(still[:a - 1], still[min(H - 1, a + 2)] - still[a - 3]):
+        y0 = 0.0
+    if b < H - 2 and not bar(still[b + 1:], still[min(H - 1, b + 2)] - still[b - 3]):
+        y1 = 1.0
     if x1 - x0 > .9 or x1 - x0 < .3:
         x0, x1 = 0.0, 1.0
+    W, rows = act.shape[1], still[int(y0 * H):max(int(y0 * H) + 1, int(y1 * H))]
+    a, b = int(x0 * W), int(x1 * W)
+    if a > 2 and not bar(rows[:, :a - 1], rows[:, min(W - 1, a + 2)] - rows[:, a - 3]):
+        x0 = 0.0
+    if b < W - 2 and not bar(rows[:, b + 1:], rows[:, min(W - 1, b + 2)] - rows[:, b - 3]):
+        x1 = 1.0
     return float(x0), float(y0), float(x1 - x0), float(y1 - y0)
 
 

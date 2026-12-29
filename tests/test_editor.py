@@ -326,20 +326,58 @@ def test_it_says_when_it_does_not_understand():
     assert [w["say"] for w in wishes] == ["Calmer zooms."] and lost == ["make it better"]
 
 
-def test_rules_are_kept_for_every_edit_and_can_be_taken_back(client, tmp_path):
+def asked(client, tmp_path, monkeypatch, text):
+    """The request goes through the page's address and is read the way the worker does it, without an AI."""
+    from reelforge.director import videos
+    from reelforge.editor import wishes
+
+    monkeypatch.setattr(videos, "thinker", lambda: (None, ""))
     jid = made(client, tmp_path)
-    r = client.post(f"/api/jobs/{jid}/ask", json={"text": "no flashes, bigger captions"}).json()
-    assert [d["say"] for d in r["done"]] == ["No flashes.", "Bigger captions."] and r["again"]
-    E = remake.load_plan(tmp_path / "out" / "r-remake")
-    assert all("tr" not in s for s in E["shots"]) and E["words"][0]["size"] > 90
-    t = taste.load()
-    assert t["tr"]["flash"] == 0 and t["size"] > 1
-    taste.learn_changes(edit(), [dict(i=0, zoom="none")], [])  # learning must not bake the rules in
+    root = tmp_path / "out" / "r-remake"
+    assert client.post(f"/api/jobs/{jid}/ask", json={"text": text}).json() == {"waiting": False}
+    j = client.get(f"/api/jobs/{jid}").json()
+    assert j["status"] == "queued" and j["phase"] == "ask"
+
+    class Ctx:
+        reports = {k: type("R", (), {"status": "pending"})() for k in remake.EDIT}
+        run = staticmethod(lambda name, f, **k: f())
+        progress_for = staticmethod(lambda k: lambda *a: None)
+        skip = staticmethod(lambda *a: None)
+    wishes.settle(root, remake.RemakeOptions("r.mp4", tmp_path / "out", name="r", phase="ask"), Ctx, None)
+    return root, client.get(f"/api/jobs/{jid}/asks").json()[-1]
+
+
+def test_a_rule_is_kept_only_when_it_is_meant_for_always(client, tmp_path, monkeypatch):
+    root, r = asked(client, tmp_path, monkeypatch, "from now on no flashes")
+    assert r["state"] == "done" and "No flashes" in r["answer"]
+    assert all("tr" not in s for s in remake.load_plan(root)["shots"]) and taste.load()["tr"]["flash"] == 0
     rules = client.get("/api/memory").json()
-    assert len(rules) == 2
-    for x in rules:
-        client.delete(f"/api/memory/{x['id']}")
-    assert taste.load()["tr"]["flash"] > 1 and taste.load()["size"] == 1.0
+    assert len(rules) == 1
+    client.delete(f"/api/memory/{rules[0]['id']}")
+    assert taste.load()["tr"]["flash"] > 1
+
+
+def test_captions_that_are_not_wanted_go_and_nothing_is_remembered(client, tmp_path, monkeypatch):
+    root, r = asked(client, tmp_path, monkeypatch, "I don't want any captions, just the text on the screen")
+    assert r["state"] == "done" and remake.load_plan(root)["words"] == [] and taste.load()["rules"] == []
+    assert remake.choices(root)["captions"] is False
+    assert remake.undo(root) and remake.load_plan(root)["words"]
+
+
+def test_what_is_not_understood_gets_an_answer(client, tmp_path, monkeypatch):
+    root, r = asked(client, tmp_path, monkeypatch, "purple elephants please")
+    assert r["state"] == "failed" and "elephants" in r["answer"]
+
+
+def test_a_request_waits_while_the_edit_is_being_made(client, tmp_path):
+    jid = made(client, tmp_path)
+    client.app.state.store.update(jid, status="running")
+    assert client.post(f"/api/jobs/{jid}/ask", json={"text": "less zoom"}).json() == {"waiting": True}
+    assert client.get(f"/api/jobs/{jid}/asks").json()[0]["state"] == "waiting"
+    client.app.state.store.update(jid, status="done")
+    client.app.state.worker.after(jid)
+    j = client.get(f"/api/jobs/{jid}").json()
+    assert j["status"] == "queued" and j["phase"] == "ask"
 
 
 def test_saying_the_opposite_replaces_a_rule():
@@ -349,10 +387,9 @@ def test_saying_the_opposite_replaces_a_rule():
     assert len(t["rules"]) == 1 and t["tr"]["spin"] > .5
 
 
-def test_one_shot_wishes_are_not_remembered(client, tmp_path):
-    jid = made(client, tmp_path)
-    client.post(f"/api/jobs/{jid}/ask", json={"text": "swap shot 2"})
-    assert remake.load_plan(tmp_path / "out" / "r-remake")["shots"][1]["src"] == "C:/b.mp4" and taste.load()["rules"] == []
+def test_one_shot_wishes_are_not_remembered(client, tmp_path, monkeypatch):
+    root, _ = asked(client, tmp_path, monkeypatch, "swap shot 2")
+    assert remake.load_plan(root)["shots"][1]["src"] == "C:/b.mp4" and taste.load()["rules"] == []
 
 
 # ------------------------------------------------------------------ checking its own work, and training

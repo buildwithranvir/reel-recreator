@@ -169,8 +169,9 @@ def remake(
     reel: Path = typer.Argument(..., help="The reel to recreate."),
     out: Path = typer.Option(Path("out"), "--out"),
     name: str = typer.Option("", "--name", help="Name of the CapCut project."),
-    effects: bool = typer.Option(True, "--effects/--no-effects", help="Mask effects and words behind the person."),
-    captions: bool = typer.Option(True, "--captions/--no-captions"),
+    effects: Optional[bool] = typer.Option(None, "--effects/--no-effects", help="Effects on the person, transitions, colours. Left out: what suits the reel."),
+    captions: Optional[bool] = typer.Option(None, "--captions/--no-captions", help="Left out: only when the reel has captions."),
+    sound: str = typer.Option("", "--sound", help="mine (your voice) or reel. Left out: what suits the reel."),
     render_only: bool = typer.Option(False, "--render-only", help="Render the saved plan.json again."),
 ) -> None:
     """Recreate a reel with your own clips."""
@@ -179,7 +180,7 @@ def remake(
 
     try:
         for phase in ("render",) if render_only else ("study", "edit"):
-            res = go(RemakeOptions(str(reel), out, name=name, effects=effects, captions=captions, phase=phase))
+            res = go(RemakeOptions(str(reel), out, name=name, effects=effects, captions=captions, sound=sound if sound in ("mine", "reel") else "", phase=phase))
     except ReelForgeError as exc:
         _fail(exc)
         return

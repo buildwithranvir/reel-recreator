@@ -196,7 +196,7 @@ def test_in_the_users_own_words(work):
     E.ask("take out the last line, make the phone bigger, it is called first line, and louder music")
     run()
     b, q = board(), E.read()["requests"][0]
-    assert q["state"] == "done" and "Cut out" in q["answer"] and "Not possible here yet: louder music" in q["answer"]
+    assert q["state"] == "done" and "Cut out" in q["answer"] and "I cannot do this yet: louder music" in q["answer"]
     assert not b["lines"][2]["keep"] and made["changed"] == [(True, "bigger phone")] and "first line" in b["subtitles"]["wide"][0]["text"]
     Gemma.ops = [op("other_graphic", 1, "a phone that rings"), op("cut_line", 3), op("cannot", 0, "no line about cats")]
     E.ask("make it again with a phone that rings, cut the last line and the one about cats")

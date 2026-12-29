@@ -242,7 +242,7 @@ def plan_match(shots: list[dict], ref: list[dict], lib: dict, fps: float, aspect
     done = []
     for i in range(1, len(shots)):
         A, B = shots[i - 1], shots[i]
-        if ref[i].get("how") != "match" or A.get("native") or B.get("native") or B.get("chosen"):
+        if ref[i].get("how") != "match" or A.get("native") or B.get("native") or B.get("chosen") or A.get("reel"):
             continue
         n = A["end"] - (shots[i - 2]["end"] if i > 1 else 0)
         f, c = _face_at(lib[A["src"]], A["t"] + (n - 1) / fps * A.get("sp", 1)), lib[A["src"]]

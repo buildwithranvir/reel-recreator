@@ -292,16 +292,17 @@ class Maker:
             _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"), post=(r.get("post") or {}) | (d.get("post") or {}), about=r.get("about") or d.get("about"))
             self._prepare(p, d["shapes"])
         except Stopped:
-            _change(p, state="stopped", doing="", done=round(far[0], 3))
+            _change(p, state="stopped", ended=time.time(), doing="", done=round(far[0], 3))
         except ReelForgeError as e:
-            _change(p, state="failed", doing="", error=f"{e.message} {e.fix}".strip())
+            _change(p, state="failed", ended=time.time(), doing="", error=f"{e.message} {e.fix}".strip())
         except Exception as e:
             log.exception("the video could not be made")
-            _change(p, state="failed", doing="", error=f"Something went wrong while it was {_load(p).get('doing') or 'working'}. What is finished was kept, so you can continue. ({type(e).__name__})")
+            _change(p, state="failed", ended=time.time(), doing="", error=f"Something went wrong while it was {_load(p).get('doing') or 'working'}. What is finished was kept, so you can continue. ({type(e).__name__})")
         finally:
             self.now = None
             free_gpu_memory()
             self.learner.wake.set()
+            self.after()
 
     def public(self) -> list[dict]:
         out = []
@@ -352,16 +353,28 @@ class Maker:
 
     def ask(self, vid: str, text: str) -> None:
         """A change in the user's own words. The AI reads it as soon as it is free."""
-        w = folder(vid) / "work"
-        if self.now not in (None, vid):
-            raise ReelForgeError("Another video is being made right now.", "Ask again when it is done.")
-        if self.now is None and self.other():
-            raise ReelForgeError("The app is working on a reel right now.", "Ask again when it is done.")
-        if not (w / "board.json").is_file():
-            raise ReelForgeError("There is no timeline yet.", "Wait until your clips were listened to.")
-        edits.Edits(w).ask(text)
-        if self.now is None:
-            self.start(vid)
+        edits.Edits(folder(vid) / "work").ask(text)
+        self.next()  # when something else is being made, the request waits in line. It is never refused
+
+    def next(self) -> None:
+        """Begins with the oldest request that waits, when nothing else is being made."""
+        def oldest(p: Path) -> float | None:
+            d = _load(p)
+            since = max(d.get("since") or 0, 0 if d["state"] == "done" else d.get("ended", 0))  # it had its chance when the video was last begun, and what was stopped stays stopped
+            return min((float(r["id"]) for r in edits.Edits(p / "work").read()["requests"] if r["state"] == "waiting" and float(r["id"]) > since), default=None)
+        with _lock:
+            if self.now or self.leave.is_set() or self.other():
+                return
+            line = [(t, p.name) for p in root().iterdir() if not p.name.startswith("deleted-") and (p / "work" / "edits.json").is_file() and (p / "video.json").is_file() and (t := oldest(p)) is not None]
+            if line:
+                self.start(min(line)[1])
+
+    def after(self) -> None:
+        """What was asked for meanwhile."""
+        try:
+            self.next()
+        except Exception as x:
+            log.warning("a request that waited could not be begun: %s", x)
 
     def graphic(self, vid: str, gid: str, shape: str) -> Path:
         w = folder(vid) / "work"
@@ -373,7 +386,7 @@ class Maker:
     def frame(self, vid: str, clip: int, at: float) -> Path:
         """A small picture from one of the clips, for the timeline."""
         p = folder(vid)
-        clips = _load(p)["clips"]
+        clips = [*_load(p)["clips"], *((edits.read(p / "work" / "board.json") or {}).get("more") or [])]  # behind them the clips of the reel
         if not 0 <= clip < len(clips) or not 0 <= at < 36000:
             raise ReelForgeError("There is no such picture.", "")
         return self._still(Path(clips[clip]), at, p / "work" / "frames" / f"{clip}-{round(at * 10)}.jpg")
@@ -455,6 +468,7 @@ class Maker:
             self.now = None
             free_gpu_memory()
             self.learner.wake.set()
+            self.after()
         return made.name
 
     def write(self, vid: str) -> dict:
@@ -505,6 +519,7 @@ class Maker:
             self.now = None
             free_gpu_memory()
             self.learner.wake.set()
+            self.after()
 
     def rename(self, vid: str, name: str) -> None:
         if not (n := post.named(name)):

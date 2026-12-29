@@ -102,10 +102,35 @@ export interface ShotRow {
   clip: string | null;
   quick: boolean;
   move?: boolean; // a transition to film
+  whose?: "me" | "other" | "side"; // the creator, somebody else, or nobody
+  reel?: boolean; // taken from the reel unless you say otherwise
+  own?: boolean; // heard with its own sound
+}
+/** What the Recreator can be told before it makes the edit. null: as in the reel. */
+export interface Ways {
+  captions: boolean | null;
+  effects: boolean | null;
+  sound: "mine" | "reel" | "" | null;
+}
+export interface ReelText {
+  id?: string;
+  t: string;
+  /** a logo, a photo or an arrow beside the text; t says what it is */
+  img?: string | boolean | null;
+}
+export interface Wish {
+  id: string;
+  text: string;
+  state: "waiting" | "done" | "failed";
+  answer: string;
 }
 
 export interface ShotListData {
+  /** pictures of the reel that could not be cut out */
+  left?: string[];
   shots: { start: number; end: number }[];
+  kind: { style: "plain" | "song" | null; talked: boolean | null; captions: boolean | null; music: boolean | null };
+  chosen: Ways;
   rows: ShotRow[];
   missing: number;
 }
@@ -113,12 +138,6 @@ export interface ShotListData {
 export interface Parts {
   words: { t: string; start: number }[] | null;
   sounds: string[];
-}
-
-export interface Asked {
-  done: { say: string; always: boolean }[];
-  lost: string[];
-  again: boolean;
 }
 
 export interface Rule {
@@ -130,7 +149,7 @@ export interface Rule {
 export interface Training {
   status: "training" | "waiting" | "paused" | "idle";
   now: { reel: string; text: string; part: number } | null;
-  reels: { name: string; old?: boolean; state: string; first: number | null; best: number | null; passes: number; loops?: number; want?: number | null; finished?: boolean; begun?: number | null; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
+  reels: { name: string; id?: string | null; old?: boolean; state: string; first: number | null; best: number | null; passes: number; loops?: number; want?: number | null; finished?: boolean; begun?: number | null; parts: Record<string, number> | null; error: string | null; result: { score: number; when: number; has?: string[] } | null;
     verdict: { good: boolean; parts: string[]; when: number } | null }[];
   film: { title: string; tip: string; move: boolean; reels: number }[];
   week: Week;
@@ -142,8 +161,11 @@ export interface Training {
 export interface Plan {
   marks: { score: number; first: number; fixed: number } | null;
   has?: string[];
-  shots: { i: number; start: number; end: number; option: number | null; options: string[]; tr: string | null; zoom: string; fx: string | null; speed?: string }[];
+  shots: { i: number; start: number; end: number; option: number | null; options: string[]; reel?: boolean; tr: string | null; zoom: string; fx: string | null; speed?: string }[];
   words: { i: number; t: string; start: number; end: number; behind: boolean }[];
+  texts: { id: string; t: string; img?: boolean; start: number; end: number | null }[];
+  voice: boolean;
+  undo: boolean;
   transitions: string[];
   effects: string[];
 }
@@ -166,6 +188,7 @@ export interface WordChange {
 
 export interface ShelfItem {
   done?: boolean; // its project was ended
+  example?: boolean; // only to train on
   id: string;
   name: string;
   /** what it is called on the website it came from */
@@ -375,6 +398,8 @@ export interface VideoBoard {
   subtitles?: Partial<Record<VideoShape, { a: number; b: number; text: string; ids: string[] }[]>>;
   subtitles_on: boolean;
   broll?: { a: number; b: number; name: string }[];
+  /** text that stands on the picture, as in the reel */
+  texts?: { id: string; t: string; img?: string | null }[];
   requests: { id: string; text: string; state: "waiting" | "done" | "failed"; answer: string }[];
   /** v: changes so far; made: how many of them are in the finished video */
   v: number;
@@ -390,7 +415,10 @@ export type EditOp =
   | { do: "graphic_words"; id: string; words: Record<string, string> }
   | { do: "add"; line: string; text: string }
   | { do: "words"; ids: string[]; text: string }
-  | { do: "subtitles"; on: boolean };
+  | { do: "subtitles"; on: boolean }
+  | { do: "text"; act: "change_text"; number: number; to: string }
+  | { do: "text"; act: "remove_text"; number: number }
+  | { do: "text"; act: "add_text"; text: string; place: string };
 /** One thing the tool did or is doing (live). */
 export interface Doing {
   what: string;
@@ -506,12 +534,17 @@ export const api = {
   restore: (id: string) => rf(`/api/backups/${encodeURIComponent(id)}/restore`, { method: "POST" }).then((r) => handle<Ok>(r)),
   removeClip: (id: string) => rf(`/api/clips/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   shotList: (id: string) => rf(`/api/jobs/${id}/shotlist`).then((r) => handle<ShotListData>(r)),
-  startEdit: (id: string, b: { assign: Record<string, string[]>; captions: boolean; effects: boolean }) =>
+  startEdit: (id: string, b: { assign: Record<string, string[]> } & Ways) =>
     rf(`/api/jobs/${id}/edit`, json("POST", b)).then((r) => handle<Ok>(r)),
   startLayers: (id: string, removeText: boolean) => rf(`/api/jobs/${id}/layers`, json("POST", { remove_text: removeText })).then((r) => handle<{ id: string }>(r)),
   retry: (id: string) => rf(`/api/jobs/${id}/retry`, { method: "POST" }).then((r) => handle<Ok>(r)),
   parts: (id: string) => rf(`/api/jobs/${id}/parts`).then((r) => handle<Parts>(r)),
-  ask: (id: string, text: string) => rf(`/api/jobs/${id}/ask`, json("POST", { text })).then((r) => handle<Asked>(r)),
+  ask: (id: string, text: string) => rf(`/api/jobs/${id}/ask`, json("POST", { text })).then((r) => handle<{ waiting: boolean }>(r)),
+  asks: (id: string) => rf(`/api/jobs/${id}/asks`).then((r) => handle<Wish[]>(r)),
+  undo: (id: string) => rf(`/api/jobs/${id}/undo`, { method: "POST" }).then((r) => handle<Ok>(r)),
+  pictureUrl: (id: string, picture: string) => u(`/api/jobs/${id}/picture/${picture}`),
+  texts: (id: string) => rf(`/api/jobs/${id}/texts`).then((r) => handle<ReelText[]>(r)),
+  saveTexts: (id: string, texts: ReelText[]) => rf(`/api/jobs/${id}/texts`, json("PUT", { texts })).then((r) => handle<Ok>(r)),
   memory: () => rf("/api/memory").then((r) => handle<Rule[]>(r)),
   forget: (id: string) => rf(`/api/memory/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   training: () => rf("/api/training").then((r) => handle<Training>(r)),
@@ -525,7 +558,7 @@ export const api = {
   removeTraining: (name: string) => rf(`/api/training/reels/${encodeURIComponent(name)}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   pauseTraining: (on: boolean) => rf("/api/training/pause", json("POST", { on })).then((r) => handle<Ok>(r)),
   plan: (id: string) => rf(`/api/jobs/${id}/plan`).then((r) => handle<Plan>(r)),
-  savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[] }) => rf(`/api/jobs/${id}/plan`, json("PUT", c)).then((r) => handle<Ok>(r)),
+  savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[]; texts?: ReelText[] }) => rf(`/api/jobs/${id}/plan`, json("PUT", c)).then((r) => handle<Ok>(r)),
   director: () => rf("/api/director", soon()).then((r) => handle<Director>(r)),
   directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),

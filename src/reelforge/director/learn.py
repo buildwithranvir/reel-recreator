@@ -389,6 +389,7 @@ class Learner:
         self.log: list[dict] = []  # the latest things it did
         self.working = False
         self.done = False  # everything it was given has had its loops
+        self.looked = False  # for the captions of the reels
         self.wake = threading.Event()
 
     def on(self) -> bool:
@@ -424,7 +425,10 @@ class Learner:
                 self.wake.clear()
                 continue
             videos = shelf.liked()
-            self.done = not to_study() and know()["captions"] and not train.todo(videos)
+            if not (self.looked or know()["captions"]):  # once: the reels may have no captions at all
+                self.looked = True
+                reels()
+            self.done = not to_study() and not train.todo(videos)
             if self.done:  # every video has had its loops: it stops by itself, until one is added or Train again is pressed
                 self.wake.wait(30)
                 self.wake.clear()

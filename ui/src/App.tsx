@@ -10,9 +10,9 @@ type Place = { page: "recreate" } | { page: "train" } | { page: "editor" } | { p
 
 function placeOf(): Place {
   const [page, id, step] = window.location.hash.replace(/^#\/?/, "").split("/");
-  if (page === "train" || page === "recreate") return { page };
+  if (page === "train" || (page === "editor" && ["ai", "reels", "creators"].includes(id))) return { page: "train" };
   if ((page === "project" || page === "job") && id) return { page: "project", id, step: (["reel", "clips", "edit"] as const).find((s) => s === step) ?? null };
-  return { page: "editor" };
+  return { page: page === "editor" ? "editor" : "recreate" };
 }
 
 export function go(path: string) {

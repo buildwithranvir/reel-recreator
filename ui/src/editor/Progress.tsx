@@ -1,7 +1,7 @@
 import type { Going, TrainingRun } from "../api";
 import { useNow } from "./bits";
 
-export const WHO = { gemma: "Gemma", copier: "The reel copier" } as const;
+export const WHO = { gemma: "The Editor", copier: "The Recreator" } as const;
 const SEEN = 60; // more loops than this are one plain bar
 
 /** 95 minutes: "1 h 35 min". Rounded, because it is only an estimate. */
@@ -31,7 +31,7 @@ export function sum(L: TrainingRun[]) {
 
 function say(t: TrainingRun, first: boolean): string {
   const loops = `${t.done} ${t.done === 1 ? "loop" : "loops"}`;
-  if (t.state === "finished") return t.done ? `Finished. It stopped by itself after ${loops}.` : "Finished.";
+  if (t.state === "finished") return t.done ? `Finished. It stopped by itself after ${loops}.` : t.all ? "Finished." : "Finished. It learned the look; there are no graphics to make again.";
   if (t.state === "paused") return `Paused${t.left ? `, about ${about(t.left)} still to do` : ""}.`;
   if (t.left === null) return "Looking at the new videos first.";
   return t.state === "running" ? `Training now, about ${about(t.left)} left.` : first ? "Begins when nothing else is running." : `Goes on after that, about ${about(t.left)}.`;
@@ -49,7 +49,6 @@ export default function Progress({ x, onEnd, onSwitch }: { x: Going; onEnd: () =
           <h2 className="display text-[clamp(28px,3vw,40px)]">Give it something to learn from</h2>
           <p className="mt-2 text-white/75">Training begins by itself, takes two or three loops for each, and then stops.</p>
         </div>
-        <a className="go press" href="#/editor/reels">Add a reel or a video</a>
       </div>
     );
   const p = s.of ? s.done / s.of : 1;
@@ -74,7 +73,7 @@ export default function Progress({ x, onEnd, onSwitch }: { x: Going; onEnd: () =
         {L.map((t, i) => (
           <li key={t.who} className="flex items-center gap-4 rounded-2xl bg-raised px-5 py-4" data-testid={`run-${t.who}`}>
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-baseline justify-between gap-x-4"><b className="text-[18px] font-semibold">{WHO[t.who]}</b><span className="shrink-0 tabular-nums text-white/75">{t.ready} of {t.all} {t.who === "gemma" ? "videos" : "reels"}</span></p>
+              <p className="flex flex-wrap items-baseline justify-between gap-x-4"><b className="text-[18px] font-semibold">{WHO[t.who]}</b>{t.all > 0 && <span className="shrink-0 tabular-nums text-white/75">{t.ready} of {t.all} {t.who === "gemma" ? "videos" : "reels"}</span>}</p>
               <p className="mt-0.5 text-white/75">{say(t, i === 0 || L.slice(0, i).every((q) => q.state === "finished" || q.state === "paused"))}</p>
             </div>
             {t.state !== "finished" && (

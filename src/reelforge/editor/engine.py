@@ -12,6 +12,7 @@ Per word: style pro (default) | chrome | solid | invert; an: letters (default) |
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 from pathlib import Path
 
@@ -21,7 +22,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import base as e1
-from . import hand
+from . import hand, overlay
 from .base import FONTS, Canvas, close, decode, draft, encoder, flash, grade, load, matte, smooth  # noqa: F401
 
 log = logging.getLogger("edit")
@@ -484,6 +485,30 @@ def paint(bg, m, d, f, cv):
 MASKED = {"pflash", "light", "spot", "sil", "cutw", "sticker", "neon", "pop", "trail", "depth"}
 
 
+def texts_of(E, work, quick=False) -> list:
+    """The texts that stand on the edit: [(picture, the frames it is seen in)]. Each is kept as a picture for CapCut."""
+    from . import plain
+
+    (work / "texts.json").unlink(missing_ok=True)
+    if not E.get("texts"):
+        return []
+    out, kept = [], []
+    for k, (d, runs) in enumerate(plain.shown(E)):
+        pic = overlay.picture(d, E["w"], E["h"])
+        out.append((pic, runs))
+        if not quick:
+            im, x, y = pic
+            whole = np.zeros((E["h"], E["w"], 4), np.uint8)
+            whole[y:y + im.shape[0], x:x + im.shape[1]] = im
+            (work / "texts").mkdir(parents=True, exist_ok=True)
+            f = work / "texts" / f"t{k:02}.png"
+            f.write_bytes(cv2.imencode(".png", cv2.cvtColor(whole, cv2.COLOR_RGBA2BGRA))[1].tobytes())
+            kept.append({"file": str(f), "t": " ".join(d["t"].split()), "runs": runs})
+    if kept:
+        (work / "texts.json").write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+    return out
+
+
 def render(E, work, progress=lambda t: None, quick=False):
     """quick: only final.mp4, without the layers for CapCut."""
     import shutil
@@ -513,7 +538,7 @@ def render(E, work, progress=lambda t: None, quick=False):
     ss = rw / pw
     enc, start = {}, 0
     get = lambda s, t, n: decode(E["clips"] / s["src"], t, n, fps, s.get("sp", 1), s["crop"], s.get("crop2", s["crop"]), rw, rh,  # noqa: E731
-                                 s.get("rot180", False), s["look"] not in ("home", "sand"), s.get("native", 0))
+                                 s.get("rot180", False), s["look"] not in ("home", "sand"), s.get("native", 0), s["look"] == "plain")
 
     for before, s in zip(shots, shots[1:]):  # a hand swipe whose clips were changed becomes a whip
         if s.get("tr") == "hand" and not hand.ready(s, before):
@@ -521,6 +546,7 @@ def render(E, work, progress=lambda t: None, quick=False):
             for q in (before, s):
                 q.pop("native", None)
     left = None  # the end of a clip with a hand in it, still passing over the next one
+    stand = texts_of(E, work, quick)
 
     def glow_at(s, i):
         g = s.get("glow")
@@ -649,6 +675,9 @@ def render(E, work, progress=lambda t: None, quick=False):
                 if beh and cut is not None and any(d.get("behind") for _, d in act):
                     a = cut[..., 3:].astype(np.float32) / 255
                     out = out * (1 - a) + cut[..., :3] * a
+            for pic, runs in stand:
+                if any(a <= f < b for a, b in runs):
+                    overlay.lay(out, pic)
             final.stdin.write(np.clip(out, 0, 255).astype(np.uint8).tobytes())
         if se:
             close(se)

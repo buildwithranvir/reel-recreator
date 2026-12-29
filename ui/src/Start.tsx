@@ -108,7 +108,7 @@ export default function Start({
     <Shell
       at="recreate"
       title="Recreate a reel"
-      about="Give it a finished reel and your own clips. It makes the same edit with your clips."
+      about="Your clips go where the creator is seen. Their side clips, text, cuts and sound come along. For graphics and screen recordings, take the Editor."
       onDragOver={(e) => (e.preventDefault(), setDrag(true))}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrag(false)}
       onDrop={(e) => {

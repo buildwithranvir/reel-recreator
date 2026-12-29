@@ -34,6 +34,7 @@ class Clip:
     stand: float = 0.5  # where the head is put when the picture is cut to a shape, from left to right: in the middle, or where it is in the reel
     tall: float = 0.0   # how high the face is, 0..1 of the picture; 0: not known
     mood: str = ""      # light and colours of the reel, as a filter
+    raw: bool = False   # a clip of the reel: it is shown as it is
 
 
 def _run(args: list[str], what: str, wait: float = 1800, long: float = 0) -> str:
@@ -163,8 +164,9 @@ def sounds(n: int, moves: list[tuple[float, str]]) -> np.ndarray:
     return out
 
 
-def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: Path) -> None:
-    """Clean voice, a beat that steps back while somebody talks, and the loudness YouTube and Instagram play at."""
+def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: Path, loud: float = 1.0, under: float = 1.0) -> None:
+    """Clean voice, a beat that steps back while somebody talks, and the loudness YouTube and Instagram play at.
+    loud, under: all of it, and the beat, times what is usual."""
     import soundfile as sf
     a, b = out.with_name("voice.wav"), out.with_name("fx.wav")
     sf.write(str(a), v, SR)
@@ -175,12 +177,14 @@ def master(v: np.ndarray, fx: np.ndarray, noisy: bool, beat: Path | None, out: P
     inputs, mix = ["-i", str(a), "-i", str(b)], f"[0]{clean}[v];[v][1]amix=2:normalize=0:duration=first[m]"
     if beat:
         inputs += ["-stream_loop", "-1", "-i", str(beat)]
-        mix = (f"[0]{clean},asplit[v][k];[2]loudnorm=I=-31:TP=-6,aresample={SR},aformat=channel_layouts=mono[s];[s][k]sidechaincompress=threshold=0.03:ratio=5:attack=60:release=500[d];"
+        mix = (f"[0]{clean},asplit[v][k];[2]loudnorm=I=-31:TP=-6,volume={under:.3f},aresample={SR},aformat=channel_layouts=mono[s];[s][k]sidechaincompress=threshold=0.03:ratio=5:attack=60:release=500[d];"
                f"[v][1][d]amix=3:normalize=0:duration=first,afade=t=out:st={max(0, len(v) / SR - 1.2):.2f}:d=1.2[m]")
     doing.say("Measuring how loud the sound is", by="FFmpeg")
     said = _run([*inputs, "-filter_complex", mix + ";[m]loudnorm=I=-14:TP=-1.2:LRA=9:print_format=json[o]", "-map", "[o]", "-t", f"{len(v) / SR:.3f}", "-f", "null", "-"], "Measuring the sound", long=len(v) / SR)
     m = json.loads(said[said.rindex("{"):said.rindex("}") + 1])
     second = f"loudnorm=I=-14:TP=-1.2:LRA=9:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true" if m["input_i"] != "-inf" else "anull"
+    if abs(loud - 1) > 0.01:
+        second += f",volume={loud:.3f},alimiter=limit=0.89:level=false"
     doing.say("Cleaning your voice and setting the loudness" + (" with the beat under it" if beat else ""), by="FFmpeg")
     _run(["-v", "error", *inputs, "-filter_complex", f"{mix};[m]apad=pad_dur=0.3,{second},aresample={SR},asetpts=N/SR/TB,atrim=end_sample={len(v)}[o]", "-map", "[o]", "-ac", "2", str(out)], "Mixing the sound", long=len(v) / SR)
 
@@ -262,7 +266,7 @@ def finish(films: list[Path], ass: Path, sound: Path, out: Path, long: float = 0
 
 
 # ---- the last look --------------------------------------------------------------------------------------------------
-def inspect(out: Path, seconds: float) -> list[str]:
+def inspect(out: Path, seconds: float, usual: bool = True) -> list[str]:
     """What a viewer would notice: black pictures, silence, wrong length, wrong loudness."""
     bad = []
     doing.say("Watching the video for black pictures, silence and wrong loudness", by="FFmpeg")
@@ -274,7 +278,7 @@ def inspect(out: Path, seconds: float) -> list[str]:
     bad += [f"black picture at {float(m):.1f} s" for m in re.findall(r"black_start:([\d.]+)", said)]
     bad += [f"silence at {float(m):.1f} s" for m in re.findall(r"silence_start: ([\d.]+)", said) if float(m) < seconds - 1.6]
     loud = re.findall(r"I:\s+(-?[\d.]+) LUFS", said)
-    if loud and not -16.5 <= float(loud[-1]) <= -12:
+    if usual and loud and not -16.5 <= float(loud[-1]) <= -12:
         bad.append(f"loudness {loud[-1]} (should be about -14)")
     doing.result("; ".join(bad) or "nothing wrong found")
     return bad
