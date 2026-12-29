@@ -227,7 +227,7 @@ class Worker:
             go, opts = remake.run, remake.RemakeOptions(
                 source=o["source"], out_root=Path(o.get("out_root") or self.out_root), clips=o.get("clips") or [],
                 effects=o.get("effects"), captions=o.get("captions"), sound=o.get("sound") or "", name=o.get("name", ""),
-                phase=o.get("phase", "study"), assign=o.get("assign") or {})
+                phase=o.get("phase", "study"), assign=o.get("assign") or {}, slots=o.get("slots"))
         else:
             go, opts = run_pipeline, RunOptions(
                 source=o["source"], out_root=Path(o.get("out_root") or self.out_root), mode=o["mode"], inpaint=o.get("inpaint"),

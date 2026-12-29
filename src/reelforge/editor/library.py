@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import threading
 from pathlib import Path
 
 import cv2
@@ -104,6 +105,28 @@ def thumb(cid: str, p: Path) -> Path:
         from ..ffmpeg import thumbnail
 
         thumbnail(p, out, at=vision.size_of(p)[2] * .4)
+    return out
+
+
+_making = threading.Lock()
+
+
+def preview(cid: str, p: Path) -> Path:
+    """The clip as a browser can play it. Phones often film in a format it cannot show; then a small copy is made once."""
+    from ..ffmpeg import ffmpeg, ffprobe_json
+
+    out = _cache(cid).with_suffix(".mp4")
+    if out.is_file():
+        return out
+    v = next((s for s in ffprobe_json(p)["streams"] if s["codec_type"] == "video"), {})
+    if v.get("codec_name") == "h264" and v.get("pix_fmt") in ("yuv420p", "yuvj420p") and p.suffix.lower() in (".mp4", ".m4v", ".mov"):
+        return p
+    with _making:
+        if not out.is_file():
+            tmp = out.with_name(f"{cid}.part.mp4")
+            ffmpeg(["-hwaccel", "auto", "-i", str(p), "-t", "900", "-an", "-vf", "scale='if(gt(iw,ih),-2,432)':'if(gt(iw,ih),432,-2)',fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-g", "15",
+                    "-movflags", "+faststart", str(tmp)], what="a copy to look at")
+            tmp.replace(out)
     return out
 
 

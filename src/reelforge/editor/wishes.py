@@ -334,6 +334,8 @@ def do(E: dict, q: dict, again: dict) -> str:
         raise Cannot("Say which shot you mean, by its number")
     if k == "other_clip":
         s = S[n - 1]
+        if s.get("reel") and "placed" in E:
+            raise Cannot(NOT_PLACED.format(n))
         if s.get("reel"):
             again.setdefault("clip", {})[s["of"]] = "mine"
             return f"Your own clip in shot {n}"
@@ -346,9 +348,13 @@ def do(E: dict, q: dict, again: dict) -> str:
         s, whose = S[n - 1], "mine" if k == "use_my_clip" else "reel"
         if bool(s.get("reel")) == (whose == "reel"):
             raise Cannot(f"Shot {n} shows that already")
+        if "placed" in E and whose == "mine":
+            raise Cannot(NOT_PLACED.format(n))
         i = s.get("of", None if E.get("voice") else n - 1)
         if i is None:
             raise Cannot("With your own voice the reel's clips are chosen on the page Add clips")
+        if E.get("placed") == [i]:
+            raise Cannot("That is the only clip of yours in this reel")
         again.setdefault("clip", {})[i] = whose
         return f"{'Your' if whose == 'mine' else 'The reel’s'} clip in shot {n}"
     if k in ("remove_shot", "cut_out"):
@@ -366,7 +372,10 @@ def do(E: dict, q: dict, again: dict) -> str:
         if E.get("voice") and any(not s.get("reel") for s in some(S)):
             raise Cannot("Where you talk the speed stays, or your lips would not fit your voice")
         for s in some(S):
-            s["sp"] = round(min(4.0, max(.25, s.get("sp", 1.0) * by)), 3)
+            if s.get("pace"):
+                s["pace"] = [round(x * by, 4) for x in s["pace"]]
+            else:
+                s["sp"] = round(min(4.0, max(.25, s.get("sp", 1.0) * by)), 3)
             s.pop("ramp", None)
         return f"Shot {n} plays {'slower' if by < 1 else 'faster'}" if n else "Slower" if by < 1 else "Faster"
     if k in ("zoom", "transitions", "effects", "colours", "sound_effects"):
@@ -422,6 +431,9 @@ def do(E: dict, q: dict, again: dict) -> str:
         name = {"voice": "The voice", "music": "The music", "clip": "The side clips"}.get(part, "The sound")
         return f"{name} {'off' if by == 0 else 'quieter' if by < 1 else 'louder'}"
     raise Cannot(f"I cannot do this yet: {text or 'this'}. What I can change here: texts, captions, clips, cuts, speed, light, zooms, transitions, effects and sound")
+
+
+NOT_PLACED = "No clip of yours is on shot {}. Put one there on the page Add clips"
 
 
 def carry(old: dict, new: dict) -> None:
@@ -510,11 +522,15 @@ def settle(root: Path, opts, ctx, edit) -> dict | None:
     ctx.run("ask", read, fatal=True, summarize=lambda n: (f"{n} read", None))
     if again.get("new") or again.get("clip"):
         G = needs.group(remake.load_study(root)["shots"], remake.made(root).get("who"))
-        assign = dict(base.assign)
-        for i, whose in (again.get("clip") or {}).items():
+        assign, slots = dict(base.assign), base.slots
+        if slots is not None:  # the clips stand where the user put them
+            slots = {k: v for k, v in slots.items() if (again.get("clip") or {}).get(int(k)) != "reel"}
+            if not slots:
+                slots = base.slots
+        for i, whose in (again.get("clip") or {}).items() if slots is None else ():
             row = next(k for k, g in enumerate(G) if i in g)
             assign[str(row)] = [whose]
-        new = edit(replace(base, assign=assign, sound=again.get("sound", base.sound), captions=again.get("captions", base.captions)))
+        new = edit(replace(base, assign=assign, slots=slots, sound=again.get("sound", base.sound), captions=again.get("captions", base.captions)))
         carry(E, new)
         E = new
     elif "captions" in again:

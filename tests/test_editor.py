@@ -282,6 +282,30 @@ def test_api_clips_and_editing_need_the_reel_and_clips(client, tmp_path):
     assert client.post("/api/remake", data={}).status_code == 400
 
 
+def test_api_a_clip_is_put_on_a_shot(client, tmp_path, monkeypatch):
+    from reelforge.editor import library, vision
+    from reelforge.models import ProbeResult
+
+    jid = made(client, tmp_path, "study")
+    a = tmp_path / "out" / "r-remake" / "analysis"
+    (a / "study.json").write_text(json.dumps({"shots": [{"a": 0, "b": 60, "emb": [0.0]}, {"a": 60, "b": 90, "emb": [0.0]}], "n": 90, "pic": [0, 0, 1, 1]}))
+    (a / "probe.json").write_text(ProbeResult(path="r.mp4", width=1080, height=1920, fps_num=30, fps_den=1, duration=3.0, frame_count=90, vfr=False, has_audio=False).model_dump_json())
+    f = tmp_path / "c.mp4"
+    f.write_bytes(b"0123456789")
+    monkeypatch.setattr(library, "clips", lambda: {"c": f})
+    monkeypatch.setattr(vision, "size_of", lambda p: (1080, 1920, 1.6))
+    monkeypatch.setattr(library, "preview", lambda cid, p: p)
+    put = lambda **q: client.post(f"/api/jobs/{jid}/edit", json=q).status_code  # noqa: E731
+    assert put(slots={"7": {"clip": "c"}}) == 400 and put(slots={"x": {"clip": "c"}}) == 400 and put(slots={"0": {"clip": "zz"}}) == 404 and put(slots={}) == 400
+    assert client.get(f"/api/jobs/{jid}/place", params={"shot": 0, "clip": "c"}).json()["seconds"] == 1.6
+    monkeypatch.setattr(vision, "size_of", lambda p: (1080, 1920, .5))
+    assert client.get(f"/api/jobs/{jid}/place", params={"shot": 0, "clip": "c"}).status_code == 400  # far too short
+    r = client.get("/api/clips/c/preview", headers={"Range": "bytes=2-4"})
+    assert r.status_code == 206 and r.content == b"234"
+    assert put(slots={"1": {"clip": "c", "start": -3, "seconds": 9}}) == 200
+    assert client.app.state.store.get(jid)["options"]["slots"] == {"1": {"clip": "c", "start": 0.0}}
+
+
 def test_api_refuses_other_websites(client):
     assert client.post("/api/remake", headers={"Origin": "https://evil.example"}).status_code == 403
 

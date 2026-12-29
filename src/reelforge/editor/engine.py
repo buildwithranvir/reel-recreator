@@ -77,9 +77,35 @@ def ramp_speeds(n, hit):
     return np.where(u > hit, slow + (1 - slow) * smooth(out), v)
 
 
-def retime(raw, speeds):
-    """Frames at the given speeds. Between two filmed frames a new one is made from the motion, so slow motion is smooth."""
-    pos = np.concatenate([[0.0], np.cumsum(speeds[:-1])])
+def dimmed(s: dict, i: int, N: int) -> float:
+    """How bright frame i of a shot is that comes out of black or goes into it."""
+    into, out = s.get("dim") or ((), ())
+    k = i - (N - len(out))
+    return (into[i] if i < len(into) else 1.0) * (out[k] if k >= 0 else 1.0)
+
+
+def paced(get, s: dict, N: int, fps: float) -> np.ndarray:
+    """The shot with its own pace: s["pace"] has the moment of the clip for every frame, in seconds after its start."""
+    p = np.asarray(s["pace"], np.float64)
+    pos = np.maximum.accumulate(np.interp(np.linspace(0, len(p) - 1, N), np.arange(len(p)), p)) * fps
+    out = []
+    for k in range(0, N, 60):  # in pieces: a fast shot needs many more pictures than it shows
+        q = pos[k:k + 60]
+        first, need = int(q[0]), int(np.ceil(q[-1])) - int(q[0]) + 1
+        for less in range(4):  # the last pictures of a clip are sometimes missing
+            try:
+                raw = get(s, s["t"] + first / fps, need - less)
+                break
+            except RuntimeError:
+                if less == 3 or need - less < 2:
+                    raise
+        out.extend(retime(raw, at=np.minimum(q - first, len(raw) - 1)))
+    return np.stack(out)
+
+
+def retime(raw, speeds=(), at=None):
+    """Frames at the given speeds, or at the given places. Between two filmed frames a new one is made from the motion, so slow motion is smooth."""
+    pos = np.concatenate([[0.0], np.cumsum(speeds[:-1])]) if at is None else at
     pos = np.clip(pos, 0, len(raw) - 1.001)
     dis = None
     out = []
@@ -526,7 +552,7 @@ def render(E, work, progress=lambda t: None, quick=False):
     cv, full = Canvas(pw, ph), Canvas(W, H)
     words, shots = E["words"], E["shots"]
     gl = [glyphs(d, W, H) for d in words]
-    from . import sfx
+    from . import private, sfx
 
     try:  # whooshes and hits under the song, where the moves are
         song = sfx.mix(Path(E["song"]), E, work / "song_sfx.wav", E.get("sfx", .8))
@@ -565,7 +591,9 @@ def render(E, work, progress=lambda t: None, quick=False):
             lead = len(s["hand"]["edges"]) - s["hand"]["post"] if tin == "hand" else 0  # seen behind the hand, before the cut
             tail = nxt["hand"]["post"] if tout == "hand" else 0  # seen in front of it, after the cut
             raw = None
-            if s.get("ramp") is not None and not lead and not tail:  # fast, then slow on the beat
+            if s.get("pace") and not lead and not tail:
+                raw = paced(get, s, N, fps)
+            elif s.get("ramp") is not None and not lead and not tail:  # fast, then slow on the beat
                 v = ramp_speeds(N, s["ramp"])
                 try:
                     raw = retime(get(s, s["t"], int(np.ceil(v.sum())) + 2), v)
@@ -573,6 +601,8 @@ def render(E, work, progress=lambda t: None, quick=False):
                     raw = None
             if raw is None:
                 raw = get(s, s["t"], lead + N + tail)[lead:]
+            if s.get("hide"):  # an email address on a filmed screen
+                raw = private.cover(raw, s["hide"])
             if s.get("steady"):
                 raw = steady(raw, fps)
             view = [shoot(raw[i], i, at, pw, ph, ss, cam) for i in range(N)]
@@ -626,6 +656,9 @@ def render(E, work, progress=lambda t: None, quick=False):
                 g = hand.warp(g, hand.settle(hd, i + len(hd["edges"]) - hd["post"], pw, ph))
                 if left and i < len(left):
                     g = hand.mix(left[i], g, hd, len(hd["edges"]) - hd["post"] + i)
+            dark = dimmed(s, i, N)
+            if dark < 1:
+                g = (g * dark).astype(np.uint8)
             if al is not None:
                 hist.append((g, al[i]))
             for kind, a, b, *args in s.get("fx", ()):

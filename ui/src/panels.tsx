@@ -11,7 +11,6 @@ import {
   type ReelText,
   type ShotChange,
   type ShotListData,
-  type ShotRow,
   type Ways,
   type Wish,
   type WordChange,
@@ -259,199 +258,6 @@ function Layers({
   );
 }
 
-// ------------------------------------------------------------------ the clips to film
-
-interface CardsProps {
-  job: Job;
-  rows: ShotRow[];
-  clips: Clip[];
-  clipOf: (r: ShotRow) => string | null;
-  onPick: (row: number, clip: string) => void;
-  onAdded: () => Promise<unknown>;
-  onError: Fail;
-}
-
-export function ClipCards(p: CardsProps) {
-  const rank = (r: ShotRow) => (p.clipOf(r) ? 2 : r.quick ? 1 : 0);
-  return (
-    <ul className="mt-8 grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {[...p.rows]
-        .sort((a, b) => rank(a) - rank(b) || a.id - b.id)
-        .map((r) => (
-          <Card key={r.id} {...p} row={r} clip={p.clipOf(r)} />
-        ))}
-    </ul>
-  );
-}
-
-function Card({
-  job,
-  row,
-  clip,
-  clips,
-  onPick,
-  onAdded,
-  onError,
-}: CardsProps & { row: ShotRow; clip: string | null }) {
-  const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const theirs = clip === "reel";
-
-  async function add(f: File | undefined) {
-    if (!f) return;
-    setBusy(true);
-    const fd = new FormData();
-    fd.append("files", f);
-    try {
-      onPick(row.id, (await api.addClips(fd)).ids[0]);
-      await onAdded();
-    } catch (e) {
-      onError(netError(e));
-    }
-    setBusy(false);
-    setOpen(false);
-  }
-
-  return (
-    <li
-      data-testid="need-row"
-      className="rounded-3xl bg-white p-4"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        add(e.dataTransfer.files?.[0]);
-      }}
-    >
-      <div className="flex gap-3">
-        <figure className="min-w-0 flex-1">
-          <img
-            src={api.refUrl(job.id, Math.round(row.at * 1000))}
-            alt=""
-            width={200}
-            height={112}
-            onError={hide}
-            className="aspect-video w-full rounded-xl bg-line object-cover"
-          />
-          <figcaption className="mt-1 text-[14px] text-soft">
-            In the reel
-          </figcaption>
-        </figure>
-        <figure className="min-w-0 flex-1">
-          {theirs ? (
-            <img
-              src={api.refUrl(job.id, Math.round(row.at * 1000))}
-              alt=""
-              width={200}
-              height={112}
-              onError={hide}
-              className="aspect-video w-full rounded-xl bg-line object-cover ring-[3px] ring-[#12805a]"
-            />
-          ) : clip ? (
-            <img
-              src={api.clipThumb(clip)}
-              alt=""
-              width={200}
-              height={112}
-              className="aspect-video w-full rounded-xl object-cover ring-[3px] ring-blue"
-            />
-          ) : (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => input.current?.click()}
-              className="grid aspect-video w-full place-items-center rounded-xl border-2 border-dashed border-ink/40 text-[15px] font-semibold hover:border-ink hover:bg-sun"
-            >
-              {busy ? "Adding…" : "Add clip"}
-            </button>
-          )}
-          <figcaption
-            className={`mt-1 text-[14px] ${theirs ? "font-semibold text-[#0d6647]" : clip ? "font-semibold text-blue" : "text-soft"}`}
-          >
-            {theirs
-              ? row.own ? "The reel’s clip, with its sound" : "The reel’s clip"
-              : clip
-              ? "Your clip"
-              : row.move
-                ? "Optional transition"
-                : row.quick
-                  ? "Optional, on screen for a blink"
-                  : `Film ${row.seconds} seconds`}
-          </figcaption>
-        </figure>
-      </div>
-      <h2 className="title mt-2">{theirs ? "Side clip" : row.title}</h2>
-      {!clip && (
-        <p className="mt-1 text-[15px] leading-snug text-soft">{row.tip}</p>
-      )}
-      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[15px]">
-        {theirs && (
-          <button type="button" className="link" data-testid="use-mine" onClick={() => onPick(row.id, "mine")}>
-            Use my clip
-          </button>
-        )}
-        {!theirs && row.whose && row.whose !== "me" && (
-          <button type="button" className="link" data-testid="use-reel" onClick={() => onPick(row.id, "reel")}>
-            Use the reel’s clip
-          </button>
-        )}
-        {clip && !theirs && (
-          <button
-            type="button"
-            className="link"
-            disabled={busy}
-            onClick={() => input.current?.click()}
-          >
-            {busy ? "Adding…" : "Replace"}
-          </button>
-        )}
-        {clips.length > 0 && !theirs && (
-          <button
-            type="button"
-            className="link"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
-          >
-            Use one I have
-          </button>
-        )}
-      </div>
-      {open && (
-        <div className="mt-3 grid grid-cols-4 gap-1.5">
-          {clips.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-label={c.name}
-              title={c.name}
-              className={`overflow-hidden rounded-lg ${c.id === clip ? "ring-[3px] ring-blue" : "hover:opacity-80"}`}
-              onClick={() => (onPick(row.id, c.id), setOpen(false))}
-            >
-              <img
-                src={api.clipThumb(c.id)}
-                alt=""
-                width={80}
-                height={56}
-                loading="lazy"
-                className="h-14 w-full object-cover"
-              />
-            </button>
-          ))}
-        </div>
-      )}
-      <input
-        ref={input}
-        type="file"
-        accept="video/*"
-        className="hidden"
-        aria-label={`Add a clip: ${row.title}`}
-        onChange={(e) => add(e.target.files?.[0])}
-      />
-    </li>
-  );
-}
-
 // ------------------------------------------------------------------ the text on the screen, and how it is made
 
 /** Every text in a box of its own. What is emptied or removed is not written. */
@@ -540,8 +346,8 @@ export function WaysPanel({
         </span>
       </div>
       <Toggle label="Captions that follow the voice" on={ways.captions ?? !!kind.captions} onChange={(captions) => onChange({ captions })} />
-      <Toggle label="Extra zooms, flashes and transitions" on={ways.effects ?? kind.style === "song"} onChange={(effects) => onChange({ effects })} />
-      <p className="mt-2 text-[15px] text-soft">It starts out like the reel. Text on the screen stays, with or without captions.</p>
+      <Toggle label="Extra zooms, flashes and transitions" on={ways.effects ?? false} onChange={(effects) => onChange({ effects })} />
+      <p className="mt-2 text-[15px] text-soft">The reel’s own shots stay as they are. Text on the screen stays, with or without captions.</p>
     </section>
   );
 }

@@ -7,6 +7,7 @@ import functools
 import json
 import re
 import logging
+import math
 import os
 import subprocess
 import sys
@@ -377,6 +378,10 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         p.unlink()
         return {"ok": True}
 
+    @app.get("/api/clips/{cid}/preview")
+    def clip_preview(cid: str) -> FileResponse:
+        return FileResponse(library.preview(cid, clip_or_404(cid)), media_type="video/mp4")
+
     @app.get("/api/clips/{cid}/thumb")
     def clip_thumb(cid: str) -> FileResponse:
         return FileResponse(library.thumb(cid, clip_or_404(cid)))
@@ -401,6 +406,39 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
     @app.get("/api/jobs/{jid}/shotlist")
     def get_shotlist(jid: str) -> dict[str, Any]:
         return remake.shot_list(layout_of(job_or_404(jid)).root)
+
+    def place_of(shots: list[dict], fps: float, shot: Any) -> tuple[int, float]:
+        """(the shot, its seconds)"""
+        try:
+            i = int(shot)
+        except (TypeError, ValueError):
+            i = -1
+        if not 0 <= i < len(shots):
+            raise ReelForgeError("This shot is not in the reel.", "Reload the page.")
+        return i, (shots[i]["b"] - shots[i]["a"]) / fps
+
+    def shots_of(jid: str) -> tuple[list[dict], float]:
+        root = layout_of(job_or_404(jid)).root
+        return remake.load_study(root)["shots"], remake.ProbeResult.model_validate_json((root / "analysis" / "probe.json").read_text(encoding="utf-8")).fps
+
+    placing = threading.Lock()
+
+    @app.get("/api/jobs/{jid}/place")
+    def place(jid: str, shot: int, clip: str, best: bool = False) -> dict[str, Any]:
+        """How long the clip is, and with best: which part of it suits this shot. at: the moment of the clip for every frame, when the user
+        does in it what is done in the reel."""
+        from ..editor import vision
+
+        shots, fps = shots_of(jid)
+        i, need = place_of(shots, fps, shot)
+        p = clip_or_404(clip)
+        long = vision.size_of(p)[2]
+        remake.fits(long, need)
+        if not best:
+            return {"seconds": long, "start": 0.0, "at": []}
+        with placing:  # one at a time: it takes the graphics card
+            at = remake.followed(layout_of(job_or_404(jid)).root, shots[i], clip, p, long, fps) or []
+            return {"seconds": long, "start": at[0] if at else remake.moments(shots[i], str(p), library.look(clip, p), None, fps)[0]["t"], "at": at}
 
     @app.get("/api/jobs/{jid}/ref/{ms}")
     def ref_still(jid: str, ms: int) -> FileResponse:
@@ -438,7 +476,20 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         if not library.clips():
             raise ReelForgeError("You have no clips yet.", "Add some of your own videos first.")
         b = await request.json()
-        worker.again(jid, phase="edit", clips=[str(x) for x in b.get("clips", [])], **{k: None if b.get(k) is None else bool(b[k]) for k in ("effects", "captions")},
+        slots = None
+        if isinstance(b.get("slots"), dict):
+            shots, fps = shots_of(jid)
+            slots = {}
+            for k, q in b["slots"].items():
+                i, _ = place_of(shots, fps, k)
+                clip_or_404(str(q["clip"]))
+                at = q.get("start")
+                slots[str(i)] = {"clip": str(q["clip"]), "start": max(0.0, float(at)) if isinstance(at, (int, float)) and math.isfinite(at) else None}
+                if isinstance(q.get("follow"), bool):  # the clip does what the reel does, or it begins where the user put it
+                    slots[str(i)]["follow"] = q["follow"]
+            if not slots:
+                raise ReelForgeError("None of your clips is on the timeline.", "Click a shot and put a clip on it.")
+        worker.again(jid, phase="edit", slots=slots, clips=[str(x) for x in b.get("clips", [])], **{k: None if b.get(k) is None else bool(b[k]) for k in ("effects", "captions")},
                      sound=b["sound"] if b.get("sound") in ("mine", "reel") else "",
                      assign={str(k): [str(x) for x in v] for k, v in (b.get("assign") or {}).items()})
         return {"ok": True}

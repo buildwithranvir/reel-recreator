@@ -333,6 +333,17 @@ def begin(E: dict, i: int) -> int:
     return E["shots"][i - 1]["end"] if i else 0
 
 
+def later(s: dict, gone: int, fps: float) -> None:
+    """The first frames of a shot are gone: its own pace and its way out of black go along. s["t"] was moved on already."""
+    p = s.get("pace")
+    if p:
+        gone_ = min(gone, len(p) - 1)
+        s["t"] = round(s["t"] - gone / fps * s.get("sp", 1) + p[gone_], 4)
+        s["pace"] = [round(x - p[gone_], 4) for x in p[gone_:]]
+    if s.get("dim"):
+        s["dim"] = [s["dim"][0][gone:], s["dim"][1]]
+
+
 def take_out(E: dict, a: int, b: int) -> None:
     """Cuts the frames from a to b out of the whole edit: picture, words, texts and sound."""
     total, fps = E["shots"][-1]["end"], E["fps"]
@@ -352,15 +363,24 @@ def take_out(E: dict, a: int, b: int) -> None:
         if not left and x < b:  # its beginning goes
             gone = b - x if x >= a else 0
             s["t"] = round(s["t"] + gone / fps * s.get("sp", 1) * max(1, s.get("native") or 1), 4)
+            later(s, gone, fps)
             if s.get("curve") and len(s["curve"]) > 2:
                 s["curve"] = s["curve"][gone:] or [0.0, 0.0]
             for k in ("tr", "hand", "ramp"):
                 s.pop(k, None)
         elif left and right:  # a hole in the middle: two shots
-            keep.append({**s, "end": a})
+            first = {**s, "end": a}
             s = {**s, "t": round(s["t"] + (b - x) / fps * s.get("sp", 1), 4)}
+            if s.get("pace"):
+                first["pace"] = s["pace"][:a - x]
+            if s.get("dim"):
+                first["dim"] = [s["dim"][0][:a - x], []]
+            keep.append(first)
+            later(s, b - x, fps)
             for k in ("tr", "hand", "ramp"):
                 s.pop(k, None)
+        elif right == 0 and left and s.get("pace"):
+            s["pace"] = s["pace"][:left]
         s["end"] = was(y)
         s["fx"] = [[k, was(p), was(q), *r] for k, p, q, *r in s.get("fx", ()) if was(q) - was(p) >= 3]
         s.pop("pulse", None)

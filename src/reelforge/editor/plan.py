@@ -494,8 +494,8 @@ def write(E: dict, events: list[dict], font: dict | None, effects: bool, stars: 
 # ------------------------------------------------------------------ the whole edit
 
 def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, src_wh: tuple[int, int], song: Path,
-         effects: bool = True, assign: dict[int, list[str]] | None = None, side: dict[int, dict] | None = None) -> dict:
-    """st: study(); lib: {path: look()}; events: captions; fixed: lines that stay up for most of the reel; side: {shot: the reel's own clip there}."""
+         effects: bool = True, assign: dict[int, list[str]] | None = None, side: dict[int, dict] | None = None, picks: list | None = None) -> dict:
+    """st: study(); lib: {path: look()}; events: captions; fixed: lines that stay up for most of the reel; side: {shot: the reel's own clip there}; picks: what choose() would find, when the user has placed the clips."""
     side = side or {}
     sw, sh = src_wh
     W, H = (1920, int(1920 * sh / sw) // 2 * 2) if sw > sh else (1080, int(1080 * sh / sw) // 2 * 2)
@@ -505,7 +505,7 @@ def make(st: dict, lib: dict, events: list[dict], fixed: list[dict], fps: int, s
     tst = taste.load()
     big = int(min(3, max(2, st["n"] / fps / 8)))  # words behind you: two, three in a longer reel
     stars = star_words(events, st["shots"], fps, big) if effects else {}
-    picks = choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2, set(side))
+    picks = picks or choose(st["shots"], lib, fps, tst, assign or {}, set(stars), aspect > 1.2, set(side))
     seed = int(st["n"]) + len(st["shots"])
     glow = list(GLOW)[seed % len(GLOW)]  # one colour for the whole reel: changing it on every shot looks cheap
     rng = np.random.default_rng(seed + int(tst["edits"]))  # no two edits alike

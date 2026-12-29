@@ -10,7 +10,7 @@ import {
   type ReelText,
   type ShotChange,
   type ShotListData,
-  type ShotRow,
+  type Slot,
   type Ways,
   type WordChange,
 } from "./api";
@@ -20,7 +20,6 @@ import ReportCard from "./components/ReportCard";
 import Top from "./components/Top";
 import {
   Ask,
-  ClipCards,
   Library,
   Pieces,
   ShotPanel,
@@ -28,6 +27,7 @@ import {
   WaysPanel,
   WordPanel,
 } from "./panels";
+import Place from "./Place";
 import { usePlayer } from "./player";
 import Timeline, { type Bit, type Picked } from "./Timeline";
 
@@ -42,14 +42,11 @@ const GROUND: Record<Step, string> = {
   clips: "bg-sun",
   edit: "bg-white",
 };
-/** A shot shows the reel's own clip, or whichever of yours fits. Anything else is the name of a clip. */
-const REEL = "reel";
-const MINE = "mine";
-const saved = (key: string): Record<string, string> => {
+const saved = (key: string): Record<string, Slot> | null => {
   try {
-    return JSON.parse(localStorage.getItem(key) ?? "{}");
+    return JSON.parse(localStorage.getItem(key) ?? "null");
   } catch {
-    return {};
+    return null;
   }
 };
 
@@ -72,8 +69,8 @@ export default function Project({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiErrorBody | null>(null);
   const [run, setRun] = useState(0);
-  const key = `reelforge.assign.${id}`;
-  const [mine, setMine] = useState(() => saved(key));
+  const key = `reelforge.slots.${id}`;
+  const [slots, setSlots] = useState<Record<string, Slot> | null>(() => saved(key));
   const [ways, setWays] = useState<Partial<Ways>>({}); // what you set here; the rest stays as in the reel
   const [texts, setTexts] = useState<ReelText[] | null>(null);
   const [said, setSaid] = useState(false); // the texts were changed here
@@ -130,20 +127,28 @@ export default function Project({
     load();
   }, [load]);
 
-  const clipOf = useCallback(
-    (r: ShotRow) =>
-      mine[r.id] === REEL || (mine[r.id] === undefined && r.reel)
-        ? REEL
-        : mine[r.id] === MINE
-        ? r.clip
-        : mine[r.id] !== undefined
-        ? clips.some((c) => c.id === mine[r.id])
-          ? mine[r.id]
-          : null
-        : r.clip,
-    [mine, clips],
+  // what was placed in the last edit comes back when this browser does not know it
+  useEffect(() => {
+    if (slots || !list) return;
+    let alive = true;
+    Promise.all(Object.entries(list.slots).map(([k, s]) => api.place(id, Number(k), s.clip, false).then(({ seconds }) => [k, { ...s, seconds }] as const).catch(() => null))).then(
+      (L) => alive && setSlots((o) => o ?? Object.fromEntries(L.filter((x) => x !== null))),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [id, list, slots]);
+  const change = useCallback(
+    (fn: (o: Record<string, Slot>) => Record<string, Slot>) =>
+      setSlots((o) => {
+        const n = fn(o ?? {});
+        localStorage.setItem(key, JSON.stringify(n));
+        return n;
+      }),
+    [key],
   );
-  const todo = list?.rows.filter((r) => !clipOf(r) && !r.quick).length ?? 0;
+  const placed = useMemo(() => Object.fromEntries(Object.entries(slots ?? {}).filter(([k, s]) => !!list?.shots[Number(k)] && clips.some((c) => c.id === s.clip))), [slots, list, clips]);
+  const many = Object.keys(placed).length;
 
   /** Do something; again: the project starts working on it. */
   const act = useCallback(
@@ -167,17 +172,11 @@ export default function Project({
     [id],
   );
   async function make() {
-    const assign: Record<string, string[]> = {};
-    for (const r of list?.rows ?? []) {
-      const c = clipOf(r);
-      if (mine[r.id] !== undefined) assign[r.id] = [c ?? MINE];
-      else if (c && c !== REEL && list?.kind.style === "song") assign[r.id] = [c];
-    }
     const was = list?.chosen;
     if (
       await act(async () => {
         if (said && texts) await api.saveTexts(id, texts.filter((x) => x.t.trim()));
-        await api.startEdit(id, { assign, captions: null, effects: null, sound: "", ...(was && Object.fromEntries(Object.entries(was).filter(([, v]) => v !== null))), ...ways });
+        await api.startEdit(id, { slots: placed, captions: null, effects: null, sound: "", ...(was && Object.fromEntries(Object.entries(was).filter(([, v]) => v !== null))), ...ways });
       }, true)
     )
       window.location.hash = `/project/${id}/edit`;
@@ -275,34 +274,14 @@ export default function Project({
       ) : now === "clips" ? (
         <main className="flex-1 px-5 pb-32 pt-4 lg:px-10">
           <h1 className="display huge" data-testid="need">
-            {!list
-              ? "Counting the clips you need"
-              : todo
-                ? `You need ${todo} more ${todo === 1 ? "clip" : "clips"}`
-                : "You have every clip"}
+            Put your clips on the reel
           </h1>
           {list && (
             <>
               <p className="mt-4 max-w-[62ch] text-[18px]">
-                {todo
-                  ? "Film these on your phone and add them here. You can skip any. It fills the gaps with clips you already have."
-                  : "It’s ready to edit."}
+                Click a shot on the timeline and add your clip. Every shot you leave alone stays as it is in the reel.
               </p>
-              <ClipCards
-                job={job}
-                rows={list.rows}
-                clips={clips}
-                clipOf={clipOf}
-                onPick={(row, c) =>
-                  setMine((m) => {
-                    const n = { ...m, [row]: c };
-                    localStorage.setItem(key, JSON.stringify(n));
-                    return n;
-                  })
-                }
-                onAdded={load}
-                onError={setErr}
-              />
+              <Place job={job} list={list} clips={clips} slots={placed} onSlots={change} onAdded={load} onError={setErr} />
               <button
                 type="button"
                 className="link mt-6"
@@ -339,9 +318,9 @@ export default function Project({
                     ? study
                       ? "Still reading the reel…"
                       : "Already editing…"
-                    : !clips.length
-                      ? "Add at least one clip."
-                      : ""}
+                    : many
+                      ? `${many} of ${list.shots.length} shots ${many === 1 ? "is" : "are"} yours`
+                      : "Put at least one clip on the timeline."}
                 </span>
                 <button
                   type="button"
@@ -350,7 +329,7 @@ export default function Project({
                   disabled={
                     busy ||
                     active ||
-                    !clips.length ||
+                    !many ||
                     (study && job.status !== "done")
                   }
                   onClick={make}
@@ -384,7 +363,7 @@ export default function Project({
         <main className="px-5 pt-4 lg:px-10">
           <h1 className="display huge">Making your edit</h1>
           <p className="mt-4 max-w-[56ch] text-[18px]">
-            Your clips go where the creator is seen, and everything else follows
+            Your clips go where you put them, and everything else stays as in
             the reel. This takes a minute or two.
           </p>
         </main>

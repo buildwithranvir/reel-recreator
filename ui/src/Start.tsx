@@ -18,7 +18,7 @@ const isVideo = (f: File) =>
 const STEPS = [
   "Drop a reel",
   "It gets separated",
-  "Add the clips it asks for",
+  "Put your clips on its timeline",
   "Get your edit, and tell it what to change",
 ];
 
@@ -108,7 +108,7 @@ export default function Start({
     <Shell
       at="recreate"
       title="Recreate a reel"
-      about="Your clips go where the creator is seen. Their side clips, text, cuts and sound come along. For graphics and screen recordings, take the Editor."
+      about="You put your clips on the shots you want. The other shots, text, cuts and sound come along. For graphics and screen recordings, take the Editor."
       onDragOver={(e) => (e.preventDefault(), setDrag(true))}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrag(false)}
       onDrop={(e) => {

@@ -137,6 +137,105 @@ def settle(cuts: list[int], n: int, inserts=()) -> list[int]:
     return out
 
 
+REACH = 14  # frames a fade may take on each side of a cut
+BLACK = 12
+
+
+def _ramp(L: np.ndarray, at: int, way: int, most: int) -> list[float]:
+    """How bright the pictures are on the way to the black at frame at, seen from it: way -1 looks back, 1 ahead."""
+    run, k, flat = [], at + way, 0
+    while 0 <= k < len(L) and len(run) < most:
+        if run and L[k] < max(run) * 1.03:
+            flat += 1
+            if flat > 2:
+                break
+        else:
+            flat = 0
+        run.append(float(L[k]))
+        k += way
+    if not run or max(run) < 1:
+        return []
+    r = np.maximum.accumulate(run) / max(run)
+    r = r[:int(np.argmax(r >= .95))]
+    if np.diff([0.0, *r, 1.0]).max() > .4 or len(r) > 3 and np.abs(r - np.linspace(0, 1, len(r) + 2)[1:-1]).mean() > .17:  # a covered lens or a dark scene, not an even fade
+        return []
+    return [round(float(x), 3) for x in r]
+
+
+def dips(g: np.ndarray, shots: list[dict]) -> None:
+    """Fades to and from black. The cut goes to the black frame, and a shot remembers how it goes dark: dim = [in, out], how bright its first
+    and last frames are. Without this a few dark frames of one shot stand at the edge of the next. g: small grey pictures."""
+    n = len(g)
+
+    def light(a: int, b: int) -> np.ndarray:
+        """Brightness without the text, which stays when the picture goes."""
+        part = g[a:b]
+        text = cv2.dilate((part.min(0) > 50).astype(np.uint8), np.ones((3, 3))) > 0
+        rest = part[:, ~text] if (~text).mean() > .2 else part.reshape(len(part), -1)
+        return rest.astype(np.float32).mean(1)
+
+    for s in shots:
+        s["dim"] = [[], []]
+    for p, s in zip([None, *shots], [*shots, None]):  # every place where one shot becomes the next, and both ends
+        c = s["a"] if s else n
+        lo = max(p["a"] + 3, c - REACH) if p else 0
+        hi = min(s["b"] - 3, c + REACH + 1) if s else n
+        if hi - lo < 5:
+            continue
+        L = light(lo, hi)
+        at = int(L.argmin()) if p and s else 0 if s else len(L) - 1
+        at = int(np.argmax(L[:at + 1] <= L[at] + 1))
+        before = _ramp(L, at, -1, REACH) if p else []
+        after = _ramp(L, at, 1, REACH) if s else []
+        left, right = float(L[:at + 1].max()), float(L[at:].max())
+        if L[at] > BLACK or p and L[at] > .3 * left or s and L[at] > .5 * right or max(len(before), len(after)) < 3:
+            continue
+        if p and len(before) >= 2:
+            p["dim"][1] = before[::-1]
+        if s and len(after) >= 2:
+            s["dim"][0] = [0.0, *after]
+        if p and s and lo + at != c:
+            p["b"] = s["a"] = lo + at
+    for s in shots:
+        m = s["b"] - s["a"]
+        if len(s["curve"]) != m and len(s["curve"]) > 2:
+            s["curve"] = [round(float(x), 5) for x in np.interp(np.linspace(0, len(s["curve"]) - 1, m), np.arange(len(s["curve"])), s["curve"])]
+
+
+def stands(g: np.ndarray, shots: list[dict]) -> None:
+    """still: the edge of the picture does not zoom, so what looked like a zoom was somebody moving."""
+    h, w = g.shape[1:]
+    edge = np.zeros((h, w), np.uint8)
+    top = int(h * (.55 if h > w else 1))  # below it, somebody close to the camera fills the picture
+    edge[:top, :int(w * .24)] = edge[:top, int(w * .76):] = 255
+    for s in shots:
+        c = s["curve"]
+        span = max(c) - min(c) if len(c) > 2 else 0
+        s["still"] = False
+        if span <= .02:
+            continue
+        a, b = s["a"] + len(s["dim"][0]), s["b"] - len(s["dim"][1])
+        at = np.unique(np.linspace(a, b - 1, max(2, min(8, (b - a) // 4 + 1))).round().astype(int))
+        r = [_rate(g[x], g[y], edge) for x, y in zip(at, at[1:])]
+        r = [x for x in r if x is not None]
+        if len(r) >= max(1, .5 * (len(at) - 1)):
+            s["still"] = abs(float(np.sum(r))) < .4 * span
+        else:  # a plain wall says nothing: a little growing of somebody in front of it is most likely their own
+            s["still"] = bool(s.get("face")) and span < .1
+
+
+def finish(video, probe, d: dict) -> dict:
+    """What older versions did not measure: fades and cameras that stand still."""
+    w, h = scaled_size(probe.width, probe.height, 360)
+    g = load_frames(video, w, h, gray=True)
+    x0, y0, x1, y1 = (int(v) for v in (d["pic"][0] * w, d["pic"][1] * h, (d["pic"][0] + d["pic"][2]) * w, (d["pic"][1] + d["pic"][3]) * h))
+    g = np.ascontiguousarray(g[:, y0:y1, x0:x1])
+    dips(g[:, ::2, ::2], d["shots"])
+    stands(g, d["shots"])
+    d["dips"] = True
+    return d
+
+
 def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None, inserts=()) -> dict:
     """{pic, n, shots: [{a, b, curve, tr, lum, move, face, emb, ...}]}"""
     w, h = scaled_size(probe.width, probe.height, 480)
@@ -166,4 +265,6 @@ def study(video, probe, cut_frames: list[int], progress=lambda f, m="": None, in
         s["emb"] = e
     for p, s in zip(shots, shots[1:]):  # transitions that were filmed, not added
         s["how"] = moves.how(fr, g, s["a"], p["a"], s["b"], float(np.asarray(p["emb"]) @ np.asarray(s["emb"])))
-    return dict(pic=pic, n=n, shots=shots)
+    dips(g[:, ::2, ::2], shots)
+    stands(g, shots)
+    return dict(pic=pic, n=n, shots=shots, dips=True)

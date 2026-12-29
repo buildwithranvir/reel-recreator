@@ -92,19 +92,14 @@ export interface Week {
   disliked: number;
 }
 
-export interface ShotRow {
-  id: number;
-  shots: number[];
-  title: string;
-  tip: string;
+/** One of your clips on a shot of the reel. start: where it begins, null: the best part. follow: the tool chose the part; at: the moment of
+ * the clip for every frame of the shot, when you do in it what is done in the reel. */
+export interface Slot {
+  clip: string;
+  start: number | null;
   seconds: number;
-  at: number;
-  clip: string | null;
-  quick: boolean;
-  move?: boolean; // a transition to film
-  whose?: "me" | "other" | "side"; // the creator, somebody else, or nobody
-  reel?: boolean; // taken from the reel unless you say otherwise
-  own?: boolean; // heard with its own sound
+  follow?: boolean;
+  at?: number[];
 }
 /** What the Recreator can be told before it makes the edit. null: as in the reel. */
 export interface Ways {
@@ -131,8 +126,8 @@ export interface ShotListData {
   shots: { start: number; end: number }[];
   kind: { style: "plain" | "song" | null; talked: boolean | null; captions: boolean | null; music: boolean | null };
   chosen: Ways;
-  rows: ShotRow[];
-  missing: number;
+  slots: Record<string, { clip: string; start: number | null }>;
+  pic: [number, number, number, number]; // the picture inside the video, 0..1: left, top, width, height
 }
 
 export interface Parts {
@@ -537,8 +532,10 @@ export const api = {
   restore: (id: string) => rf(`/api/backups/${encodeURIComponent(id)}/restore`, { method: "POST" }).then((r) => handle<Ok>(r)),
   removeClip: (id: string) => rf(`/api/clips/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   shotList: (id: string) => rf(`/api/jobs/${id}/shotlist`).then((r) => handle<ShotListData>(r)),
-  startEdit: (id: string, b: { assign: Record<string, string[]> } & Ways) =>
+  startEdit: (id: string, b: { slots: Record<string, Slot> } & Ways) =>
     rf(`/api/jobs/${id}/edit`, json("POST", b)).then((r) => handle<Ok>(r)),
+  place: (id: string, shot: number, clip: string, best: boolean) =>
+    rf(`/api/jobs/${id}/place?shot=${shot}&clip=${encodeURIComponent(clip)}&best=${best}`).then((r) => handle<{ seconds: number; start: number; at: number[] }>(r)),
   startLayers: (id: string, removeText: boolean) => rf(`/api/jobs/${id}/layers`, json("POST", { remove_text: removeText })).then((r) => handle<{ id: string }>(r)),
   retry: (id: string) => rf(`/api/jobs/${id}/retry`, { method: "POST" }).then((r) => handle<Ok>(r)),
   parts: (id: string) => rf(`/api/jobs/${id}/parts`).then((r) => handle<Parts>(r)),
@@ -605,6 +602,7 @@ export const api = {
   dropLogo: (which: "light" | "dark") => rf(`/api/director/brand/logo/${which}`, { method: "DELETE" }).then((r) => handle<Brand>(r)),
   logoUrl: (which: "light" | "dark", v: number) => u(`/api/director/brand/logo/${which}?v=${v}`),
   clipThumb: (id: string) => u(`/api/clips/${id}/thumb`),
+  clipPreview: (id: string) => u(`/api/clips/${id}/preview`),
   refUrl: (id: string, ms: number) => u(`/api/jobs/${id}/ref/${ms}`),
   shotUrl: (id: string, i: number, k: number) => u(`/api/jobs/${id}/shot/${i}/${k}`),
   previewUrl: (id: string, which: "source" | "final") => u(`/api/jobs/${id}/preview/${which}`),

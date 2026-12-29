@@ -270,6 +270,34 @@ def which(im: np.ndarray) -> str:
     return c
 
 
+LONG = 8  # a line this many times as wide as high is squeezed by the reader, and words get lost
+
+
+def read_long(cov: np.ndarray) -> tuple[str, float]:
+    """Reads one line of lettering. A long one is read in pieces as well, cut between its words; the surer of the two counts."""
+    t, sure = read(clean(cov))
+    ys, xs = np.nonzero(cov > .4)
+    if not len(xs):
+        return t, sure
+    c = cov[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    h, w = c.shape
+    if w <= LONG * h:
+        return t, sure
+    e = np.flatnonzero(np.diff(np.concatenate([[0], (c > .4).any(0).astype(int), [0]])))
+    gaps = list(zip(e[1::2], e[2::2]))
+    usual = float(np.median([b - a for a, b in gaps])) if gaps else 0
+    cuts = [int(a + b) // 2 for a, b in gaps if b - a > max(.13 * h, 1.6 * usual)]
+    x, got = 0, []
+    while x < w:
+        fit = [k for k in cuts if x < k <= x + LONG * h]
+        y = w if w - x <= LONG * h or not fit else fit[-1]
+        got.append(read(clean(c[:, x:y])) if (c[:, x:y] > .4).any() else ("", 1.0))
+        x = y
+    if len(got) > 1 and all(q[0] for q in got) and min(q[1] for q in got) > sure:
+        return " ".join(q[0] for q in got), min(q[1] for q in got)
+    return t, sure
+
+
 def line(s: dict, y0: int, y1: int, lh: float) -> list[tuple[int, int, str, np.ndarray | None]]:
     """What stands in one line, from left to right: (x, x2, text, None) or (x, x2, emoji, its picture)."""
     cov = s["cov"].copy()
@@ -290,7 +318,7 @@ def line(s: dict, y0: int, y1: int, lh: float) -> list[tuple[int, int, str, np.n
         if tall < .28 * lh and u - x > 1.3 * tall:  # too flat for the reader
             out.append((x, u, "-", None))
             continue
-        t, sure = read(clean(part))
+        t, sure = read_long(part)
         if t and sure > .55:
             out.append((x, u, t, None))
     return sorted(out, key=lambda q: q[0])

@@ -1,6 +1,7 @@
 """Text that stands on the screen, whose shot is whose, and changes in plain words: what a plain reel needs to come out as it is."""
 import copy
 import subprocess
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -38,16 +39,6 @@ def test_the_creator_is_the_one_seen_longest():
     seen = [[(.3, face(0))], [(.3, face(1))], [], [(.2, face(0))], [(.4, face(2))]]
     assert people.sort(seen, [3, 1, 1, 2, .5], none) == ["me", "other", "side", "me", "other"]
     assert people.sort([[], []], [1, 1], none[:2]) == ["me", "me"]  # nobody is seen: then all of it is the creator's filming
-
-
-def test_a_talked_reel_asks_for_one_take():
-    from reelforge.editor import remake
-    rows = [dict(id=0, shots=[0], whose="me", clip=None, quick=False), dict(id=1, shots=[1], whose="other", clip=None, quick=False), dict(id=2, shots=[2], whose="me", clip=None, quick=True)]
-    d = {"shots": [dict(a=0, b=90), dict(a=90, b=120), dict(a=120, b=210)]}
-    lib = {"wall": dict(dur=60, faces=[None] * 5), "me": dict(dur=20, faces=[[1], [1], None])}
-    out = remake.talking(rows, {"talked": True}, lib, 30, d)
-    assert [(q["id"], q["shots"], q["clip"]) for q in out] == [(0, [0, 2], "me"), (1, [1], None)] and out[0]["title"] == "You talking" and out[0]["seconds"] == 9
-    assert remake.talking(rows, {"talked": False}, lib, 30, d) == rows
 
 
 # ---- text
@@ -404,3 +395,153 @@ def test_a_reel_gets_a_name_and_keeps_it(tmp_path):
     assert names.simple(E) == "You finished your day job" and names.simple(edit(texts=[]), "hello my friends") == "Hello my friends"
     names.keep(tmp_path, "Night: shift?")
     assert names.give(tmp_path, E, "", "x") == "Night shift"
+
+
+# ---- the user's clips on the timeline
+def looked(dur, n=0):
+    k = max(1, int(dur * 2.5))
+    e = np.eye(8, dtype=np.float32)[[n] * k]
+    return dict(w=270, h=480, dur=dur, t=[i / 2.5 for i in range(k)], lum=[.4] * k, sharp=[1.0] * k, move=[1.0] * k, faces=[[] for _ in range(k)], emb=e, good=[.1] * k, flipped=[False] * k, lit=[.8] * k, fav=False)
+
+
+def shot(a, b, n=0):
+    return dict(a=a, b=b, emb=np.eye(8, dtype=np.float32)[n], face=None, lum=.4, move=1.0, curve=[0.0, 0.0], tr=None, warm=0.0)
+
+
+def test_a_clip_starts_where_it_was_put():
+    q = remake.moments(shot(0, 60), "me.mp4", looked(10), 4.2, 30)
+    assert q[0]["src"] == "me.mp4" and q[0]["t"] == 4.2 and q[0]["sp"] == 1.0 and {k["src"] for k in q} == {"me.mp4"}
+    assert remake.moments(shot(0, 60), "me.mp4", looked(10), 9.9, 30)[0]["t"] == pytest.approx(7.95)  # it does not run out
+    assert remake.moments(shot(0, 60), "me.mp4", looked(10), None, 30)[0]["t"] <= 7.95
+
+
+def test_a_short_clip_is_slowed_down_but_not_to_a_crawl():
+    q = remake.moments(shot(0, 60), "me.mp4", looked(1.45), None, 30)[0]
+    assert q["t"] == 0 and q["sp"] == .7
+    with pytest.raises(ReelForgeError):
+        remake.moments(shot(0, 60), "me.mp4", looked(.9), None, 30)
+
+
+def test_captions_stay_off_the_reels_own_shots():
+    ev = [dict(t="one", a=0, b=20), dict(t="two", a=20, b=50), dict(t="three", a=50, b=90)]
+    assert [(e["t"], e["a"], e["b"]) for e in remake.over(ev, [(30, 60)])] == [("two", 30, 50), ("three", 50, 60)]
+    assert remake.over(ev, []) == []
+
+
+@pytest.fixture()
+def timeline(tmp_path, monkeypatch):
+    """compose() for a reel of four shots (the third one is black) and two clips, with small test videos."""
+    from reelforge.editor import base, library, private, vision
+    from reelforge.pipeline import OutputLayout
+
+    lay = OutputLayout(tmp_path).ensure()
+    shots = [shot(0, 60, 1), shot(60, 90, 2), shot(90, 120, 3), shot(120, 180, 1)]
+    M = dict(style="song", talked=False, who=["me", "side", "side", "me"], own=[False] * 4, music=True, captions=True, voice=.1)
+    study_ = dict(shots=shots, n=180, pic=[0, 0, 1, 1], beats=[], down=[], font=None)
+    clips = {"a": tmp_path / "a.mp4", "b": tmp_path / "b.mp4"}
+    for f, long in ((clips["a"], 8), (clips["b"], 8), (lay.source, 6)):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s=270x480:r=30:d={long}", "-pix_fmt", "yuv420p", "-preset", "ultrafast", str(f)], check=True)
+    lib = {str(clips["a"]): looked(8, 1), str(clips["b"]): looked(8, 2)}
+    asked = []
+    monkeypatch.setattr(remake, "load_study", lambda root: study_)
+    monkeypatch.setattr(remake, "made", lambda root: dict(M))
+    monkeypatch.setattr(library, "clips", lambda: clips)
+    monkeypatch.setattr(remake, "followed", lambda *a: None)
+    monkeypatch.setattr(private, "boxes", lambda pics: [])
+    monkeypatch.setattr(vision, "free", lambda: None)
+    monkeypatch.setattr(vision, "matting_model", lambda: "m")
+    monkeypatch.setattr(base, "matte", lambda F, model: [np.zeros(f.shape[:2], np.float32) for f in F])
+    ev = [dict(t="hello", a=0, b=80, x=.5, y=.7, h=.04), dict(t="there", a=95, b=170, x=.5, y=.7, h=.04)]
+
+    def prepare(root, ids, step, captions=True):
+        asked.append(ids)
+        return SimpleNamespace(fps=30, width=270, height=480), study_, {str(clips[k]): lib[str(clips[k])] for k in ids or clips}, ev, [], lay
+    monkeypatch.setattr(remake, "prepare", prepare)
+    ctx = SimpleNamespace(run=lambda k, fn, **kw: fn(), skip=lambda *a: None, progress_for=lambda k: lambda *a: None)
+    make = lambda **k: remake.compose(lay, remake.RemakeOptions("r.mp4", tmp_path, phase="edit", **k), ctx)  # noqa: E731
+    return make, M, asked, tmp_path, clips
+
+
+def test_only_the_shots_with_a_clip_change(timeline):
+    make, M, asked, root, clips = timeline
+    E = make(slots={"3": {"clip": "b", "start": 1.5}, "0": {"clip": "a", "start": 2.0}})
+    S = E["shots"]
+    assert [bool(s.get("reel")) for s in S] == [False, True, True, False] and [s["end"] for s in S] == [60, 90, 120, 180]  # the black one stays where it is
+    assert [(s["src"], s["t"]) for s in (S[0], S[3])] == [(str(clips["a"]), 2.0), (str(clips["b"]), 1.5)]  # as put, although the other one looks more alike
+    assert E["placed"] == [0, 3] and sorted(asked[-1]) == ["a", "b"] and E["sound"][0]["kind"] == "reel"
+    assert E["words"] and all(w["b"] <= 60 or w["a"] >= 120 for w in E["words"])
+    assert not any(s.get("tr") or s.get("fx") for s in S) and remake.choices(root)["slots"]["0"] == {"clip": "a", "start": 2.0}
+
+
+def test_effects_when_asked_do_not_move_the_clips(timeline):
+    make, *_, clips = timeline
+    S = make(slots={"0": {"clip": "b", "start": 2.0}}, effects=True)["shots"]
+    assert S[0]["src"] == str(clips["b"]) and [bool(s.get("reel")) for s in S] == [False, True, True, True]
+
+
+@pytest.mark.parametrize("effects", [None, True])
+def test_a_clip_does_what_the_reel_does_when_it_does_it(timeline, monkeypatch, effects):
+    make, *_, clips = timeline
+    at = [1.0 + k * .05 for k in range(60)]
+    monkeypatch.setattr(remake, "followed", lambda *a: at)
+    remake.load_study(None)["shots"][0]["dim"] = [[], [.7, .3]]
+    s = make(slots={"0": {"clip": "a", "start": 4.0, "follow": True}}, effects=effects)["shots"][0]
+    assert s["t"] == 1.0 and len(s["pace"]) == 60 and s["pace"][-1] == pytest.approx(2.95) and s["sp"] == 1 and s["dim"] == [[], [.7, .3]]
+    s = make(slots={"0": {"clip": "a", "start": 4.0, "follow": False}}, effects=effects)["shots"][0]
+    assert s["t"] == 4.0 and "pace" not in s  # the user's own start stays
+
+
+def test_an_email_address_on_a_filmed_screen_is_marked(timeline, monkeypatch):
+    from reelforge.editor import private
+
+    monkeypatch.setattr(private, "boxes", lambda pics: [[.1, .1, .4, .2]] if len(pics) == 3 else [])
+    S = timeline[0](slots={"0": {"clip": "a", "start": 1.0}})["shots"]
+    assert S[0]["hide"] == [[.1, .1, .4, .2]] and not any(s.get("hide") for s in S[1:])  # what the reel shows is left alone
+
+
+def test_a_clip_that_is_gone_is_said(timeline):
+    with pytest.raises(ReelForgeError):
+        timeline[0](slots={"0": {"clip": "gone", "start": None}})
+
+
+def test_the_users_voice_with_clips_that_are_silent(timeline, monkeypatch):
+    from reelforge.director import make as talk, roughcut
+
+    make, M, asked, root, clips = timeline
+    M.update(style="plain", talked=True, captions=False, music=False)
+    words_ = [Said(t, 1 + i * .4, 1.3 + i * .4) for i, t in enumerate("this is what I want to tell you".split())]
+    monkeypatch.setattr(talk, "hear", lambda L, *a: [Heard(words_, 8.0) if p == clips["a"] else None for p in L])
+    monkeypatch.setattr(roughcut, "rough", lambda H: SimpleNamespace(pieces=[Piece(0, 1.0, 5.0, "this is what I want to tell you")]))
+    E = make(slots={"0": {"clip": "a", "start": None}, "1": {"clip": "b", "start": 3.0}})
+    assert E["voice"] and any(s["src"] == str(clips["b"]) and s["t"] == 3.0 for s in E["shots"])
+    assert sorted(s["of"] for s in E["shots"] if s.get("reel")) == [2, 3] and M["own"] == [False] * 4
+
+
+def test_changes_in_words_know_the_timeline():
+    E = edit(voice=False, placed=[0])
+    for w in ("use_my_clip", "other_clip"):
+        with pytest.raises(wishes.Cannot, match="Put one there"):
+            wishes.do(copy.deepcopy(E), dict(do=w, number=2), {})
+    with pytest.raises(wishes.Cannot, match="only clip"):
+        wishes.do(copy.deepcopy(E), dict(do="use_reel_clip", number=1), {})
+    again = {}
+    wishes.do({**E, "placed": [0, 1]}, dict(do="use_reel_clip", number=1), again)
+    assert again["clip"] == {0: "reel"}
+
+
+def test_a_long_line_is_read_in_pieces(monkeypatch):
+    cov = np.zeros((40, 700), np.float32)
+    for x in range(0, 700, 20):
+        cov[5:35, x:x + 16] = 1
+    for x in (200, 420):
+        cov[:, x:x + 20] = 0  # between two words
+    wide = []
+
+    def reads(img):
+        wide.append(img.shape[1] / img.shape[0])
+        return ("wrong", .7) if wide[-1] > 8 else ("word", .9)
+    monkeypatch.setattr(overlay, "read", reads)
+    assert overlay.read_long(cov)[0] == "word word word"
+    monkeypatch.setattr(overlay, "read", lambda img: ("the whole line", .99) if img.shape[1] / img.shape[0] > 8 else ("word", .9))
+    assert overlay.read_long(cov) == ("the whole line", .99)

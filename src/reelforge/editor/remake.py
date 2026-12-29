@@ -26,6 +26,7 @@ from ..pipeline import EventFn, RunResult, _Ctx, _load, _save
 from ..probe import normalize_cfr, probe
 
 log = logging.getLogger(__name__)
+_mending = threading.Lock()
 EDIT = ["clips", "voice", "plan", "check", "render", "capcut"]
 PHASES = {"study": ["import", "cuts", "study", "stems", "speech", "texts", "ocr"], "edit": EDIT, "render": ["render", "capcut"],
           "ask": ["ask", *EDIT]}  # take the reel apart; make the edit; make it again after changes by hand; do what the user asked for in words
@@ -45,11 +46,12 @@ class RemakeOptions:
     name: str = ""
     phase: str = "study"
     assign: dict[str, list[str]] = field(default_factory=dict)  # shot-list row -> clip ids, or ["reel"]: the reel's own clip, ["mine"]: any of the user's
+    slots: Optional[dict] = None  # {shot: {clip, start}}: the clips the user put on the timeline; every other shot stays the reel's own
 
 
 def options_dict(o: RemakeOptions) -> dict[str, Any]:
     return {"kind": "remake", "source": o.source, "out_root": str(o.out_root), "clips": o.clips, "effects": o.effects,
-            "captions": o.captions, "sound": o.sound, "name": o.name, "phase": o.phase, "assign": o.assign}
+            "captions": o.captions, "sound": o.sound, "name": o.name, "phase": o.phase, "assign": o.assign, "slots": o.slots}
 
 
 def captions_of(ocr: Optional[OCRResult], pic, n: int, fps: float) -> tuple[list[dict], list[dict]]:
@@ -139,6 +141,19 @@ def load_study(root: Path) -> dict:
     if not p.is_file():
         raise ReelForgeError("This reel has not been taken apart yet.", "Drop it in again.")
     d = json.loads(p.read_text(encoding="utf-8"))
+    if not d.get("dips") and (root / "media" / "source.mp4").is_file():  # taken apart by an older version
+        with _mending:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if not d.get("dips"):
+                from . import study
+
+                try:
+                    d = study.finish(root / "media" / "source.mp4", ProbeResult.model_validate_json((root / "analysis" / "probe.json").read_text(encoding="utf-8")), d)
+                    tmp = p.with_suffix(".tmp")
+                    tmp.write_text(json.dumps(d), encoding="utf-8")
+                    tmp.replace(p)
+                except Exception as exc:  # the shots are still right, only their fades are not known
+                    log.warning("the fades were not measured: %s", exc)
     for q in d["shots"]:
         q["emb"] = np.asarray(q["emb"], np.float32)
     return d
@@ -207,48 +222,113 @@ def set_texts(root: Path, want: list) -> None:
 
 
 def choices(root: Path) -> dict:
-    """What the last edit was made with: {clips, effects, captions, sound, assign}."""
+    """What the last edit was made with: {clips, effects, captions, sound, assign, slots}."""
     f = root / "choices.json"
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
 
 
-def talking(rows: list[dict], M: dict, lib: dict, fps: float, d: dict) -> list[dict]:
-    """In a reel that is talked, all the creator's own shots are one thing to film: the user saying it."""
-    mine = [q for q in rows if q["shots"] and q["whose"] == "me"]
-    if not M.get("talked") or not mine:
-        return rows
-    ids = sorted(i for q in mine for i in q["shots"])
-    long = sum(d["shots"][i]["b"] - d["shots"][i]["a"] for i in ids) / fps
-    one = {**mine[0], "shots": ids, "title": "You talking", "tip": "Say it in your own words and look into the camera. Mistakes and pauses are cut out.", "seconds": int(max(5, np.ceil(long + 3))), "quick": False,
-           "clip": max((cid for cid, c in lib.items() if c["dur"] >= 3 and np.mean([bool(f) for f in c["faces"]] or [0]) >= .5), key=lambda cid: lib[cid]["dur"], default=None)}
-    out = [one if q is mine[0] else q for q in rows if q is mine[0] or q not in mine]
-    for i, q in enumerate(out):
-        q["id"] = i
-    return out
-
-
 def shot_list(root: Path) -> dict:
-    """What to film for this reel: {shots, rows, missing}. Clips not looked at yet are looked at now."""
-    from . import library, needs
-
-    d = load_study(root)
+    """The reel cut into its shots, and which clips the user has put on them: {shots, slots, ...}."""
+    d, M, kept = load_study(root), made(root), choices(root)
     fps = ProbeResult.model_validate_json((root / "analysis" / "probe.json").read_text(encoding="utf-8")).fps
-    lib = {}
-    for cid, p in library.clips().items():
+    return {"left": M.get("left") or [], "kind": {k: M.get(k) for k in ("style", "talked", "captions", "music")}, "chosen": {k: kept.get(k) for k in ("captions", "effects", "sound")},
+            "shots": [{"start": q["a"] / fps, "end": q["b"] / fps} for q in d["shots"]], "slots": kept.get("slots") or {}, "pic": d["pic"]}
+
+
+SLOWEST = .5  # a clip that is shorter than its place is slowed down, but not more than this
+
+
+def fits(seconds: float, need: float) -> None:
+    if seconds - .05 < SLOWEST * need:
+        raise ReelForgeError(f"This clip is {seconds:.1f} s long, the shot is {need:.1f} s.", "Choose a longer clip for it.")
+
+
+LONGEST = 12.0  # seconds: in a longer shot people talk, and there is no one thing they do
+
+
+def followed(root: Path, shot: dict, cid: str, clip: Path, seconds: float, fps: float) -> Optional[list[float]]:
+    """The moment of the clip for every frame of the shot, so that the user does what is done in the reel when it is done there.
+    None: nothing happens in the shot, or it is not in the clip."""
+    from . import follow, library
+
+    n = shot["b"] - shot["a"]
+    if not .3 <= n / fps <= LONGEST or seconds < .5 * n / fps:
+        return None
+    try:
+        rate = max(4.0, min(follow.RATE, follow.MOST / seconds))
+        mine = follow.look(library.preview(cid, clip), rate=rate, keep=reelforge_home() / "clips_index" / f"{cid}.body.npz")
+        reel = follow.look(root / "media" / "source.mp4", shot["a"] / fps, n / fps, keep=root / "analysis" / f"body-{shot['a']}-{shot['b']}.npz")
+        got = follow.find(reel, mine, n, seconds)
+    except Exception as exc:  # the best part is then chosen the plain way
+        log.warning("%s: the moves were not compared: %s", clip.name, exc)
+        return None
+    return [round(float(x), 4) for x in got["t"]] if got else None
+
+
+def moments(shot: dict, path: str, clip: dict, start: Optional[float], fps: float, wide: bool = False, pace: Optional[list[float]] = None) -> list[dict]:
+    """The parts of this one clip that can stand in the shot, the one to take first. start: where the user wants it to begin; None: the best part.
+    pace: the moment of the clip for every frame (see followed)."""
+    from . import plain, plan, taste
+
+    need = (shot["b"] - shot["a"]) / fps
+    fits(clip["dur"], need)
+    sp = round(min(1.0, (clip["dur"] - .05) / need), 3)
+    if pace and start is None:
+        a, b = pace[0], pace[-1]
+        first = dict(src=path, t=a, sp=1.0, face=plain.face_of(clip, a, b), lum=float(np.median(clip["lum"])), f={}, pace=[round(x - a, 4) for x in pace])
+        rest = plan.choose([shot], {path: clip}, fps, taste.load(), {}, set(), wide)[0] if clip["dur"] >= need + .6 else []
+        return [first, *(q for q in rest if abs(q["t"] - a) > 1.5)]
+    if clip["dur"] < need + .6:  # there is nothing to choose
+        best = []
+    else:
+        best = plan.choose([shot], {path: clip}, fps, taste.load(), {}, set(), wide)[0]
+    if start is not None or not best:
+        t = round(min(max(0.0, start or 0.0), max(0.0, clip["dur"] - .05 - need * sp)), 3)
+        first = dict(src=path, t=t, sp=sp, face=plain.face_of(clip, t, t + need * sp), lum=float(np.median(clip["lum"])), f={})
+        best = [first, *(q for q in best if abs(q["t"] - t) > 1.5)]
+    return best
+
+
+def own_pace(q: dict) -> dict:
+    return {"pace": q["pace"]} if q.get("pace") else {}
+
+
+def hide_private(E: dict, mine: set[str]) -> None:
+    """Marks the places in the user's own clips where an email address can be read."""
+    from . import base, private
+
+    w, h, start = E["pic"][2], E["pic"][3], 0
+    for s in E["shots"]:
+        n, start = (s["end"] - start) / E["fps"], s["end"]
+        if s["src"] not in mine:
+            continue
+        p = s.get("pace") or [0.0, n * s.get("sp", 1)]
+        pics = []
+        for k in (.1, .5, .9):
+            try:
+                pics.append(base.decode(Path(s["src"]), s["t"] + float(np.interp(k, np.linspace(0, 1, len(p)), p)), 1, E["fps"], 1, s["crop"], s["crop"], w, h, plain=True)[0])
+            except RuntimeError as exc:
+                log.warning("%s: %s", Path(s["src"]).name, exc)
         try:
-            lib[cid] = library.look(cid, p)
-        except Exception as exc:
-            log.warning("%s could not be read: %s", p.name, exc)
-    M = made(root)
-    kept = choices(root)
-    rows = needs.shot_list(d["shots"], fps, lib, M.get("who"))
-    if kept.get("sound") != "reel":
-        rows = talking(rows, M, lib, fps, d)
-    for q in rows:
-        q["reel"] = bool(q["shots"]) and usual(M, q["shots"][0])
-        q["own"] = bool(q["shots"] and M.get("own") and M["own"][q["shots"][0]])
-    return {"left": M.get("left") or [], "kind": {k: M.get(k) for k in ("style", "talked", "captions", "music")}, "chosen": {k: kept.get(k) for k in ("captions", "effects", "sound")}, "shots": [{"start": q["a"] / fps, "end": q["b"] / fps} for q in d["shots"]], "rows": rows,
-            "missing": sum(1 for q in rows if q["clip"] is None and not q["quick"] and not q["reel"]), "pic": d["pic"]}
+            found = private.boxes(pics)
+        except Exception as exc:  # no reader, no network
+            log.warning("nobody looked for email addresses: %s", exc)
+            return
+        if found:
+            s["hide"] = found
+            for o in s.get("options", []):
+                if (o["src"], o["t"]) == (s["src"], s["t"]):
+                    o["hide"] = found
+
+
+def faded(shot: dict) -> dict:
+    """The shot's way out of black and into it, for a clip that takes its place."""
+    return {"dim": shot["dim"]} if any(shot.get("dim") or ()) else {}
+
+
+def over(events: list[dict], spans: list[tuple[int, int]]) -> list[dict]:
+    """The captions that stand over these spans, cut at their ends: the reel's own shots have theirs in the picture."""
+    return [{**e, "a": max(e["a"], a), "b": min(e["b"], b)} for e in events for a, b in spans if min(e["b"], b) - max(e["a"], a) >= 3]
 
 
 def prepare(root: Path, clips: list[str], step, captions: bool = True):
@@ -387,24 +467,6 @@ def laid(lay: OutputLayout, pr: ProbeResult, T: list[dict], side: list, tell) ->
         b.__exit__(None, None, None)
 
 
-def sorted_out(lay: OutputLayout, pr: ProbeResult, shots: list[dict], who: list[str]) -> list[str]:
-    """What the maker took from somewhere else, when the local AI is there to see it."""
-    from ..director.videos import thinker
-    from . import people, vision
-
-    open_, _ = thinker()
-    if not open_ or len(shots) < 2:
-        return who
-    vision.free()
-    free_gpu_memory()
-    try:
-        with open_() as b:
-            return people.taken(b, lay.source, pr, shots, who, lay.analysis / "pics")
-    except Exception as exc:
-        log.warning("nobody looked where the shots come from: %s", exc)
-        return who
-
-
 def look_at(lay: OutputLayout, pr: ProbeResult, tr: Optional[TranscriptResult], tell) -> dict:
     """Who is seen in every shot, what stands on the reel, and what kind of reel it is."""
     from . import overlay, people, plain, vision
@@ -415,7 +477,6 @@ def look_at(lay: OutputLayout, pr: ProbeResult, tr: Optional[TranscriptResult], 
     shots = load_study(lay.root)["shots"]
     said = [(w.text, w.start, w.end) for s in tr.segments for w in s.words] if tr else []
     who = people.who(lay.source, pr, shots, [(a, b) for _, a, b in said])
-    who = sorted_out(lay, pr, shots, who)
     tell(.1, "looking for text")
     M = plain.read(shots, who, said, pr.fps, pr.duration, *(p if p.is_file() else None for p in (lay.stems / "vocals.wav", lay.stems / "music.wav", lay.original_wav)))
     if M["style"] == "song":
@@ -446,18 +507,30 @@ def look_at(lay: OutputLayout, pr: ProbeResult, tr: Optional[TranscriptResult], 
 
 def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
     """The edit: which clip plays when, what is written and what is heard."""
-    from . import library, needs, people, plain, plan, taste, vision
+    from . import follow, library, needs, people, plain, plan, taste, vision
 
     M, root = made(lay.root), lay.root
     st = load_study(root)
+    slots = None if opts.slots is None else {int(k): v for k, v in opts.slots.items() if int(k) < len(st["shots"])}
     G = needs.group(st["shots"], M.get("who"))
     paths = {k: str(v) for k, v in library.clips().items()}
     row = lambda k: opts.assign.get(str(k), [])  # noqa: E731
     side = {n for k, g in enumerate(G) for n in g if row(k) == ["reel"] or not row(k) and usual(M, n)}
     assign = {n: [paths[c] for c in row(k) if c in paths] for k, g in enumerate(G) for n in g}
-    pr, sd, lib, ev, fixed, _ = ctx.run("clips", lambda: prepare(root, opts.clips, lambda i, n: ctx.progress_for("clips")(i / n, "")), fatal=True,
+    if slots is not None:
+        slots = {i: q for i, q in slots.items() if q["clip"] in paths}
+        if not slots:
+            raise ReelForgeError("None of your clips is on the timeline.", "Click a shot and put a clip on it.")
+        side = {i for i in range(len(st["shots"])) if i not in slots}
+        assign = {i: [paths[q["clip"]]] for i, q in slots.items()}
+        if M:  # the maker is heard in the shots that stay
+            M = {**M, "own": [i in side and bool(o or M.get("talked") and w == "me") for i, (o, w) in enumerate(zip(M["own"], M["who"]))], "who": ["other" if i in side else "me" for i in range(len(st["shots"]))]}
+    pr, sd, lib, ev, fixed, _ = ctx.run("clips", lambda: prepare(root, opts.clips if slots is None else list(dict.fromkeys(q["clip"] for q in slots.values())), lambda i, n: ctx.progress_for("clips")(i / n, "")), fatal=True,
                                         summarize=lambda r: (f"{len(r[2])} clips", None))
     fps, wh = round(pr.fps), (pr.width, pr.height)
+    if slots is not None and M and fixed and not any(not d.get("img") for d in texts_read(root, False)):  # a text was seen but not measured: older versions lost long lines
+        ctx.progress_for("clips")(1.0, "reading the text on the reel")
+        reel_texts(root)
     texts = texts_read(root)
     if M:  # what stands on the reel is measured and written by itself, not a caption
         T = texts_read(root, False)
@@ -466,6 +539,10 @@ def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
         flat = lambda t: re.sub(r"[^\w]", "", t.lower())  # noqa: E731
         whole = "".join(flat(d["t"]) for d in T)
         ev = [e for e in ev if not (len(flat(e["t"])) > 1 and flat(e["t"]) in whole)]
+    if slots is not None:
+        lost = [paths[q["clip"]] for q in slots.values() if paths[q["clip"]] not in lib]
+        if lost:
+            raise ReelForgeError(f"{Path(lost[0]).name} could not be read.", "Put another clip in its place.")
     caps = opts.captions if opts.captions is not None else bool(M.get("captions", not M))
     heard_ = _load(lay, "transcript", TranscriptResult)
     said = [(w.text, w.start, w.end) for s in heard_.segments for w in s.words] if heard_ else []
@@ -501,13 +578,44 @@ def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
             a, b = sd["shots"][i]["a"], sd["shots"][i]["b"]
             d["wipe"] = [[p[0] + (e["x"] - .5) * p[2], p[1] + (e["y"] - e["h"] * .6) * p[3], p[0] + (e["x"] + .5) * p[2], p[1] + (e["y"] + e["h"] * .6) * p[3], e["a"] / pr.fps, e["b"] / pr.fps]
                          for e in ev if e["a"] < b and e["b"] > a]
-    effects = opts.effects if opts.effects is not None else M.get("style", "song") == "song"
+    effects = opts.effects if opts.effects is not None else slots is None and M.get("style", "song") == "song"
+    placed = None
+    if slots is not None:
+        placed = []
+        for i, s in enumerate(sd["shots"]):
+            q = slots.get(i)
+            if q is None:
+                placed.append(None)
+                continue
+            ctx.progress_for("clips")(1.0, "finding the same moves in your clips")
+            free = q.get("follow", q.get("start") is None)  # not started where the user wants it
+            clip = lib[assign[i][0]]
+            pace = followed(root, s, q["clip"], Path(assign[i][0]), clip["dur"], pr.fps) if free else None
+            placed.append(moments(s, assign[i][0], clip, q.get("start") if not free or pace is None else None, pr.fps, aspect > 1.2, pace))
+        follow.free()
+        if mine:  # clips without speech lie over the voice, where they were put
+            M["who"] = ["me" if i in slots and assign[i][0] in mine[0] else "other" for i in range(len(sd["shots"]))]
+            for i in slots:
+                if assign[i][0] not in mine[0]:
+                    q = placed[i][0]
+                    sides[i] = {**plain.as_filmed(lib[q["src"]], q["src"], q["t"], q["face"], aspect, q["sp"]), "of": i, "chosen": True, **own_pace(q), **faded(sd["shots"][i])}
+        else:
+            ev = over(ev if effects else ev + fixed, [(sd["shots"][i]["a"], sd["shots"][i]["b"]) for i in sorted(slots)])
+            fixed = over(fixed, [(sd["shots"][i]["a"], sd["shots"][i]["b"]) for i in sorted(slots)])
     for d in sides.values():
         d["options"] = [{k: v for k, v in d.items() if k in TAKEN}]
 
     def build():
         if not mine and effects:
-            E = plan.make(sd, lib, ev if caps else [], fixed, fps, wh, lay.original_wav, True, {k: v for k, v in assign.items() if k not in side}, sides)
+            E = plan.make(sd, lib, ev if caps else [], fixed, fps, wh, lay.original_wav, True, {k: v for k, v in assign.items() if k not in side}, sides, placed)
+            for i, s in enumerate(E["shots"]):
+                if i not in sides:
+                    s.update(faded(sd["shots"][i]))
+                    q = placed[i][0] if placed and placed[i] else {}
+                    if q.get("pace") and s["src"] == str(q["src"]) and abs(s["t"] - q["t"]) < .01:
+                        s["pace"] = q["pace"]
+                        for o in s.get("options", [])[:1]:
+                            o["pace"] = q["pace"]
         else:
             E = dict(w=W, h=H, fps=fps, pic=pic, shots=[], words=[], clips="", matting=str(vision.matting_model()), punch=0.0, look=0.0, sfx=0.0, plain=True)
             if mine:
@@ -516,14 +624,14 @@ def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
                 E.update(shots=v["shots"], sound=v["sound"], level=float(min(.16, max(.07, M.get("voice") or .1))))
                 moment, words = v["moment"], v["said"]
             else:
-                picks = plan.choose(sd["shots"], lib, fps, taste.load(), {k: v for k, v in assign.items() if k not in side}, set(), aspect > 1.2, set(sides))
+                picks = placed or plan.choose(sd["shots"], lib, fps, taste.load(), {k: v for k, v in assign.items() if k not in side}, set(), aspect > 1.2, set(sides))
                 for i, s in enumerate(sd["shots"]):
                     if i in sides:
                         d = dict(sides[i])
                     else:
-                        opt = [plain.as_filmed(lib[q["src"]], q["src"], q["t"], q["face"], aspect, q["sp"]) for q in picks[i]]
-                        curve = s["curve"] if len(s["curve"]) > 2 and max(s["curve"]) - min(s["curve"]) > .03 else [0.0, 0.0]
-                        d = {**opt[0], "options": opt, "curve": plan.calm(curve, .12)}
+                        opt = [{**plain.as_filmed(lib[q["src"]], q["src"], q["t"], q["face"], aspect, q["sp"]), **own_pace(q)} for q in picks[i]]
+                        curve = s["curve"] if len(s["curve"]) > 2 and max(s["curve"]) - min(s["curve"]) > .03 and not s.get("still") else [0.0, 0.0]
+                        d = {**opt[0], "options": opt, "curve": plan.calm(curve, .12), **faded(s)}
                     E["shots"].append({**d, "end": s["b"]})
                 E["sound"] = [{"kind": "reel", "src": str(lay.original_wav), "t": 0.0, "at": 0.0, "dur": sd["n"] / fps}]
                 moment, words = (lambda t: t), None
@@ -563,7 +671,10 @@ def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
         for i in assign:  # a clip filmed for this shot is not swapped away
             if E["shots"][i]["src"] in assign[i]:
                 E["shots"][i]["chosen"] = True
-    (root / "choices.json").write_text(json.dumps({k: getattr(opts, k) for k in ("clips", "effects", "captions", "sound", "assign")}, ensure_ascii=False), encoding="utf-8")
+    if slots is not None:
+        E["placed"] = sorted(slots)
+        hide_private(E, set(lib))
+    (root / "choices.json").write_text(json.dumps({k: getattr(opts, k) for k in ("clips", "effects", "captions", "sound", "assign", "slots")}, ensure_ascii=False), encoding="utf-8")
     vision.free()
     return E
 
@@ -704,6 +815,9 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
 
     heard = _load(lay, "transcript", TranscriptResult)
     said = " ".join(w.text.strip() for s in heard.segments for w in s.words) if heard and not E.get("voice") else ""
+    shown = _load(lay, "ocr", OCRResult)
+    if not E.get("texts") and shown and shown.events:  # what is written on it says more than what is heard in a song
+        said = " ".join(dict.fromkeys(" ".join(e.text.split()) for e in shown.events))
     name = names.give(lay.root, E, said, name)
 
     def capcut():
@@ -731,7 +845,7 @@ def draft_of(root: Path) -> Optional[Path]:
 TRANSITIONS = ("flash", "whipl", "whipr", "whipu", "whipd", "zoomin", "zoomout", "spin", "burn", "blink", "mask")
 EFFECTS = ("pflash", "light", "spot", "depth")
 ZOOMS = {"none": [0.0, 0.0], "in": ("in", .07), "out": ("out", .07)}
-TAKEN = ("src", "t", "sp", "crop", "at", "look", "gain", "glow", "f", "native", "steady")
+TAKEN = ("src", "t", "sp", "pace", "hide", "crop", "at", "look", "gain", "glow", "f", "native", "steady")
 
 
 def edit_plan(E: dict, shots: list[dict], words: list[dict]) -> dict:

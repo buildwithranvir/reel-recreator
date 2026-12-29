@@ -24,8 +24,8 @@ There are two tools in it:
 | | Recreator | Editor |
 |---|---|---|
 | **For** | Reels with cuts, text and side clips | Reels with motion graphics and screen recordings as well |
-| **Your clips** | Stand wherever the creator is seen | The same |
-| **The reel's side clips** | Come along at their moment, with their own sound if they had one. In a reel cut to a song only the ones you choose | The same |
+| **Your clips** | Stand on the shots you choose | Stand wherever the creator is seen |
+| **The reel's side clips** | Every shot you leave alone stays as it is | Come along at their moment, with their own sound if they had one |
 | **Text and pictures on the screen** | Written again in the same place, letters and colours. Captions only if the reel has them | The same |
 | **Cuts, zooms, transitions, song** | As in the reel | As in the reel, set to what you say |
 | **Graphics, logos, app windows** | Small pictures beside the text | Drawn again, or invented for what you say |
@@ -55,7 +55,7 @@ flowchart TB
 ## Contents
 
 - [How to use it](#how-to-use-it)
-- [The Recreator](#the-recreator): [whose shot is it](#whose-shot-is-it), [text on the screen](#text-on-the-screen), [finding cuts](#finding-fast-cuts), [the shot list](#the-shot-list), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [changes in your words](#telling-it-what-to-change)
+- [The Recreator](#the-recreator): [your clips on the timeline](#your-clips-on-the-timeline), [text on the screen](#text-on-the-screen), [finding cuts](#finding-fast-cuts), [planning an edit](#planning-the-edit), [checking its own work](#checking-its-own-work), [changes in your words](#telling-it-what-to-change)
 - [The Editor](#the-editor)
 - [Training](#training)
 - [Separate the layers](#separate-the-layers)
@@ -70,7 +70,7 @@ flowchart TB
 
 | Page | What it is for |
 |---|---|
-| **Recreate a reel** | The Recreator: drop a reel, see what it needs, add your clips, get your edit |
+| **Recreate a reel** | The Recreator: drop a reel, put your clips on its timeline, get your edit |
 | **My videos** | The Editor: choose a reel, add your clips and recordings, press one button |
 | **My brand** | Your name, colours and logo. They stand where the creator's stood |
 | **Training** | One place for example reels. Both tools train on them |
@@ -112,17 +112,21 @@ flowchart TB
     class T store
 ```
 
-### Whose shot is it
+### Your clips on the timeline
 
-Most reels mix the creator's own shots with clips of others. Faces are compared between shots, and voices too, so each shot is one of three:
+The page **Add clips** shows the whole reel, cut into its shots, on a timeline that plays. Every shot is the reel's own until you put a clip on it. Black screens and film scenes stay where they are.
 
-| Shot | What stands there in your reel |
+| You do | What happens |
 |---|---|
-| The creator | Your clip |
-| Somebody else, often with their own sound | That clip, with its sound |
-| Something else: a screen, a scene, a product | That clip, under your voice |
+| Click a shot, or drop a video on it | Your clip stands there, and the timeline plays with it |
+| Move *Start of my clip* | Your clip plays from there. *Find the best part again* undoes it |
+| *Back to the reel's clip* | The shot is the reel's again |
 
-Each one can be switched on the page **Add clips**: *Use my clip* or *Use the reel's clip*.
+**You move when the reel moves.** A small model on your computer follows the head, shoulders and hands in the reel and in your clip. If you act the same thing, your hands go up when the hands in the reel go up, and the waiting before, after and in between is left out. For a hand on a keyboard or a thing on a table the movement in the picture is compared instead. If the clip does not have the move, its best part is taken: sharp, the right way up, close to what the reel shows. When you move the slider, your clip plays from there at its own speed.
+
+A fade through black is measured and laid over your clip as well, and the cut goes to the black frame, so nothing of the shot you replaced shines through. An email address on a screen that you filmed is blurred.
+
+A clip shorter than its shot is slowed down, to half speed at most. A shot of the reel in which somebody talks keeps its sound.
 
 ### Text on the screen
 
@@ -151,10 +155,6 @@ flowchart LR
     class K go
     class V,C,N,F,D,M,X step
 ```
-
-### The shot list
-
-Every shot becomes a CLIP fingerprint. Shots that look alike are one scene, so a reel with 19 shots may only need 13 scenes. Each scene is named by what is in it ("hands on the keyboard", "you in a car") and compared with your clips. Scenes on screen for a blink are marked optional.
 
 ### Planning the edit
 
@@ -471,7 +471,7 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 
 Only use reels, songs and clips you have the right to use. That includes recordings and openings taken over from the reel. A link is downloaded only when you paste it.
 
-Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only. The line icons in the motion graphics are Lucide (ISC, see `src/reelforge/director/motion/LICENSES.txt`), the logos are from Simple Icons (CC0; the logos stay their owners' trademarks).
+Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; the body model comes with torchvision (BSD-3-Clause); PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only. The line icons in the motion graphics are Lucide (ISC, see `src/reelforge/director/motion/LICENSES.txt`), the logos are from Simple Icons (CC0; the logos stay their owners' trademarks).
 
 ---
 
