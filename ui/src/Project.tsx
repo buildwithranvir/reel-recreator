@@ -4,6 +4,7 @@ import {
   netError,
   type ApiErrorBody,
   type Clip,
+  type Goes,
   type Job,
   type Plan,
   type ReelText,
@@ -13,6 +14,7 @@ import {
   type Ways,
   type WordChange,
 } from "./api";
+import { Ask as AskDone, type Answer } from "./editor/Done";
 import Problem from "./components/Problem";
 import ReportCard from "./components/ReportCard";
 import Top from "./components/Top";
@@ -462,6 +464,15 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
   const [original, setOriginal] = useState(false);
   const [note, setNote] = useState("");
   const [called, setCalled] = useState<string | null>(null);
+  const [goes, setGoes] = useState<Goes | null>(null);
+  function finish(y: Answer) {
+    setGoes(null);
+    act(async () => {
+      document.querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); }); // a film that plays cannot be deleted
+      await api.jobDone(id, { ...y, name: called ?? "" });
+      location.hash = "#/";
+    });
+  }
 
   useEffect(() => {
     api
@@ -729,6 +740,14 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
               <p role="status" className="mt-2 text-soft empty:hidden">
                 {note}
               </p>
+              <div className="mt-5 flex flex-wrap gap-2 border-t-2 border-line pt-5">
+                <button type="button" className="btn" disabled={busy || active} data-testid="reel-done" onClick={() => act(() => api.jobGoes(id).then(setGoes))}>
+                  This project is done
+                </button>
+                <a className="btn" href="#/">Make a new reel</a>
+              </div>
+              <p className="mt-2 text-soft">Done deletes its files and frees the room. What the tool learned stays.</p>
+              {goes && <AskDone v={{ name: called || job.title || "This reel" }} x={goes} close={() => setGoes(null)} go={finish} />}
               {fixed > 0 && (
                 <p className="mt-4 text-soft">
                   It checked its own work and fixed {fixed}{" "}

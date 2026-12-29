@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Goes, type MadeVideo } from "../api";
 import type { Act } from "./bits";
 
-type Answer = { save: boolean; capcut: boolean; originals: boolean };
+export type Answer = { save: boolean; capcut: boolean; originals: boolean };
 
-const room = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+export const room = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
 /** Ends a project: its files go, what was learned stays. */
 export default function Done({ v, act, busy, letGo, back, tell }: { v: MadeVideo; act: Act; busy: boolean; letGo: () => void; back: () => void; tell: (t: string) => void }) {
@@ -26,7 +26,7 @@ export default function Done({ v, act, busy, letGo, back, tell }: { v: MadeVideo
   );
 }
 
-function Ask({ v, x, close, go }: { v: MadeVideo; x: Goes; close: () => void; go: (y: Answer) => void }) {
+export function Ask({ v, x, close, go }: { v: { name: string }; x: Goes; close: () => void; go: (y: Answer) => void }) {
   const box = useRef<HTMLDialogElement>(null);
   const [save, setSave] = useState(x.finished && !x.saved);
   const [capcut, setCapcut] = useState(true);
@@ -42,12 +42,12 @@ function Ask({ v, x, close, go }: { v: MadeVideo; x: Goes; close: () => void; go
   return (
     <dialog ref={box} onClose={close} aria-labelledby="done-h" data-testid="done-ask" className="m-auto max-h-[88vh] w-[min(560px,calc(100vw-32px))] overscroll-contain rounded-3xl bg-white p-6 text-ink backdrop:bg-black/60">
       <h2 id="done-h" className="title [overflow-wrap:anywhere]">Is “{v.name}” done?</h2>
-      <p className="mt-3">{x.versions > 1 ? x.versions === 2 ? "Both versions" : `All ${x.versions} versions` : "The video"}, the working files and the posting texts are deleted{x.clips ? `, and ${x.clips === 1 ? "its clip leaves" : `its ${x.clips} clips leave`} the list` : ""}. This cannot be undone.</p>
+      <p className="mt-3">{x.versions > 1 ? x.versions === 2 ? "Both versions" : `All ${x.versions} versions` : "The video"}, its working files and texts are deleted{x.clips ? `, and ${x.clips === 1 ? "its clip leaves" : `its ${x.clips} clips leave`} the list` : ""}. This cannot be undone.</p>
       <p className="mt-2 font-semibold">What the tool learned from it stays.</p>
       <div className="mt-4 grid gap-2">
         {x.finished && (x.saved ? <p className="text-soft">The finished reel is on your desktop in “Finished Reel” and stays there.</p> : tick(save, setSave, "Save the finished reel first", "On your desktop, in the folder “Finished Reel”. Without this it is gone."))}
         {x.capcut_bytes > 0 && tick(capcut, setCapcut, `Delete it from CapCut too (${room(x.capcut_bytes)})`, [x.drafts.length ? `The project ${x.drafts.map((n) => `“${n}”`).join(", ")}.` : "", x.exports.length ? `From your folder “CapCut Projects”: ${x.exports.join(", ")}.` : "", "Close CapCut first."].filter(Boolean).join(" "))}
-        {x.originals > 0 && tick(originals, setOriginals, `Move ${x.originals === 1 ? "the video" : `the ${x.originals} videos`} it was made from to the recycle bin (${room(x.original_bytes)})`, `Your recordings and the sample reel, from ${x.folders.join(" and ")}. The room is free once you empty the bin.`)}
+        {x.originals > 0 && tick(originals, setOriginals, `Move ${x.originals === 1 ? "the video" : `the ${x.originals} videos`} it was made from to the recycle bin (${room(x.original_bytes)})`, `Your own files, from ${x.folders.join(" and ")}. The room is free once you empty the bin.`)}
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
         <button type="button" className="btn h-12" autoFocus onClick={() => box.current?.close()}>Not yet</button>

@@ -521,6 +521,8 @@ export const api = {
   adopt: (id: string) => rf(`/api/jobs/${id}/adopt`, { method: "POST" }).then((r) => handle<{ id: string }>(r)),
   cancel: (id: string) => rf(`/api/jobs/${id}/cancel`, { method: "POST" }).then((r) => handle<Ok>(r)),
   remove: (id: string) => rf(`/api/jobs/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
+  jobGoes: (id: string) => rf(`/api/jobs/${id}/done`, soon()).then((r) => handle<Goes>(r)),
+  jobDone: (id: string, x: { save: boolean; capcut: boolean; originals: boolean; name: string }) => rf(`/api/jobs/${id}/done`, json("POST", x)).then((r) => handle<{ freed: number; left: number }>(r)),
   saveFinished: (id: string, name: string) => rf(`/api/jobs/${id}/desktop`, json("POST", { name })).then((r) => handle<{ name: string }>(r)),
   openCapcut: (id: string) => rf(`/api/jobs/${id}/open-capcut`, { method: "POST" }).then((r) => handle<Ok & { draft: string }>(r)),
   clips: () => rf("/api/clips").then((r) => handle<Clip[]>(r)),

@@ -278,6 +278,21 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
         store.update(jid, title=name)
         return {"name": (await run_in_threadpool(hand.save, root / "final.mp4", name, hand.finished())).stem}
 
+    @app.get("/api/jobs/{jid}/done")
+    def what_goes(jid: str) -> dict[str, Any]:
+        from ..editor import ending
+
+        return ending.plan(job_or_404(jid), store.list())
+
+    @app.post("/api/jobs/{jid}/done")
+    async def reel_done(jid: str, request: Request) -> dict[str, int]:
+        from ..editor import ending, names
+
+        x = await request.json()
+        if x.get("name") and job_or_404(jid).get("out_dir"):
+            names.keep(layout_of(job_or_404(jid)).root, str(x["name"])[:200])
+        return await run_in_threadpool(ending.finish, worker, job_or_404(jid), store.list(), x.get("save") is True, x.get("capcut") is True, x.get("originals") is True)
+
     @app.post("/api/jobs/{jid}/open-capcut")
     def open_capcut(jid: str) -> dict[str, Any]:
         """Install the job's CapCut draft (again) and start CapCut, where it is listed under Projects."""

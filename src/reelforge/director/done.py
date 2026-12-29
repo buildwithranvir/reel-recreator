@@ -3,6 +3,7 @@ in knowledge.json, in the school folder and in the measured reel, and none of th
 from __future__ import annotations
 
 import ctypes
+import filecmp
 import logging
 import os
 import re
@@ -48,10 +49,10 @@ def _films(vid: str) -> dict[str, Path]:
 def _saved(films: list[Path]) -> bool:
     """Every one of them lies in the folder of finished reels."""
     try:
-        there = [f.stat() for f in (hand.desktop() / FINISHED).glob("*.mp4")]
+        there = list((hand.desktop() / FINISHED).glob("*.mp4"))
+        return bool(films) and all(any(t.stat().st_size == f.stat().st_size and filecmp.cmp(t, f, shallow=False) for t in there) for f in films)
     except (OSError, ReelForgeError):
         return False
-    return all(any(t.st_size == f.stat().st_size and abs(t.st_mtime - f.stat().st_mtime) < 2 for t in there) for f in films) and bool(films)
 
 
 def _parts(vid: str) -> dict:
