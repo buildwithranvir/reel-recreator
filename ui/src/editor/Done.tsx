@@ -14,7 +14,7 @@ export default function Done({ v, act, busy, letGo, back, tell }: { v: MadeVideo
     letGo();
     setGoes(null);
     act(api.videoDone(v.id, y).then(
-      (r) => tell(`“${v.name}” is done. ${r.freed ? `${room(r.freed)} are free again, and what` : "What"} the tool learned from it stays.${r.left ? ` ${r.left === 1 ? "One recording" : `${r.left} recordings`} could not go to the recycle bin and stayed in the folder.` : ""}`),
+      (r) => tell(`“${v.name}” is done. ${r.freed ? `${room(r.freed)} are free again, and what` : "What"} the tool learned from it stays.${r.left ? ` ${r.left === 1 ? "One file" : `${r.left} files`} could not go to the recycle bin and stayed where ${r.left === 1 ? "it was" : "they were"}.` : ""}`),
       (e) => { back(); throw e; },
     ));
   }
@@ -29,8 +29,8 @@ export default function Done({ v, act, busy, letGo, back, tell }: { v: MadeVideo
 function Ask({ v, x, close, go }: { v: MadeVideo; x: Goes; close: () => void; go: (y: Answer) => void }) {
   const box = useRef<HTMLDialogElement>(null);
   const [save, setSave] = useState(x.finished && !x.saved);
-  const [capcut, setCapcut] = useState(false);
-  const [originals, setOriginals] = useState(false);
+  const [capcut, setCapcut] = useState(true);
+  const [originals, setOriginals] = useState(true);
   useEffect(() => box.current?.showModal(), []);
   const free = x.bytes + (capcut ? x.capcut_bytes : 0);
   const tick = (on: boolean, set: (on: boolean) => void, name: string, text: string) => (
@@ -45,9 +45,9 @@ function Ask({ v, x, close, go }: { v: MadeVideo; x: Goes; close: () => void; go
       <p className="mt-3">{x.versions > 1 ? x.versions === 2 ? "Both versions" : `All ${x.versions} versions` : "The video"}, the working files and the posting texts are deleted{x.clips ? `, and ${x.clips === 1 ? "its clip leaves" : `its ${x.clips} clips leave`} the list` : ""}. This cannot be undone.</p>
       <p className="mt-2 font-semibold">What the tool learned from it stays.</p>
       <div className="mt-4 grid gap-2">
-        {x.finished && (x.saved ? <p className="text-soft">The finished reel is on your desktop and stays there.</p> : tick(save, setSave, "Save the finished reel to my desktop first", "It is not there yet. Without this it is gone."))}
-        {x.capcut_bytes > 0 && tick(capcut, setCapcut, `Also delete what CapCut plays (${room(x.capcut_bytes)})`, "Only when you are finished in CapCut: the project there shows no picture afterwards.")}
-        {x.originals > 0 && tick(originals, setOriginals, `Also move my ${x.originals === 1 ? "recording" : `${x.originals} recordings`} to the recycle bin (${room(x.original_bytes)})`, `From ${x.folders.join(" and ")}. The room is free once you empty the bin.`)}
+        {x.finished && (x.saved ? <p className="text-soft">The finished reel is on your desktop in “Finished Reel” and stays there.</p> : tick(save, setSave, "Save the finished reel first", "On your desktop, in the folder “Finished Reel”. Without this it is gone."))}
+        {x.capcut_bytes > 0 && tick(capcut, setCapcut, `Delete it from CapCut too (${room(x.capcut_bytes)})`, [x.drafts.length ? `The project ${x.drafts.map((n) => `“${n}”`).join(", ")}.` : "", x.exports.length ? `From your folder “CapCut Projects”: ${x.exports.join(", ")}.` : "", "Close CapCut first."].filter(Boolean).join(" "))}
+        {x.originals > 0 && tick(originals, setOriginals, `Move ${x.originals === 1 ? "the video" : `the ${x.originals} videos`} it was made from to the recycle bin (${room(x.original_bytes)})`, `Your recordings and the sample reel, from ${x.folders.join(" and ")}. The room is free once you empty the bin.`)}
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
         <button type="button" className="btn h-12" autoFocus onClick={() => box.current?.close()}>Not yet</button>

@@ -33,9 +33,9 @@ def desktop() -> Path:
     return p
 
 
-def save(film: Path, name: str) -> Path:
-    """A copy on the desktop. Nothing that is there is ever replaced; the same video is not put there twice."""
-    folder, stem = desktop(), post.named(name) or "My reel"
+def save(film: Path, name: str, folder: Path | None = None) -> Path:
+    """A copy on the desktop, or in a folder. Nothing that is there is ever replaced; the same video is not put there twice."""
+    folder, stem = folder or desktop(), post.named(name) or "My reel"
     n = 1
     while (to := folder / f"{stem}{f' ({n})' if n > 1 else ''}.mp4").exists():
         if to.stat().st_size == film.stat().st_size and abs(to.stat().st_mtime - film.stat().st_mtime) < 2:

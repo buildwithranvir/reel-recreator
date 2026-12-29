@@ -342,7 +342,7 @@ export interface MadeVideo {
   copied?: { matched: number; lines: number; same: Record<string, number> } | null;
 }
 /** What goes when a project is done. */
-export type Goes = { versions: number; bytes: number; clips: number; originals: number; original_bytes: number; folders: string[]; capcut_bytes: number; finished: boolean; saved: boolean };
+export type Goes = { versions: number; bytes: number; clips: number; originals: number; drafts: string[]; exports: string[]; original_bytes: number; folders: string[]; capcut_bytes: number; finished: boolean; saved: boolean };
 export type PostKind = "captions" | "titles" | "descriptions";
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
 export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }

@@ -167,6 +167,23 @@ def install_capcut_draft(draft: Path, root: Optional[Path] = None) -> Path:
     return dest
 
 
+def forget(root: Path, gone: list[Path]) -> None:
+    """Takes projects that were deleted out of CapCut's list. CapCut must be closed: it writes the list again when it ends."""
+    p = root / "root_meta_info.json"
+    if not p.is_file():
+        return
+    data = json.loads(p.read_text(encoding="utf-8"))
+    names = {os.path.normcase(os.path.abspath(g)) for g in gone}
+    store = [d for d in data.get("all_draft_store", []) if os.path.normcase(os.path.abspath(d.get("draft_fold_path") or ".")) not in names]
+    if len(store) == len(data.get("all_draft_store", [])):
+        return
+    shutil.copy2(p, p.with_name("root_meta_info.reelforge-backup.json"))
+    data["all_draft_store"], data["draft_ids"] = store, len(store)
+    half = p.with_suffix(".part")
+    half.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    half.replace(p)
+
+
 def _register(root: Path, dest: Path, meta: dict) -> None:
     p = root / "root_meta_info.json"
     data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}  # unreadable: raise, never overwrite it

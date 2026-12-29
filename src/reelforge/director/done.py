@@ -5,14 +5,18 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import re
 import shutil
 from pathlib import Path
 
 from ..errors import ReelForgeError
+from ..ingest import VIDEO_EXTS
 from ..paths import reelforge_home
-from . import fresh, hand, learn, shelf, videos
+from ..writers import capcut as writer
+from . import fresh, hand, post, shelf, videos
 
 log = logging.getLogger(__name__)
+FINISHED, EXPORTS = "Finished Reel", "CapCut Projects"  # two folders on the desktop: what is ready to post, and what CapCut exports
 
 
 def size(p: Path) -> int:
@@ -42,9 +46,9 @@ def _films(vid: str) -> dict[str, Path]:
 
 
 def _saved(films: list[Path]) -> bool:
-    """Every one of them lies on the desktop."""
+    """Every one of them lies in the folder of finished reels."""
     try:
-        there = [f.stat() for f in hand.desktop().glob("*.mp4")]
+        there = [f.stat() for f in (hand.desktop() / FINISHED).glob("*.mp4")]
     except (OSError, ReelForgeError):
         return False
     return all(any(t.st_size == f.stat().st_size and abs(t.st_mtime - f.stat().st_mtime) < 2 for t in there) for f in films) and bool(films)
@@ -64,19 +68,49 @@ def _parts(vid: str) -> dict:
     return {"group": group, "every": every, "clips": clips, "reels": [r for r in shelf.REELS.items() if r["id"] in reels]}
 
 
+def _in_capcut(q: dict) -> tuple[list[Path], list[Path]]:
+    """The CapCut projects that play a film of this project, and what was exported from them into the folder on the desktop."""
+    root = writer.capcut_drafts_root()
+    try:
+        box = hand.desktop() / EXPORTS
+    except ReelForgeError:
+        box = None
+    box = box if box and box.is_dir() else None
+    media = [f"capcut_media/{k}/" for k in q["group"]]
+    drafts = []
+    for p in [p for r in (root, box) if r for p in r.iterdir() if p.is_dir()]:
+        for f in ("draft_meta_info.json", "draft_content.json"):
+            try:
+                text = re.sub(r"[\\\\/]+", "/", (p / f).read_text(encoding="utf-8", errors="ignore"))
+            except OSError:
+                continue
+            if any(m in text for m in media):
+                drafts.append(p)
+                break
+    names = {n.lower() for n in [*(post.named(q["every"][k].get("name") or "") for k in q["group"]), *(p.name for p in drafts)] if n}
+    since = min(q["every"][k].get("made") or 0 for k in q["group"])
+    films = [f for f in (box.iterdir() if box else []) if f.is_file() and f.suffix.lower() in VIDEO_EXTS and f.stat().st_mtime >= since
+             and (f.stem.lower() in names or re.sub(r"\s*\(\d+\)$", "", f.stem.lower()) in names)]
+    return drafts, films
+
+
 def plan(vid: str) -> dict:
     """What would go, for the question on the page."""
     q, there = _parts(vid), list(_films(vid).values())
     copies = [c for c in q["clips"] if _ours(shelf.CLIPS, c["path"])]
     mine = [c for c in q["clips"] if c not in copies]
-    films = [r for r in q["reels"] if _ours(shelf.REELS, r["path"]) and learn.studied(r)]
+    films = [r for r in q["reels"] if _ours(shelf.REELS, r["path"])]
+    mine += [r for r in q["reels"] if r not in films and Path(r["path"]).is_file()]
+    drafts, exports = _in_capcut(q)
     return {"versions": len(q["group"]), "bytes": sum(size(videos.root() / k) for k in q["group"]) + sum(size(Path(c["path"])) for c in [*copies, *films]),
-            "clips": len(q["clips"]), "originals": len(mine), "original_bytes": sum(size(Path(c["path"])) for c in mine),
-            "folders": sorted({str(Path(c["path"]).parent) for c in mine}), "capcut_bytes": sum(size(_media(k)) for k in q["group"]), "finished": bool(there), "saved": _saved(there)}
+            "clips": len(q["clips"]), "originals": len(mine), "drafts": sorted(p.name for p in drafts), "exports": sorted(f.name for f in exports), "original_bytes": sum(size(Path(c["path"])) for c in mine),
+            "folders": sorted({str(Path(c["path"]).parent) for c in mine}), "capcut_bytes": sum(size(p) for p in [*drafts, *exports, *(_media(k) for k in q["group"])]), "finished": bool(there), "saved": _saved(there)}
 
 
 def to_bin(files: list[Path]) -> int:
     """Into the recycle bin, never past it. Returns how many could not be moved."""
+    if not files:
+        return 0
     if os.name != "nt":
         raise ReelForgeError("Your recordings can only be moved to the recycle bin on Windows.", "Delete them yourself.")
 
@@ -97,14 +131,20 @@ def to_bin(files: list[Path]) -> int:
 
 
 def finish(maker: videos.Maker, vid: str, save: bool = False, capcut: bool = False, originals: bool = False) -> dict:
-    """save: the finished film goes to the desktop first. capcut: also the film a CapCut project plays from. originals: the user's own recordings go to the recycle bin."""
+    """save: the finished film goes to its folder on the desktop first. capcut: also the CapCut projects of it, what they play and what was exported.
+    originals: the user's own recordings and the sample reel go to the recycle bin."""
     q = _parts(vid)
     if set((maker.now or "").split()) & set(q["group"]):  # not what its file says: that still says so when the computer was switched off on the way
         raise ReelForgeError("This project is being worked on right now.", "Stop it first, or wait until it is done.")
     vid = q["group"][0]
+    drafts, exports = _in_capcut(q) if capcut else ([], [])
+    if drafts and writer.capcut_running():
+        raise ReelForgeError("CapCut is open.", "Close CapCut, then press the button again.")
     if save:  # when this does not work nothing at all is deleted
-        for s in _films(vid):
-            maker.to_desktop(vid, s)
+        to = hand.desktop() / FINISHED
+        to.mkdir(exist_ok=True)
+        for f in _films(vid).values():
+            hand.save(f, q["every"][vid]["name"], to)
     media = {k: _media(k) for k in q["group"]}
     freed = 0
     for k in [*q["group"][1:], vid]:  # the one that is shown goes last: if something is still open, the project can be ended again
@@ -115,16 +155,19 @@ def finish(maker: videos.Maker, vid: str, save: bool = False, capcut: bool = Fal
             n = size(media[k])
             shutil.rmtree(media[k], ignore_errors=True)
             freed += n - size(media[k]) if media[k].exists() else n
-    left = 0
+    left = to_bin([*drafts, *exports])
+    if gone := [p for p in drafts if not p.exists()]:
+        writer.forget(gone[0].parent if (gone[0].parent / "root_meta_info.json").is_file() else writer.capcut_drafts_root() or gone[0].parent, gone)
     if originals:
-        left = to_bin([Path(c["path"]) for c in q["clips"] if not _ours(shelf.CLIPS, c["path"]) and Path(c["path"]).is_file()])
+        own = [(shelf.CLIPS, c) for c in q["clips"]] + [(shelf.REELS, r) for r in q["reels"]]
+        left += to_bin([Path(x["path"]) for s, x in own if not _ours(s, x["path"]) and Path(x["path"]).is_file()])
     for c in q["clips"]:
         ours, n = _ours(shelf.CLIPS, c["path"]), size(Path(c["path"]))
         shelf.CLIPS.remove(c["id"])
         freed += n if ours and not Path(c["path"]).exists() else 0
     for r in q["reels"]:  # its place in the list stays: how it is edited is read from there for the next video
         shelf.REELS._change(r["id"], done=True)  # but it is not offered for a new one
-        if _ours(shelf.REELS, r["path"]) and learn.studied(r):
+        if _ours(shelf.REELS, r["path"]):
             n = size(Path(r["path"]))
             try:
                 Path(r["path"]).unlink(missing_ok=True)

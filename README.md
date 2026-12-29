@@ -91,7 +91,7 @@ Put all clips in together: you talking, extra shots, screen recordings. They are
 |---|---|
 | **Save to my desktop** | The video, named after its subject. Nothing on your desktop is replaced |
 | **Open in CapCut** | A project with every cut as its own clip. In a talking reel the subtitles are text you can change . It is made ready in the background right after the reel; close CapCut before you press the button |
-| **This project is done** | Deletes the project's videos, working files and texts, and shows how much room that frees. What was learned from it stays, and so do your own recordings, unless you tick them for the recycle bin |
+| **This project is done** | Deletes the project's videos, working files and texts, and shows how much room that frees. What was learned from it stays, and the finished reel lies in the folder Finished Reel on your desktop. Its CapCut projects, what you exported into the folder CapCut Projects, your recordings and the sample go to the recycle bin; untick what you want to keep |
 | **Keep Version 2** | When a reel was made more than once, all versions are listed. The one you keep stays, the others are deleted. Your clips are not touched |
 | **Write new ones** | New captions, titles and descriptions, written from what you say. Numbers, links and promises that are not in your script are thrown out |
 
