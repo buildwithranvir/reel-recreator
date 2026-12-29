@@ -29,6 +29,7 @@ import Live from "./editor/Live";
 import Loops from "./editor/Loops";
 import { Away } from "./editor/bits";
 import { Tabs } from "./editor/TheAI";
+import { steadily } from "./steady";
 
 const STATE: Record<string, string> = {
   waiting: "Waiting",
@@ -69,8 +70,7 @@ export default function Train() {
   );
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, 2000);
-    return () => window.clearInterval(timer);
+    return steadily(load, 2000);
   }, [load]);
 
   async function add(files: File[], where: "reels" | "clips") {

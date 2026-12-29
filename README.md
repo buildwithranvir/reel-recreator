@@ -27,7 +27,9 @@ Give it a reel you like and your own clips. It builds that reel again, with you 
 
 It can also [take a reel apart](#separate-the-layers): music, vocals, editable captions and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft.
 
-The creator's face, voice, footage, @name and own logo never go into your video. Everything runs on your own computer: no video is uploaded anywhere.
+The finished reel gets a name of its own, 10 captions, 10 YouTube titles and 10 YouTube descriptions in the language you speak, with a little humour and emojis, and goes to your desktop or into CapCut with one button.
+
+The creator's face, voice, @name and own logo stay out of your lines. Recordings and an opening that the reel itself shows are used as they are, and the page tells you where. Everything runs on your own computer: no video is uploaded anywhere.
 
 ```mermaid
 flowchart TB
@@ -79,8 +81,18 @@ Put all clips in together: you talking, extra shots, screen recordings. They are
 | **Read the reel** | Cards, logos, windows and subtitles are found by comparing frames. Place, size, round corners, colours, typeface, and how each one arrives and leaves are measured |
 | **Match the words** | A language model on your computer pairs your sentences with the reel's. Something shown on a word appears when you say that word |
 | **Draw it again** | Cards and subtitles are drawn new in the measured place. Tool logos are cut out of the reel, also when you never say the name |
-| **Fill the screens** | Where the reel shows an app, your own screen recording stands in the same window. Without one, a graphic is invented and you are told what to film |
+| **Fill the screens** | Your own screen recording stands in the reel's window. Without one, the recording is taken from the reel and placed on the line of yours that it fits |
+| **Talking reels** | A reel with a speaker, a window and titles keeps that build: subtitles in two colours in its own letters, moved clear of the window and of your face |
 | **Compare** | Each copied thing is laid next to the original and gets a likeness from 0 to 100, shown on the page |
+
+**When it is done**
+
+| Button | What happens |
+|---|---|
+| **Save to my desktop** | The video, named after its subject. Nothing on your desktop is replaced |
+| **Open in CapCut** | A project with every cut as its own clip. In a talking reel the subtitles are text you can change . It is made ready in the background right after the reel; close CapCut before you press the button |
+| **Keep Version 2** | When a reel was made more than once, all versions are listed. The one you keep stays, the others are deleted. Your clips are not touched |
+| **Write new ones** | New captions, titles and descriptions, written from what you say. Numbers, links and promises that are not in your script are thrown out |
 
 Prices and numbers that you did not say are marked for you to check. If you talk about something quite different, only order and look are followed.
 
@@ -388,6 +400,10 @@ flowchart TB
 |---|---|
 | `src/reelforge/director/pattern.py` | Measures what is laid over a reel: cards, logos, windows, subtitles |
 | `src/reelforge/director/like.py` | Matches your words to the reel's, places everything, measures the likeness |
+| `src/reelforge/director/seen.py`, `talk.py` | Reads a talking reel (windows, titles, two-colour subtitles) and builds it with your lines |
+| `src/reelforge/director/borrow.py` | Takes the recordings over from the reel |
+| `src/reelforge/director/post.py` | Name, captions, titles and descriptions |
+| `src/reelforge/director/hand.py` | To the desktop, or into CapCut |
 | `src/reelforge/director/make.py` | From raw clips to a finished video |
 | `src/reelforge/director/motion/` | Draws the motion graphics |
 | `src/reelforge/director/train.py` | Training of the designer, in loops |
@@ -423,7 +439,7 @@ cd ui && npm run test:e2e       # the whole app in a real browser
 
 ## Use it fairly
 
-Only use reels, songs and clips you have the right to use. A link is downloaded only when you paste it.
+Only use reels, songs and clips you have the right to use. That includes recordings and openings taken over from the reel. A link is downloaded only when you paste it.
 
 Models and libraries keep their own licences: Demucs, Whisper, TransNetV2, beat_this and CLIP are MIT; PaddleOCR and EasyOCR are Apache-2.0; Robust Video Matting is GPL-3.0; ProPainter is for non-commercial use only. The line icons in the motion graphics are Lucide (ISC, see `src/reelforge/director/motion/LICENSES.txt`), the logos are from Simple Icons (CC0; the logos stay their owners' trademarks).
 

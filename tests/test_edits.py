@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from reelforge.director import assemble, edits, invent, learn, make, motion, polish
+from reelforge.director import assemble, edits, invent, learn, make, post, motion, polish
 from reelforge.director.listen import Heard, Said
 from reelforge.errors import ReelForgeError
 from tests.test_direct import words
@@ -57,6 +57,7 @@ def work(tmp_path, monkeypatch):
     made = {"new": 0, "changed": [], "film": 0}
     monkeypatch.setattr(make, "hear", lambda *a: [talk()])
     monkeypatch.setattr(make, "check_words", lambda *a: [])
+    monkeypatch.setattr(post, "texts", lambda *a: {"titles": ["a title"], "captions": [], "descriptions": []})
 
     def fake_invent(*a, **k):
         made["new"] += 1

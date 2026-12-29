@@ -171,6 +171,27 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     def frame(vid: str, clip: int, at: float) -> FileResponse:
         return FileResponse(maker.frame(vid, clip, at), media_type="image/jpeg", headers={"cache-control": "max-age=86400"})
 
+    @app.post("/api/director/videos/{vid}/desktop")
+    def to_desktop(vid: str, shape: str = "tall") -> dict[str, str]:
+        return {"name": maker.to_desktop(vid, shape)}
+
+    @app.post("/api/director/videos/{vid}/capcut")
+    def to_capcut(vid: str, shape: str = "tall") -> dict[str, str]:
+        return {"name": maker.to_capcut(vid, shape)}
+
+    @app.post("/api/director/videos/{vid}/texts")
+    def write_texts(vid: str) -> dict[str, list[str]]:
+        return maker.write(vid)
+
+    @app.post("/api/director/videos/{vid}/keep")
+    async def keep_one(vid: str, request: Request) -> dict[str, int]:
+        return await run_in_threadpool(maker.keep, vid, [str(x) for x in (await request.json()).get("others") or []])
+
+    @app.post("/api/director/videos/{vid}/name")
+    async def rename(vid: str, request: Request) -> dict[str, bool]:
+        maker.rename(vid, str((await request.json()).get("name") or "")[:200])
+        return {"ok": True}
+
     @app.post("/api/director/videos/{vid}/{what}")
     def go(vid: str, what: str) -> dict[str, bool]:
         if what not in ("start", "stop"):
@@ -181,7 +202,7 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.get("/api/director/videos/{vid}/{shape}.mp4")
     def watch(vid: str, shape: str, save: bool = False) -> FileResponse:
         p = maker.file(vid, shape)
-        return FileResponse(p, media_type="video/mp4", filename=f"{vid} {shape}.mp4" if save else None)
+        return FileResponse(p, media_type="video/mp4", filename=f"{maker.called(vid)}.mp4" if save else None)
 
     @app.delete("/api/director/videos/{vid}")
     def remove_video(vid: str) -> dict[str, bool]:

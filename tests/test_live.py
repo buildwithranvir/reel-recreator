@@ -127,3 +127,26 @@ def test_both_trainings_say_how_far_they_are(app, monkeypatch):  # noqa: F811
     a, b = live.training(school, coach)
     assert (a["who"], a["state"], b["who"], b["left"]) == ("gemma", "finished", "copier", 900)
     assert live.public(type("M", (), {"now": None, "learner": school})(), None, coach)["practice"] == "finished"
+
+
+def test_a_slow_look_never_makes_the_pages_wait():
+    import threading
+    import time
+
+    from reelforge.director import live
+    gate, asked = threading.Event(), []
+
+    def slow():
+        asked.append(1)
+        gate.wait(10)
+        return "new"
+    live._kept["slow"] = (0.0, "old")
+    t = time.time()
+    assert [live._every("slow", 1, slow) for _ in range(20)] == ["old"] * 20
+    assert time.time() - t < 3 and len(asked) == 1
+    gate.set()
+    for _ in range(100):
+        if live._every("slow", 1, slow) == "new":
+            break
+        time.sleep(0.02)
+    assert live._every("slow", 1, slow) == "new" and len(asked) == 1

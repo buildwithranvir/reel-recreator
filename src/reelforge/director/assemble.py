@@ -32,6 +32,8 @@ class Clip:
     bright: bool               # filmed in HDR: has to be brought back to normal colours
     yellow: float | None = None  # how yellow what should be grey is (blue: below 0); None: not measured, and then the colours stay as they are
     stand: float = 0.5  # where the head is put when the picture is cut to a shape, from left to right: in the middle, or where it is in the reel
+    tall: float = 0.0   # how high the face is, 0..1 of the picture; 0: not known
+    mood: str = ""      # light and colours of the reel, as a filter
 
 
 def _run(args: list[str], what: str, wait: float = 1800, long: float = 0) -> str:
@@ -70,7 +72,7 @@ def look_at(path: Path) -> Clip:
     if next((int(float(s["rotation"])) for s in v.get("side_data_list", []) if "rotation" in s), 0) % 180:
         w, h = h, w
     sec = float(ffmpeg.ffprobe_json(path).get("format", {}).get("duration") or 1)
-    find, at, tint = _faces(), [], []
+    find, at, tint, high = _faces(), [], [], []
     k = 480 / max(w, h)
     fw, fh = int(w * k) // 2 * 2, int(h * k) // 2 * 2
     if find is not None:
@@ -86,8 +88,9 @@ def look_at(path: Path) -> Clip:
             if L is not None:
                 b = max(L, key=lambda f: f[2] * f[3])
                 at.append(((b[0] + b[2] / 2) / fw, (b[1] + b[3] / 2) / fh))
+                high.append(b[3] / fh)
     face = tuple(float(x) for x in np.median(np.array(at), axis=0)) if at else (0.5, 0.4)
-    return Clip(path, w, h, face, v.get("color_transfer") in ("arib-std-b67", "smpte2084"), round(float(np.median(tint)), 2) if tint else None)  # type: ignore[arg-type]
+    return Clip(path, w, h, face, v.get("color_transfer") in ("arib-std-b67", "smpte2084"), round(float(np.median(tint)), 2) if tint else None, tall=round(float(np.median(high)), 4) if high else 0.0)  # type: ignore[arg-type]
 
 
 def cast(pic: np.ndarray) -> float:
@@ -116,7 +119,7 @@ def framing(c: Clip, W: int, H: int, close: float) -> str:
     if close > 1 and abs(W / H - c.w / c.h) < 0.02:  # only a little closer: grows around the head, which stays where it was
         x, y = min(max(c.face[0] * (w - W), 0), w - W), min(max(c.face[1] * (h - H), 0), h - H)
     tone = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p," if c.bright else ""
-    return f"{tone}{grade(c)}scale={w}:{h}:flags=lanczos,crop={W}:{H}:{round(x)}:{round(y)},setsar=1"
+    return f"{tone}{grade(c)}scale={w}:{h}:flags=lanczos,crop={W}:{H}:{round(x)}:{round(y)},{c.mood}setsar=1"
 
 
 LATE = SR // 40  # how many samples the noise filter is behind

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api, netError, type BoardGraphic, type BoardLine, type EditOp, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape } from "../api";
 import { big, clock, SHAPES, Switch, type Act } from "./bits";
 import { calm, MOVE, OUT } from "./motion";
+import { steadily } from "../steady";
 
 type Pick = { kind: "graphic" | "line" | "sub"; id: string } | null;
 const field = "w-full min-w-0 rounded-xl border-2 border-white/25 bg-white/10 px-3 py-2 text-white placeholder:text-white/60 hover:border-white/50";
@@ -84,8 +85,7 @@ export default function Board({ v, act, clips, side, before, log, close, first =
   useEffect(() => {
     load();
     if (!working) return;
-    const i = window.setInterval(load, 1500);
-    return () => window.clearInterval(i);
+    return steadily(load, 1500);
   }, [load, working, v.file]);
 
   // while it works and you touch nothing, the picture follows the work

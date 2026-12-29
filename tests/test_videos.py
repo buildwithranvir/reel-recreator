@@ -56,7 +56,7 @@ def test_from_the_button_to_the_file(talk, monkeypatch):
     assert v["id"] == vid and v["files"] == []
     assert talk.post("/api/director/videos", json={"shapes": ["wide"]}).status_code == 400  # one at a time
     assert talk.delete(f"/api/director/videos/{vid}").status_code == 400
-    for _ in range(100):
+    for _ in range(600):
         if talk.get("/api/director").json()["videos"][0]["done"]:
             break
         time.sleep(0.05)

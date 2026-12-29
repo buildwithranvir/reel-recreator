@@ -59,7 +59,7 @@ def _let_go() -> None:
 
 def settle(maker: Any, worker: Any, wait: float = WAIT) -> None:
     """The video being made stops as with Stop, so it can be continued. A reel that is worked on goes on by itself at the next start."""
-    if vid := maker.now:
+    if (vid := maker.now) and " " not in vid:  # with a space in it, it is only writing texts or a project
         maker.stop(vid)
     if jid := worker.current:
         worker.store.set_option(jid, resumed=0)  # shut down on purpose is not a crash

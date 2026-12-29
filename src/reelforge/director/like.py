@@ -1,6 +1,6 @@
 """The same reel again, with the user in it. pattern.py measured the reel; here its things are given names, the user's sentences are matched to the
 reel's, and everything is placed at the moment where the user says the same thing. Nothing is designed here: place, size, colour, letters and order are
-the reel's. The creator's own name, logo, face, voice and footage stay out."""
+the reel's. Recordings of apps and websites are taken over from the reel (borrow.py). The creator's own name, logo, face, voice and filming stay out."""
 from __future__ import annotations
 
 import json
@@ -14,7 +14,7 @@ from typing import Callable
 import numpy as np
 
 from .. import ffmpeg
-from . import broll, direct, doing, pattern
+from . import borrow, broll, direct, doing, pattern, talk
 from .direct import Sentence
 from .listen import Said
 
@@ -22,7 +22,8 @@ log = logging.getLogger(__name__)
 ENOUGH = 0.35  # so much of the user's lines must have a partner in the reel; below that only order and length are followed
 LEAST = 1.0    # nothing is shown for less than this
 
-FILMED = ("app_screen", "photo")  # what the creator recorded: the user's own clip stands there
+FILMED = ("app_screen", "photo")  # nothing that is drawn again: the user's own clip stands there, or the reel's recording
+TAKEN = "app_screen"              # what is taken over from the reel when the user has no clip of it
 KINDS = {"tool_logo": "the logo or name of an app, a tool, a website or a company the video talks about", "creator_mark": "the name, @handle, face logo or watermark of the person who made this video",
          "app_screen": "a screen recording or screenshot of an app or a website", "text_card": "a card, list, label or headline with writing on it", "photo": "a photo or a filmed clip of people, places or things",
          "icon": "an icon, emoji, arrow or simple drawing", "part_of_room": "nothing that was added: furniture, clothes, a hand, a wall"}
@@ -37,12 +38,12 @@ def name_things(b, video: Path, P: dict, folder: Path) -> None:
     known: list[dict] = []
     for n, t in enumerate(P["things"]):
         words = " ".join(q["t"] for q in t["text"])
-        same = next((k for k in known if k["colour"] == t["colour"] or words and words == " ".join(q["t"] for q in k["text"]) if abs(k["w"] / t["w"] - 1) < 0.15 and abs(k["h"] / t["h"] - 1) < 0.15), None)
+        same = None if t.get("whole") else next((k for k in known if k["colour"] == t["colour"] or words and words == " ".join(q["t"] for q in k["text"]) if abs(k["w"] / t["w"] - 1) < 0.15 and abs(k["h"] / t["h"] - 1) < 0.15), None)
         if same:
             t.update(what=same["what"], name=same["name"], shows=same["shows"])
             continue
         large = t["w"] * t["h"] > 0.2
-        t.update(what="app_screen" if large and t["calm"] < 0.75 else "text_card" if len(words) > 16 else "tool_logo" if t["pictures"] else "text_card", name="", shows=words[:80])
+        t.update(what="photo" if t.get("whole") and not t["calm"] else "app_screen" if large and t["calm"] < 0.75 else "text_card" if len(words) > 16 else "tool_logo" if t["pictures"] else "text_card", name="", shows=words[:80])
         if b is not None:
             at = (t["a"] + t["took"] + t["b"]) / 2
             F = pattern.frames(video, at, at + 0.04, W, H, 30)
@@ -60,10 +61,13 @@ def name_things(b, video: Path, P: dict, folder: Path) -> None:
                     got["what"] = t["what"]
                 if got["what"] in FILMED and not large and t["calm"] > 0.7 and (words or t["pictures"]):  # a plain ground with a sign or a word on it is a card, whatever stands on it
                     got["what"] = "tool_logo" if t["pictures"] else "text_card"
+                if t.get("whole") and got["what"] not in FILMED:  # moving writing, a page, a drawing: it was no filming, so it comes along as it is
+                    got["what"] = "app_screen" if t["calm"] else "photo"
                 t.update(got)
             except (ValueError, KeyError, OSError) as e:
                 log.warning("a thing of the reel was not named: %s", e)
-        known.append(t)
+        if not t.get("whole"):
+            known.append(t)
 
 
 # ---- whose sentence is whose -----------------------------------------------------------------------------------------
@@ -206,7 +210,7 @@ def shots(L: list[dict]) -> list[tuple[float, float, list[dict]]]:
             out[-1][2].append(q)
         else:
             out.append([q["a"], q["b"], [q]])
-    keep = ("x", "y", "w", "h", "round", "colour", "colour2", "across", "come", "took", "go", "text", "pictures", "id")
+    keep = ("x", "y", "w", "h", "round", "colour", "colour2", "across", "come", "took", "go", "text", "pictures", "id", "bare")
     return [(a, b, [{k: q[k] for k in keep if k in q} | {"a": round(q["a"] - a, 3), "b": round(q["b"] - a, 3)} for q in T]) for a, b, T in out]
 
 
@@ -216,6 +220,14 @@ def stand(P: dict) -> float:
     if not L:
         return 0.5
     return round(min(0.72, max(0.28, sum(n * x for n, x in L) / sum(n for n, _ in L))), 3)
+
+
+def face_at(P: dict, o: dict) -> tuple[float, float, float] | None:
+    """Where the maker's face is in the opening, and how high."""
+    a = o["cuts"][0] if o["cuts"] else 0.0
+    L = [(min(s["b"], o["b"]) - max(s["a"], a), s["face"]) for s in P["scenes"] if s.get("face")]
+    n, face = max(L, key=lambda q: q[0], default=(0, None))
+    return tuple(face) if face and n > 0.3 else None
 
 
 def subtitles(look: dict, L: list[Said]) -> list[dict]:
@@ -354,6 +366,21 @@ def place_of(video: Path) -> Path:
     return home() / "likes" / f"{h.hexdigest()[:16]}-{video.stat().st_size:x}"
 
 
+def in_hindi(video: Path, read: Callable) -> bool:
+    """Is the writing in this reel in Hindi letters? Asked of a few pictures: a reader of the wrong letters takes every line apart."""
+    from ..probe import probe
+    pr = probe(video)
+    w, h = pattern.small(pr.width, pr.height, 640)
+    long = max(pr.duration, 0.5)
+    text = ""
+    for k in range(8):
+        t = long * (k + 0.5) / 8
+        for f in pattern.frames(video, t, t + 0.06, w, h, 24)[:1]:
+            text += "".join(d.text for d in read(f) if d.conf > 0.6)
+    ours, other = len(re.findall(r"[\u0904-\u0939]", text)), len(re.findall(r"[A-Za-z]", text))
+    return ours > other
+
+
 def study(video: Path, tell: Callable[[float, str], None] = lambda k, s: None) -> dict:
     """The measured reel, from last time or measured now: what is said, the subtitles, everything laid over the filming."""
     from ..analyzers import ocr
@@ -379,9 +406,14 @@ def study(video: Path, tell: Callable[[float, str], None] = lambda k, s: None) -
             log.warning("nothing is said in the reel, or it could not be heard: %s", x)
     words = H.words if H else []
     doing.say("Measuring the reel: cuts, subtitles and everything laid over it", video.name, by="This app")
-    look, _, _ = ocr.make_engine("hi" if H and H.language == "hi" and sum(listen.hindi(w.text) for w in words) > len(words) / 2 else "en", detect_device())
+    look = None
+    if H and H.language == "hi" and sum(listen.hindi(w.text) for w in words) > len(words) / 2:  # spoken Hindi is written in either letters
+        look = ocr.make_engine("hi", detect_device())[0]
+        if not in_hindi(video, look):
+            look = None
+    look = look or ocr.make_engine("en", detect_device())[0]
     P = pattern.read(video, d / "cut", words, look, lambda k, s: (tell(0.2 + 0.8 * k, s), doing.now(s)))
-    P["words"] = [[w.text, w.a, w.b] for w in words]
+    P.setdefault("words", [[w.text, w.a, w.b] for w in words])
     _write(f, P)
     doing.result(f"{len(P['things'])} things found, {len(P['scenes'])} shots" + ("" if P["captions"] else ", no subtitles"))
     return P
@@ -389,11 +421,20 @@ def study(video: Path, tell: Callable[[float, str], None] = lambda k, s: None) -
 
 def named(b, video: Path, P: dict) -> dict:
     """The same with names, asked once."""
+    if P.get("talk"):
+        if b is not None and not P.get("named"):
+            talk.named(b, video, P, place_of(video) / "look")
+            P["named"] = True
+            _write(place_of(video) / "pattern.json", P)
+        return P
     if b is None or P.get("named"):
         if not P.get("named"):
             name_things(None, video, P, place_of(video) / "look")
+            borrow.recordings(video, P)
         return P
     name_things(b, video, P, place_of(video) / "look")
+    doing.say("Following the recordings the reel shows", by="This app")
+    borrow.recordings(video, P)
     P["named"] = True
     _write(place_of(video) / "pattern.json", P)
     return P
@@ -403,6 +444,20 @@ def _write(f: Path, d: dict) -> None:
     t = f.with_name(f.name + ".tmp")
     t.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     t.replace(f)
+
+
+def scrap(t: dict) -> bool:
+    """A corner or a thin strip of a computer screen. A window stands free, half a picture reaches from edge to edge."""
+    x, y, w, h = (t[k] for k in "xywh")
+    side, end = x <= 0.03 or x + w >= 0.97, y <= 0.03 or y + h >= 0.97
+    return t["what"] == TAKEN and side and end and not (w >= 0.9 and h >= 0.25) and not (h >= 0.9 and w >= 0.25)
+
+
+def only_a_screen(P: dict) -> bool:
+    """The reel is the recording of a computer in which the view moves about. Its menus are no design that could be copied."""
+    L = [t for t in P["things"] if t["what"] == TAKEN]
+    n = sum(scrap(t) for t in L)
+    return not P.get("talk") and n >= 3 and 2 * n >= len(L)
 
 
 def lines_of(P: dict) -> list[Sentence]:

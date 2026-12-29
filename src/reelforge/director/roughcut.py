@@ -146,6 +146,24 @@ def restarts(L: list[Line]) -> None:
                 break
 
 
+def falls_back(x: list[str], y: list[str]) -> bool:
+    """"Better on my page Opus 5, better ... So, better on my page Opus 5.6 is": the first try already fell back to its own beginning, and the second says it whole."""
+    n = next((n for n in range(min(4, len(x) // 2), 1, -1) if x[-n:] == x[:n]), 0)
+    x = x[:-n] if n else x
+    if len(x) < 4:
+        return False
+    for o in range(3):  # a small word may stand before the second try
+        z = y[o:o + len(x)]
+        if len(z) < len(x) or len(y) - o <= len(x) and not n:
+            continue
+        if z[-1].startswith(x[-1]):  # "5" was going to be "5.6"
+            z = [*z[:-1], x[-1]]
+        k, swaps = same(x, z)
+        if x[:2] == z[:2] and k >= (0.8 if n else 0.99) and not any(a in NUMBER or b in NUMBER or a[0].isdigit() or b[0].isdigit() for a, b in swaps):
+            return True
+    return False
+
+
 def repeat(p: Line, q: Line) -> str:
     """Is q another try at p? "yes", "start" (p broke off and q says it whole), "maybe" or "" """
     x, y = p.keys, q.keys
@@ -160,6 +178,8 @@ def repeat(p: Line, q: Line) -> str:
         k, swaps = same(x, y[:len(x)])
         if k >= 0.99 or (len(x) >= 4 and k >= 0.8 and x[:2] == y[:2] and not any(a in NUMBER or b in NUMBER for a, b in swaps)):
             return "start"
+    if near and not p.whole and falls_back(x, y):
+        return "start"
     if min(len(x), len(y)) < 4:
         return ""
     k, swaps = same(x, y)

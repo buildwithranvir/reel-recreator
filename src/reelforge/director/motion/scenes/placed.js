@@ -23,7 +23,7 @@ export default ({ things = [] }, c) => {
       background: q.bare ? "none" : q.colour2 && q.colour2 !== q.colour ? `linear-gradient(${q.across ? "90deg, " : ""}${q.colour}, ${q.colour2})` : q.colour, overflow: q.bare ? "visible" : "hidden" });
     for (const p of q.pictures || []) parts.push({ q, p, s: css(Object.assign(el("img", "", e), { src: p.image }), { position: "absolute", left: p.x * W + "px", top: p.y * H + "px", width: p.w * W + "px", height: p.h * H + "px" }) });
     for (const p of q.text || []) {
-      const s = css(el("span", "", e, p.t), { position: "absolute", whiteSpace: "nowrap", color: p.colour, fontFamily: `"${p.font}"`, lineHeight: 1, fontSize: "100px", transformOrigin: "0 0" });
+      const s = css(el("span", "", e, p.t), { position: "absolute", whiteSpace: "nowrap", color: p.colour, fontFamily: `"${p.font}"`, lineHeight: 1, fontSize: "100px", transformOrigin: "0 0", textShadow: q.bare ? "0 .03em .14em rgba(0,0,0,.5)" : "" });
       // the ink of the letters fills the measured place: as high as it was, and never wider than there is room
       const g = document.createElement("canvas").getContext("2d");
       g.font = `100px "${p.font}"`;
@@ -46,6 +46,7 @@ export default ({ things = [] }, c) => {
       let o = 1, s = 1, x = 0, y = 0;
       const move = (way, k) => {
         if (way === "fade") o *= k;
+        else if (way === "pop") (s *= lerp(0.9, 1, k)), (o *= k > 0 ? 1 : 0);
         else if (way === "grow") (s *= lerp(0.6, 1, k)), (o *= clamp(k * 2.5));
         else if (FROM[way]) {
           const [u, v] = FROM[way];

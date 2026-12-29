@@ -1,6 +1,7 @@
 """The videos the REEL EDITOR makes: one at a time, in the background. Stopped or interrupted, a video goes on where it was."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -16,7 +17,7 @@ from ..device import free_gpu_memory
 from ..errors import ReelForgeError
 from ..paths import models_dir
 from .. import ffmpeg
-from . import beats, brain, brief, doing, edits, learn, make, shelf, style
+from . import beats, brain, brief, doing, edits, hand, learn, make, post, shelf, style
 
 log = logging.getLogger(__name__)
 GEMMA = "gemma4:12b-it-qat"
@@ -141,9 +142,16 @@ class Progress:
         return doing.note(self.d["log"], x, **({"graphic": g["n"], "shape": g["shape"]} if g else {}))
 
 
+def _set(d: dict) -> str:
+    """Videos made from the same clips are versions of one reel."""
+    return hashlib.sha1("|".join(sorted(str(c).lower() for c in d.get("clips", []))).encode()).hexdigest()[:10] if d.get("clips") else ""
+
+
 class Maker:
     def __init__(self, other: Callable[[], bool] = lambda: False) -> None:
-        self.learner = learn.Learner(lambda: self.busy() or self.other(), thinker)
+        self.ready: threading.Thread | None = None  # draws what CapCut needs, after the video is done
+        self.leave = threading.Event()  # it has to stop at once
+        self.learner = learn.Learner(lambda: self.busy() or self.other() or bool(self.ready and self.ready.is_alive()), thinker)
         self.other = other  # is the rest of the app working for the user right now?
         self.now: str | None = None
         self.stop_ = threading.Event()
@@ -183,7 +191,7 @@ class Maker:
             if self.other():  # before anything is written: or every press would leave an empty video behind
                 raise ReelForgeError("The app is working on a reel right now.", "Start this when it is done.")
             p.mkdir()
-            _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": Path(clips[0]["name"]).stem, "clips": [c["path"] for c in clips],
+            _save(p, {"id": vid, "made": time.time(), "state": "waiting", "done": 0, "doing": "", "name": "My new reel" if shapes == ["tall"] else "My new video", "clips": [c["path"] for c in clips],
                       "extra": [c["path"] for c in shelf.CLIPS.items() if c.get("kind") == "extra" and Path(c["path"]).is_file()],
                       "shapes": shapes, "subtitles": subtitles, "start": start, "end": end, "brand": {k: b[k] for k in ("name", "handle", "ending")}, "accent": b["accent"], "mode": b["mode"], "words": b["words"], "beat": beat,
                       "share": share_of(styles(shapes)), "like": {"id": reel["id"], "path": reel["path"], "title": shelf.called(reel)} if reel else None})
@@ -253,6 +261,8 @@ class Maker:
             if self.stop_.is_set():
                 raise Stopped
             far[0] = max(far[0], k)  # going on after a stop runs through the finished steps again: the bar does not jump back
+            if (name_ := more.pop("called", "")) and not _load(p).get("named"):  # a name the user gave stays
+                _change(p, name=name_)
             P.add(more)
             if time.time() - said[0] > 0.7 or k >= 1 or what != last[0]:  # a new thing is always written: the next word may be minutes away
                 said[0], last[0] = time.time(), what
@@ -279,7 +289,8 @@ class Maker:
                     f.unlink()
                 except OSError:
                     log.info("%s is still being watched", f.name)
-            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"))
+            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"), post=d.get("post") or r.get("post") or {})
+            self._prepare(p, d["shapes"])
         except Stopped:
             _change(p, state="stopped", doing="", done=round(far[0], 3))
         except ReelForgeError as e:
@@ -302,8 +313,8 @@ class Maker:
                 d["state"] = "stopped"
             G = next(iter((d.get("graphics") or {}).values()), [])
             shown = {g["id"] for g in G if g["used"]} if d["state"] == "done" and G and all("id" in g for g in G) else {q for q in ("start", "end") if d.get(q)}  # what was ordered may have been left out
-            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress")}
-                       | {"start": "start" in shown, "end": "end" in shown, "beat": bool(d.get("beat")), "like": d["like"] and {"id": d["like"]["id"], "title": d["like"]["title"], "there": Path(d["like"]["path"]).is_file()} if d.get("like") else None, "copied": d.get("copied"), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
+            out.append({k: d.get(k) for k in ("id", "made", "state", "done", "doing", "name", "seconds", "raw", "notes", "error", "since", "broll", "progress", "post")}
+                       | {"set": _set(d), "start": "start" in shown, "end": "end" in shown, "beat": bool(d.get("beat")), "like": d["like"] and {"id": d["like"]["id"], "title": d["like"]["title"], "there": Path(d["like"]["path"]).is_file()} if d.get("like") else None, "copied": d.get("copied"), "outside": self.outside if d["state"] == "working" else None, "progress": d.get("progress") if d["state"] == "working" else None, "graphics": sum(g["used"] for g in G), "files": [s for s in d["shapes"] if self._film(p, d, s).is_file()], "version": d.get("v", 0), "file": (d.get("files") or {}).get("wide") or (d.get("files") or {}).get("tall") or "", "shapes": d["shapes"]})
         return out
 
     @staticmethod
@@ -388,9 +399,128 @@ class Maker:
             raise ReelForgeError("This video is not finished.", "Wait until it is done.")
         return p
 
+    def called(self, vid: str) -> str:
+        return post.named(_load(folder(vid)).get("name") or "") or "My reel"
+
+    def to_desktop(self, vid: str, shape: str) -> str:
+        return hand.save(self.file(vid, shape), _load(folder(vid))["name"]).name
+
+    def _prepare(self, p: Path, shapes: list[str]) -> None:
+        """The film without subtitles for CapCut. Everything the user does goes first; what is drawn by then is kept."""
+        L = [s for s in shapes if (p / "work" / f"layers-{s}.json").is_file()]
+        if not L:
+            return
+        maker = threading.current_thread()
+
+        def go_on(k: float) -> None:
+            if self.now or self.leave.is_set():
+                raise Stopped
+
+        def run() -> None:
+            maker.join()
+            try:
+                for s in L:
+                    go_on(0)
+                    hand.clean(p / "work", s, go_on)
+            except Stopped:
+                pass
+            except Exception as x:  # the button draws it then
+                log.warning("nothing was made ready for CapCut: %s", x)
+            finally:
+                self.learner.wake.set()
+        self.leave.clear()
+        self.ready = threading.Thread(target=run, daemon=True, name="for-capcut")
+        self.ready.start()
+
+    def _rest(self) -> None:
+        """Until nothing is drawn in the background any more."""
+        self.leave.set()
+        if self.ready:
+            self.ready.join(60)
+
+    def to_capcut(self, vid: str, shape: str) -> str:
+        """Makes the project, puts it into CapCut's list and opens CapCut."""
+        from ..writers import capcut
+        film = self.file(vid, shape)
+        with _lock:
+            if self.now:
+                raise ReelForgeError("Another video is being made right now.", "Press the button again when it is done.")
+            self.now = f"capcut {vid}"
+        try:
+            self._rest()
+            self.learner.wait()
+            made = hand.project(folder(vid) / "work", film, shape, _load(folder(vid))["name"], vid)
+            capcut.launch_capcut()
+        finally:
+            self.now = None
+            free_gpu_memory()
+            self.learner.wake.set()
+        return made.name
+
+    def write(self, vid: str) -> dict:
+        """New captions, titles and descriptions for a finished video, and its name when it still has none of its own."""
+        p = folder(vid)
+        b = edits.read(p / "work" / "board.json") or {}
+        said = " ".join(t for _, t in b.get("words", []))
+        if not said:
+            raise ReelForgeError("Nothing is said in this video.", "Captions are written from what you say.")
+        with _lock:
+            if self.now or self.other():
+                raise ReelForgeError("The AI is busy with something else.", "Press the button again when it is done.")
+            self.now = f"texts {vid}"
+        try:
+            self.learner.wait()
+            open_, name = thinker()
+            if open_ is None:
+                raise ReelForgeError("The AI is not installed, so it cannot write.", "")
+            seen = " | ".join(q for g in b.get("graphics", []) if g.get("state") == "done" for q in [g.get("see") or "", *(g.get("words") or {}).values()] if q)[:1500]
+            with open_() as ai:
+                about = post.about(ai, said)
+                texts = post.texts(ai, said, about, seen)
+            _change(p, post=texts, **({"name": about["name"]} if about["name"] and re.fullmatch(r"[\W\d_]*|My new (reel|video)", _load(p)["name"]) else {}))
+            return texts
+        except (OSError, RuntimeError, ValueError, KeyError) as x:
+            log.warning("the texts were not written: %s", x)
+            raise ReelForgeError("The texts could not be written this time.", "Press the button again.") from None
+        finally:
+            self.now = None
+            free_gpu_memory()
+            self.learner.wake.set()
+
+    def rename(self, vid: str, name: str) -> None:
+        if not (n := post.named(name)):
+            raise ReelForgeError("Write a name first.", "")
+        _change(folder(vid), name=n, named=True)
+
+    def keep(self, vid: str, others: list[str]) -> dict:
+        """One of several versions becomes the main one: the others, exactly those the user saw, are deleted."""
+        mine = _set(_load(folder(vid)))
+        L = [o for o in dict.fromkeys(others) if o != vid]
+        if not L or any(_set(_load(folder(o))) != mine for o in L):
+            raise ReelForgeError("These are not versions of the same reel.", "Reload the page and choose again.")
+        if self.now in L:
+            raise ReelForgeError("One of the others is being made right now.", "Stop it first, or wait until it is done.")
+        if self._still_film(vid) is None:
+            raise ReelForgeError("This version has no finished video.", "Choose one that is finished.")
+        left = 0
+        for o in L:
+            try:
+                self.remove(o)
+            except ReelForgeError as x:
+                log.warning("a version stays: %s", x.message)
+                left += 1
+        if left:
+            raise ReelForgeError(f"{left} of the others could not be deleted, because {'it is' if left == 1 else 'they are'} being played.", "Close the player, then press the button again.")
+        return {"gone": len(L)}
+
+    def _still_film(self, vid: str) -> Path | None:
+        d = _load(folder(vid))
+        return next((f for s in d["shapes"] if (f := self._film(folder(vid), d, s)).is_file()), None) if d["state"] == "done" else None
+
     def remove(self, vid: str) -> None:
         if self.now == vid:
             raise ReelForgeError("This video is being made right now.", "Stop it first.")
+        self._rest()
         p = folder(vid)
         for old in root().glob("deleted-*"):
             shutil.rmtree(old, ignore_errors=True)

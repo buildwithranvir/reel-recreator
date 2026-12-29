@@ -226,3 +226,12 @@ def test_the_user_stands_where_the_person_in_the_reel_stands():
     c = assemble.Clip(Path("x.mp4"), 1920, 1080, (0.5, 0.4), False, None, 0.68)
     assert abs(polish.framed(c, 1080, 1920)[0] - 0.68) < 0.01
     assert abs(polish.framed(c, 1920, 1080)[0] - 0.5) < 0.01  # nothing is cut off here, so nothing can move
+
+
+def test_a_moving_computer_screen_is_no_design():
+    at = lambda *b: dict(zip("xywh", b)) | {"what": like.TAKEN}
+    scraps = [at(0.0, 0.0, 0.77, 0.59), at(0.0, 0.07, 0.13, 0.93), at(0.02, 0.0, 0.26, 0.22), at(0.0, 0.0, 1.0, 0.16)]
+    window, half, whole = at(0.07, 0.6, 0.86, 0.28), at(0.0, 0.0, 1.0, 0.5), at(0.0, 0.0, 1.0, 1.0)
+    assert all(map(like.scrap, scraps)) and not any(map(like.scrap, [window, half, whole]))
+    assert like.only_a_screen({"things": scraps}) and not like.only_a_screen({"things": [*scraps[:2], window, half]})
+    assert not like.only_a_screen({"things": scraps, "talk": True})

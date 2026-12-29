@@ -35,7 +35,7 @@ from .assemble import COLOUR, FPS, SIZES, Clip
 from .listen import Said
 
 log = logging.getLogger(__name__)
-VERSION = 5
+VERSION = 6
 SS = 1.2               # the recording is read larger than the picture, so that going closer stays sharp
 SMALL = (1152, 648)    # what the person is cut out at
 SANS, HEAVY, SERIF = "InterTight-700", "InterTight-800", "DMSerifDisplay-400"
@@ -387,6 +387,11 @@ def framed(c: Clip, W: int, H: int) -> tuple[float, float]:
     return (c.face[0] * w - x) / W, (c.face[1] * h - y) / H
 
 
+def high(c: Clip, W: int, H: int) -> float:
+    """How high the face is once the recording is cut to the shape. 0: not known."""
+    return c.tall * max(W / c.w, H / c.h) * c.h / H
+
+
 # Measured in the creators' videos the user likes (150 cuts): two of three are plain hard cuts, then come zooms, flashes and whips.
 # Which one it is depends on what happens there: into a graphic one dives, out of it one steps back, a new thought gets a flash.
 BAG = {"in": {"zoomin": 0.42, "flash": 0.20, "whipl": 0.16, "wipe": 0.14, "burn": 0.08}, "out": {"zoomout": 0.40, "flash": 0.22, "whipr": 0.18, "wipe": 0.08, "burn": 0.12},
@@ -432,9 +437,10 @@ def turns(starts: list[float], busy: list[tuple[float, float]], end: float) -> l
 
 def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]], aside: list[tuple[float, float, Path, str]], broll: list[tuple[float, float, Clip, float]], words: list[dict],
          behind: list[dict], accents: list[tuple[float, float, int]], flashes: list[float], shape: str, seed: int = 0, accent: str = "#2a3cff", small: bool = True,
-         starts: list[float] = (), tints: dict[float, str] | None = None) -> list[dict]:
+         starts: list[float] = (), tints: dict[float, str] | None = None, stage: dict | None = None, up: float = 0.0, hard: bool = False) -> list[dict]:
     """Every segment with all that happens in it, in pictures counted from its own first one.
-    starts: where sentences begin. tints: the colour of the graphic that starts at a second."""
+    starts: where sentences begin. tints: the colour of the graphic that starts at a second.
+    stage: an opening in front of black, {b: until when, top: the film above, edge: where it has faded, face: (x, y, how high)}. up: how far the speaker is moved up. hard: plain cuts only."""
     W, H = SIZES[shape]
     fr = lambda t: round(t * FPS)
     G = [(fr(a), fr(b), p) for a, b, p in full]
@@ -447,6 +453,8 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         last = p.clip
         a, b = fr(t), fr(t + p.b - p.a)
         free = [(a, b)]
+        if stage and a < fr(stage["b"]) < b:
+            free = [(a, fr(stage["b"])), (fr(stage["b"]), b)]
         for x, y, *_ in G + B:
             free = [q for u, v in free for q in ((u, min(v, x)), (max(u, y), v)) if q[1] > q[0]]
         for u, v in free:
@@ -462,6 +470,8 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
             seg.remove(s)
     before = lambda i: seg[i]["kind"] == seg[i - 1]["kind"] == "you" and seg[i]["join"] and seg[i - 1]["a"] + seg[i - 1]["n"] == seg[i]["a"]
     T = transitions(["cut" if i and before(i) else s["kind"] for i, s in enumerate(seg)], seed, at=[s["a"] for s in seg])
+    if hard:
+        T = [None] * len(T)
     if small and shape == "wide":  # the speaker stays, small, while a graphic fills the picture
         shown = [i for i, s in enumerate(seg) if s["kind"] == "graphic"]
         for k, i in enumerate(shown):
@@ -511,6 +521,15 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         face = framed(c, W, H)
         base = s["base"]
         was = lambda f: base + (NEAR if next((c for q, c in reversed(cuts) if q <= f and q >= a), False) else 0.0)
+        s["up"] = up
+        if stage and a < fr(stage["b"]) - 2:
+            tall = high(c, W, H)
+            x, y, t = stage["face"] or (0.5, 0.62, tall)
+            k = min(1.3, max(0.85, t / tall)) if tall else 1.0
+            x = max(min(x, k * face[0] + 0.07), 1 - k * (1 - face[0]) - 0.07)  # not much further than the recording reaches
+            s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": [[0, k * (1.05 if i % 2 else 1.0), x - face[0], 0]], "words": rel(words), "behind": [],
+                  "over": [{"file": str(p), "from": q - a, "n": r - q, "side": side, "front": True, "to": None} for q, r, p, side in A if q < a + n and r > a], "flash": [], "up": -(y - face[1]), "stage": {"top": stage["top"], "from": a, "edge": stage["edge"]}}
+            continue
         near = base
         keys: list[list[float]] = [[0, near, 0.0, 0]]
         marks: list[tuple[int, float, float, float]] = []
@@ -629,6 +648,37 @@ def moved(top: np.ndarray, to: tuple[float, float, float]) -> np.ndarray:
     got[..., :3] *= 255 / np.maximum(got[..., 3:], 1)
     out = np.zeros_like(top)
     out[a:b, c:d] = np.clip(got, 0, 255)
+    return out
+
+
+def readable(pic: np.ndarray, top: np.ndarray) -> np.ndarray:
+    """A light title on a light wall cannot be read: the wall gets softly darker towards the upper edge. Where it is dark already, nothing changes."""
+    H, W = pic.shape[:2]
+    size = (W // 8, H // 8)
+    al = cv2.resize(top[..., 3], size, interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    if not 0.001 < al.mean() < 0.08:  # nothing there, or a window and no words
+        return pic
+    seen = top[::4, ::4][top[::4, ::4, 3] > 200]
+    if not len(seen) or (seen[:, :3].max(1) > 190).mean() < 0.4:  # dark words
+        return pic
+    near = np.clip(cv2.GaussianBlur(cv2.dilate(al, np.ones((3, 3), np.uint8)), (0, 0), 2) * 1.5, 0, 1)
+    grey = cv2.resize(cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY), size, interpolation=cv2.INTER_AREA)
+    wall = lambda soft: np.clip((cv2.GaussianBlur(grey, (0, 0), soft).astype(np.float32) - 120) / 80, 0, 1)
+    need = min(1.0, float((near * wall(2)).max()) * 1.3)
+    if need < 0.1:
+        return pic
+    # from the words to the upper edge of the picture, like light that gets weaker there: a spot or a stripe on the wall looks like dirt
+    at = np.flatnonzero(near.max(1) > 0.5)
+    y, h = np.arange(size[1], dtype=np.float32), size[1]
+    if not len(at) or at[-1] > 0.35 * h:  # subtitles come and go all the time: that would flicker
+        return pic
+    x = np.clip(1 - (y - at[-1] + 0.01 * h) / (0.17 * h), 0, 1)
+    k = need * (x * x * (3 - 2 * x))[:, None] * wall(1.2)
+    ys = np.flatnonzero(k.max(1) > 0.01)
+    a, b = int(ys[0]) * 8, min(H, (int(ys[-1]) + 1) * 8)
+    f = cv2.resize(1 - 0.48 * k, (W, H), interpolation=cv2.INTER_LINEAR)[a:b, :, None]
+    out = pic.copy()
+    out[a:b] = (out[a:b] * f).astype(np.uint8)
     return out
 
 
@@ -797,6 +847,42 @@ def window(pic: np.ndarray, you: np.ndarray, face: tuple[float, float], small: f
     return out
 
 
+def floor(pic: np.ndarray, face: float, near: float, up: float) -> np.ndarray:
+    """The speaker was moved up: what is missing below is their own clothes, out of focus and running into the dark."""
+    H, W = pic.shape[:2]
+    y = round((face + (1 - face) * near - up) * H)
+    if y >= H:
+        return pic
+    out = pic.copy()
+    a = max(0, y - 60)
+    c = out[a:]
+    soft = cv2.resize(cv2.GaussianBlur(cv2.resize(c, (W // 8, max(2, (H - a) // 8)), interpolation=cv2.INTER_AREA), (0, 0), 7), (W, H - a), interpolation=cv2.INTER_LINEAR)
+    k = np.clip((np.arange(a, H, dtype=np.float32) - a) / max(1, y - a), 0, 1)[:, None]
+    dark = 1 - 0.75 * np.clip((np.arange(a, H, dtype=np.float32) - a) / (H - a), 0, 1)[:, None] ** 0.8
+    m = np.ascontiguousarray(np.broadcast_to(k, (H - a, W)))
+    d = np.broadcast_to(dark[..., None], c.shape)
+    out[a:] = (mixed(soft, np.ascontiguousarray(c), m) * d).astype(np.uint8)
+    return out
+
+
+def faded(w: int, part: float = 0.11) -> np.ndarray:
+    """1 in the middle, softly 0 at both ends."""
+    x = np.arange(w, dtype=np.float32) / max(1, w - 1)
+    k = np.clip(np.minimum(x, 1 - x) / part, 0, 1)
+    return k * k * (3 - 2 * k)
+
+
+def staged(pic: np.ndarray, A: np.ndarray, top: np.ndarray, edge: float) -> np.ndarray:
+    """The speaker in front of black, and above them a film that fades into it."""
+    H, W = pic.shape[:2]
+    g = np.full_like(pic, 8)
+    e = round(edge * H)
+    h = min(top.shape[0], e + round(0.03 * H))
+    k = np.clip((h - np.arange(h, dtype=np.float32)) / (0.09 * H), 0, 1)[:, None, None]
+    g[:h] = (top[:h] * k + g[:h] * (1 - k)).astype(np.uint8)
+    return mixed(np.ascontiguousarray(pic), g, A)
+
+
 def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
     W, H = SIZES[shape]
     n, big = s["n"], s["ss_"]
@@ -811,8 +897,9 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
             u = max(u, f)
         elif f + 1 in jumps:
             u = min(u, f + 0.49)
-        return camera(s["keys"], n, s["tin"], s["tout"], u)
-    need = [(o["from"], o["from"] + o["n"]) for o in s["over"] if not o.get("front")] + [(q["a"], q["b"]) for q in s["behind"]] + [(f, f + 8) for f in s["flash"]]
+        q = camera(s["keys"], n, s["tin"], s["tout"], u)
+        return (q[0], q[1], q[2] - s.get("up", 0.0), q[3])
+    need = [(o["from"], o["from"] + o["n"]) for o in s["over"] if not o.get("front")] + [(q["a"], q["b"]) for q in s["behind"]] + [(f, f + 8) for f in s["flash"]] + ([(0, n)] if s.get("stage") else [])
     films: list[Reel] = []
     enc = None
     person: Person | None = None
@@ -827,6 +914,12 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
             r = Reel([*(["-ss", f"{-o['from'] / FPS:.4f}"] if o["from"] < 0 else []), "-i", o["file"]], W, H, 4)
             films.append(r)
             over.append((o, r))
+        ground = None
+        if s.get("stage"):
+            t = s["stage"]
+            v = next(x for x in ffmpeg.ffprobe_json(Path(t["top"]))["streams"] if x.get("codec_type") == "video")
+            ground = Reel(["-ss", f"{t['from'] / FPS:.4f}", "-i", t["top"]], int(v["width"]), int(v["height"]))
+            films.append(ground)
         yous = []
         for q in s.get("you", []):
             films.append(Reel(_reading(q, q["n"]), *LITTLE))
@@ -845,9 +938,16 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                 person = person or Person()
                 m = person(r)
                 k = m.shape[1] / w
+                if ground:  # where the recording ends beside them, the shoulders run into the dark instead of being cut off
+                    m = m * faded(m.shape[1])[None, :]
                 M = engine._matrix(cam(i), s["at"], W, H, big)
                 M[:, :2] /= k
-                A = cv2.warpAffine(m, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
+                A = cv2.warpAffine(m, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT if ground else cv2.BORDER_REFLECT_101)
+            if s.get("up", 0) > 0 and not ground:
+                pic = floor(pic, s["at"][1], cam(i)[0], s["up"])
+            if ground is not None:
+                t = ground.next()
+                pic = staged(pic, A, t, s["stage"]["edge"]) if t is not None and A is not None else pic
             f0 = next((f for f in s["flash"] if f <= i < f + 8), None)
             if A is not None and f0 is not None:
                 pic = engine.person("pflash", pic, A, i - f0, 8, [], [])
@@ -875,7 +975,7 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                 else:
                     pic = back
             for top in front:
-                pic = _lay(pic, top)
+                pic = _lay(readable(pic, top), top)
             if any(q["a"] <= i < q["b"] for q in s["words"]):
                 pic = pic if pic.flags.writeable and pic is not me else pic.copy()
                 write(pic, s["words"], i)

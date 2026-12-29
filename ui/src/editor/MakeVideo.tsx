@@ -126,10 +126,10 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
             <video key={reel.id} controls playsInline preload="none" poster={api.directorThumb("reels", reel.id)} src={api.reelFilm(reel.id)} className={`mt-2.5 w-full rounded-xl bg-black object-contain ${reel.shape === "tall" ? "max-h-[44vh]" : "aspect-video"}`} />
             <ul className="mt-5 space-y-3">
           {(reel ? ([
-            ["It reads the reel", "Every card, logo and subtitle is measured: where, when, how large, which colour."],
+            ["It reads the reel", "Every title, logo, window and subtitle is measured: where, when, how large, which colour."],
             ["It cuts your clips", "Pauses, mistakes and repeated lines go out."],
             ["It matches", "Your lines are matched to the reel’s, so each thing comes when you say it."],
-            ["It builds", "Everything is drawn again in its place, and compared with the original."],
+            ["It builds", "Titles and subtitles are drawn again, and the reel’s own recordings are put in where they fit what you say."],
           ] as const) : ([
             ["It listens", "Every word is written down with its exact time."],
             ["It cuts", "Pauses, mistakes and repeated lines go out."],
@@ -142,7 +142,7 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
             </li>
           ))}
             </ul>
-            <p className="mt-4 text-[15px] text-white/75">The creator’s face, voice, name and own logo stay out.</p>
+            <p className="mt-4 text-[15px] text-white/75">The creator’s face, voice and name stay out. Recordings the reel shows are used as they are.</p>
           </div>
         ) : <>
         <Step n={3}>Get your video</Step>

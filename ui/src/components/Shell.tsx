@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, HOSTED, type Going } from "../api";
 import { OFF } from "../App";
 import { clockAt, sum } from "../editor/Progress";
+import { steadily } from "../steady";
 
 const GROUPS = [
   [null, [["videos", "#/", "My reels"], ["reels", "#/editor/reels", "Learns from"], ["brand", "#/editor/brand", "My brand"], ["ai", "#/editor/ai", "Training"]]],
@@ -72,10 +73,10 @@ function Now() {
     let live = true;
     const ask = () => !document.hidden && api.live().then((g) => live && setX(g)).catch(() => live && setX(null));
     ask();
-    const t = window.setInterval(ask, 4000);
+    const end = steadily(ask, 4000);
     return () => {
       live = false;
-      window.clearInterval(t);
+      end();
     };
   }, []);
   if (!x) return null;

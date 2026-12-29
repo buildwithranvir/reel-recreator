@@ -209,3 +209,14 @@ def test_old_parts_make_room_and_the_film_keeps_its_own(tmp_path):
     assert sorted(f.name for f in tmp_path.iterdir()) == ["0.mp4", "1.mp4", "4.mp4", "5.mp4", "other.txt"]
     polish.tidy(tmp_path, F[:2], room=50)
     assert F[0].is_file() and F[1].is_file() and not F[5].exists()
+
+
+def test_a_light_title_can_be_read_on_a_light_wall():
+    def top(y):
+        t = np.zeros((1920, 1080, 4), np.uint8)
+        t[y:y + 40, 300:800:3] = t[y:y + 40, 301:801:3] = 255
+        return t
+    wall, night = np.full((1920, 1080, 3), 240, np.uint8), np.full((1920, 1080, 3), 40, np.uint8)
+    got = polish.readable(wall, top(240))
+    assert got[250, 60].max() < 170 and got[900].min() == 240  # beside the words too, and not below them
+    assert polish.readable(night, top(240)) is night and polish.readable(wall, top(1200)) is wall  # dark already; subtitles

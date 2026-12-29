@@ -44,6 +44,7 @@ class Thing:
     across: bool = False     # ... from left to right instead of from top to bottom
     text: list[dict] = field(default_factory=list)      # {t, x, y, w, h, colour, font}: places are 0..1 of this thing
     pictures: list[dict] = field(default_factory=list)  # {file, x, y, w, h}: a logo or an icon, cut out of its ground
+    whole: bool = False      # it fills the picture: nobody is seen meanwhile
     what: str = ""           # card, logo, screen, photo, writing, filming: said by the AI, see like.py
 
 
@@ -446,7 +447,7 @@ def _hex(c) -> str:
 
 
 # ---- the whole reel --------------------------------------------------------------------------------------------------
-VERSION = 3
+VERSION = 8
 BAND = 0.045  # captions of one reel stand at the same height, give or take this much
 
 
@@ -657,6 +658,13 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
     tell(0.02, "finding the cuts")
     C = _cuts(video, pr, [b.time for b in cuts.detect_cuts(video, pr, detect_device(), lambda *a, **k: None).accepted()], at := area(video, pr.duration, size))
     edges = [0.0, *[t for t in C if 0.3 < t < pr.duration - 0.3], pr.duration]
+    from . import seen, talk
+    tell(0.05, "looking for windows and titles")
+    K = seen.study(video, size, pr.duration, [[w.text, w.a, w.b] for w in words], ocr, folder, lambda k: tell(0.05 + 0.85 * k, "reading the titles and subtitles"))
+    if K:  # somebody talks beside windows and titles: all of it is measured already
+        L, tracks = talk.things(K)
+        scenes = [{"a": a, "b": b} | _seen(video, a, b, size, at) for a, b in zip(edges, edges[1:])]
+        return {"version": VERSION, "size": list(size), "fps": fps, "seconds": round(pr.duration, 3), "area": [round(v, 4) for v in at], "scenes": scenes, "captions": K["look"], "things": L, "tracks": tracks, "opening": K["opening"], "words": K["words"], "talk": True}
     tell(0.2, "reading the subtitles")
     look = captions(video, size, words, ocr, pr.duration, lambda k: tell(0.2 + 0.3 * k, "reading the subtitles"))
     scenes, L = [], []
@@ -677,7 +685,11 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
                 bar = look and t.h < 0.13 and abs(t.y + t.h / 2 - look["y"]) < 0.07
                 if bar or any(abs(t.a - o.a) < 0.4 and _meet((t.x, t.y, t.w, t.h), (o.x, o.y, o.w, o.h)) > 0.6 for o in L):
                     continue
-                t = closer(video, t, size, fps, float(a), float(b), empty)
+                try:
+                    t = closer(video, t, size, fps, float(a), float(b), empty)
+                except (subprocess.CalledProcessError, IndexError, ValueError) as x:  # too short a stretch for a closer look: it is no thing worth copying
+                    log.info("a thing at %.1f s was not measured: %s", t.a, x)
+                    continue
                 t = inside(video, t, size, ocr, folder, f"t{len(L)}")
                 rim = t.x < 0.004 or t.y < 0.004 or t.x + t.w > 0.996 or t.y + t.h > 0.996
                 if t.w * t.h < 0.2 and not t.text and (rim or t.calm < 0.3):  # a sleeve, a knee, a shadow: part of the filming
@@ -694,6 +706,15 @@ def read(video: Path, folder: Path, words: list, ocr, tell=lambda k, s: None) ->
             t = inside(video, Thing(s["a"], s["b"], 0.0, 0.0, 1.0, 1.0), size, ocr, folder, f"s{round(s['a'] * 10)}")
             if drawn(t):
                 L.append(t)
+    full: list[Thing] = []  # what is filmed or recorded and fills the picture; what it is, the AI says
+    for s in scenes:
+        if s["kind"] == "you" or any(t.a < s["b"] - 0.1 and t.b > s["a"] + 0.1 and t.w * t.h > 0.99 for t in L):
+            continue
+        if s["b"] - s["a"] >= 0.6:
+            full.append(Thing(s["a"], s["b"], 0.0, 0.0, 1.0, 1.0, calm=0.5 if s["kind"] != "footage" else 0.0, whole=True))
+        elif full and abs(full[-1].b - s["a"]) < 0.02:  # a glimpse belongs to what was seen before it
+            full[-1].b = s["b"]
+    L += full
     dress(L)
     for t in L:
         moments(video, t, size)

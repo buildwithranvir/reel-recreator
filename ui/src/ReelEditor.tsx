@@ -12,6 +12,7 @@ import { morph } from "./editor/motion";
 import Rack from "./editor/Rack";
 import Watch from "./editor/Watch";
 import Working from "./editor/Working";
+import { steadily } from "./steady";
 
 const AREAS = {
   videos: ["My reels", ""],
@@ -78,8 +79,7 @@ export default function ReelEditor() {
   const training = !!d?.learning?.working;
   useEffect(() => {
     load();
-    const t = window.setInterval(load, waiting ? 1200 : training ? 2500 : 6000);
-    return () => window.clearInterval(t);
+    return steadily(load, waiting ? 1200 : training ? 2500 : 6000);
   }, [load, waiting, training]);
 
   useEffect(() => {
@@ -105,6 +105,16 @@ export default function ReelEditor() {
       document.title = title;
     };
   }, [far]);
+
+  // a reel that was just added is the one you mean, until you choose another or none
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!d) return;
+    const fresh_ = known.current ? d.reels.filter((r) => !known.current!.has(r.id)) : choice.like === undefined ? d.reels : [];
+    known.current = new Set(d.reels.map((r) => r.id));
+    const r = fresh_.filter((q) => !q.missing && !q.problem).at(-1);
+    if (r) setChoice((c) => ({ ...c, like: r.id }));
+  }, [d, choice.like]);
 
   const act = (p: Promise<unknown>) => (setErr(null), p.then(load).catch((e) => setErr(netError(e))));
 
@@ -160,7 +170,7 @@ export default function ReelEditor() {
                 ) : v === now ? (
                   <Guard key={`${v.id}w`} what="The progress"><Working v={v} act={act} clips={d.clips} /></Guard>
                 ) : (
-                  <Guard key={v.id} what="This video"><Watch v={v} act={act} clips={d.clips} busy={!!now} fresh={fresh.includes(v.id)} start={picture} /></Guard>
+                  <Guard key={v.id} what="This video"><Watch v={v} all={d.videos} pick={(id) => pick(id, null)} act={act} clips={d.clips} busy={!!now} fresh={fresh.includes(v.id)} start={picture} /></Guard>
                 )}
               </div>
             </div>

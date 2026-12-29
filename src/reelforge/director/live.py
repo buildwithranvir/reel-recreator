@@ -5,6 +5,7 @@ Work that runs outside the app (a test video, for example) reports itself with O
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 import threading
@@ -18,8 +19,10 @@ from . import brief, doing, edits, shelf
 QUIET = 12.0  # seconds without a sign of life: the program outside was closed
 SHOWN = 24 * 3600.0  # how long the things it did stay in the list
 FEED = 60
+log = logging.getLogger(__name__)
 _lock = threading.Lock()
 _kept: dict[str, tuple[float, object]] = {}
+_asking: set[str] = set()
 
 
 def folder() -> Path:
@@ -87,19 +90,36 @@ def outside() -> list[str]:
 
 
 def _every(name: str, seconds: float, look):
-    """Looked up at most this often, however many pages are open."""
+    """Looked up at most this often, however many pages are open. While it is being looked up everybody gets the last answer:
+    a busy computer takes seconds for it, and a line of waiting pages would block the whole app."""
     with _lock:
         at, x = _kept.get(name, (0.0, None))
-        if time.time() - at > seconds:
-            x = look()
-            _kept[name] = (time.time(), x)
-        return x
+        if time.time() - at <= seconds or name in _asking:
+            return x
+        _asking.add(name)
+
+    def ask() -> None:
+        try:
+            got = look()
+            with _lock:
+                _kept[name] = (time.time(), got)
+        except Exception:
+            log.exception("%s could not be looked up", name)
+        finally:
+            with _lock:
+                _asking.discard(name)
+    t = threading.Thread(target=ask, name=f"look-{name}", daemon=True)
+    t.start()
+    t.join(0.6)  # nearly always there at once
+    with _lock:
+        return _kept.get(name, (0.0, x))[1]
 
 
 def forget(name: str) -> None:
-    """Look it up anew next time: something was changed by hand."""
+    """Look it up anew next time: something was changed by hand. The last answer stays until then."""
     with _lock:
-        _kept.pop(name, None)
+        if name in _kept:
+            _kept[name] = (0.0, _kept[name][1])
 
 
 def _models() -> list[dict] | None:
@@ -155,7 +175,7 @@ def training(learner, coach) -> list[dict]:
             if c["state"] != "nothing":
                 out.append({"who": "copier"} | c)
         return out
-    return _every("training", 3.0, look)  # type: ignore[return-value]
+    return _every("training", 3.0, look) or []  # type: ignore[return-value]
 
 
 def public(maker, worker=None, coach=None) -> dict:

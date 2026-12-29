@@ -4,6 +4,7 @@ import Project, { type Step } from "./Project";
 import ReelEditor from "./ReelEditor";
 import Start from "./Start";
 import Train from "./Train";
+import { steadily } from "./steady";
 
 type Place = { page: "recreate" } | { page: "train" } | { page: "editor" } | { page: "project"; id: string; step: Step | null };
 
@@ -45,8 +46,7 @@ export default function App() {
   const refresh = useCallback(() => api.jobs().then((j) => (setJobs(j), setUp(true), setOff((o) => (o === "closed" ? "" : o)))).catch(() => (setUp(false), setOff((o) => o && "closed"))), []);
   useEffect(() => {
     refresh();
-    const t = window.setInterval(refresh, off === "closing" ? 500 : up === false ? 3000 : 10000);
-    return () => window.clearInterval(t);
+    return steadily(refresh, off === "closing" ? 500 : up === false ? 3000 : 10000);
   }, [refresh, up, place, off]);
 
   if (off) return <Closed done={off === "closed"} />;

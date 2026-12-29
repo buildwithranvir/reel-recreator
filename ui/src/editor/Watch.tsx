@@ -3,12 +3,17 @@ import { api, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape }
 import { big, clock, SHAPES, Switch, useShot, type Act } from "./bits";
 import Board, { whole } from "./Board";
 import { morph } from "./motion";
+import Post from "./Post";
+import Versions from "./Versions";
 
 /** One video on the stage: watch it, save it, change it. */
-export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVideo; act: Act; clips: ShelfItem[]; busy: boolean; fresh: boolean; start?: string }) {
+export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: { v: MadeVideo; all: MadeVideo[]; pick: (id: string) => void; act: Act; clips: ShelfItem[]; busy: boolean; fresh: boolean; start?: string }) {
   const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
   const [board, setBoard] = useState<VideoBoard | null>(null);
   const [none, setNone] = useState(false);
+  const [handing, setHanding] = useState<"desktop" | "capcut" | null>(null);
+  const [handed, setHanded] = useState("");
+  const [naming, setNaming] = useState<string | null>(null);
   const at = useRef(0);
   const film = useRef<HTMLVideoElement>(null);
   const other = useRef<HTMLVideoElement>(null); // the reel it was made after, playing along without its sound
@@ -22,6 +27,14 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
     const b = await api.videoBoard(v.id).then(whole).catch(() => null);
     if (b) morph(() => setBoard(b));
     else setNone(true);
+  }
+  function hand(to: "desktop" | "capcut") {
+    if (!show) return;
+    setHanding(to);
+    setHanded("");
+    act((to === "desktop" ? api.videoDesktop(v.id, show) : api.videoCapcut(v.id, show))
+      .then((r) => setHanded(to === "desktop" ? `“${r.name}” is on your desktop.` : `CapCut is starting, which can take half a minute. Then open “${r.name}” there, the first project in the list.`))
+      .finally(() => setHanding(null)));
   }
   const remove = <button type="button" className="quiet text-white/75 hover:text-white" onClick={() => confirm("Delete this video? Your clips stay.") && act(api.videoRemove(v.id))}>Delete</button>;
 
@@ -68,6 +81,7 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
     ["Size", tall ? "1080×1920" : "1920×1080"],
   ] as const).filter(([, x]) => x);
   return (
+    <div>
     <div className={`p-3 lg:p-4 ${tall && !like ? "grid gap-x-8 md:grid-cols-[auto_minmax(0,1fr)]" : tall ? "gap-x-7 lg:grid lg:grid-cols-[minmax(0,1.9fr)_minmax(250px,1fr)]" : ""}`} data-testid="made-video">
       <div className={like ? `grid items-start justify-center gap-3 lg:gap-4 ${tall ? "grid-cols-[repeat(2,minmax(0,calc((100vh-190px)*0.5625)))]" : "lg:grid-cols-2"}` : "contents"}>
       {like && (
@@ -87,7 +101,15 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
       <div className={`flex gap-x-8 gap-y-6 px-2 pb-2 pt-5 lg:px-3 ${tall ? "flex-col justify-center" : "flex-wrap items-start justify-between"}`}>
         <div className={`min-w-0 ${tall ? "" : "flex-1 basis-[300px]"}`}>
           {arrived && <p className="mb-1 font-semibold text-mint" role="status">Your video is ready</p>}
-          <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(26px,2.8vw,38px)]")}`}>{v.name}</h2>
+          {naming === null ? (
+            <h2 className={`display [overflow-wrap:anywhere] ${big(v.name, "text-[clamp(26px,2.8vw,38px)]")}`}>{v.name}</h2>
+          ) : (
+            <form className="flex flex-wrap gap-2" onSubmit={(e) => (e.preventDefault(), naming.trim() && act(api.videoName(v.id, naming)), setNaming(null))}>
+              <input autoFocus aria-label="Name of the video" value={naming} maxLength={60} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setNaming(null)} className="h-12 min-w-0 flex-[1_1_220px] rounded-xl bg-white px-4 text-ink" />
+              <button type="submit" className="btn press h-12 hover:bg-white/15">Save the name</button>
+            </form>
+          )}
+          {naming === null && <button type="button" className="quiet mt-1 text-white/75 hover:text-white" onClick={() => setNaming(v.name)}>Rename</button>}
           <dl className={`mt-4 gap-x-8 gap-y-3 ${tall && like ? "grid grid-cols-2 lg:max-xl:grid-cols-1" : "flex flex-wrap"}`}>
             {facts.map(([k, x]) => (
               <div key={k} className="min-w-0 [overflow-wrap:anywhere]"><dt className="text-[15px] text-white/70">{k}</dt><dd className="font-semibold tabular-nums">{x}</dd></div>
@@ -102,13 +124,18 @@ export default function Watch({ v, act, clips, busy, fresh, start }: { v: MadeVi
         </div>
         <div className={`flex flex-wrap items-center gap-3 ${tall ? "" : "lg:justify-end"}`}>
           {v.files.length > 1 && <Switch label="Shape" all={v.files.map((s) => [s, SHAPES[s]] as const)} on={show} pick={(s) => ((at.current = 0), setShape(s))} />}
-          <a className="go press" href={api.videoUrl(v.id, show, true)}>Save the video</a>
+          <button type="button" className="go press" disabled={!!handing} onClick={() => hand("desktop")} data-testid="to-desktop">{handing === "desktop" ? "Saving…" : "Save to my desktop"}</button>
+          <button type="button" className="btn press h-12 hover:bg-white/15" disabled={!!handing || busy} onClick={() => hand("capcut")} data-testid="to-capcut">{handing === "capcut" ? "Getting it ready…" : "Open in CapCut"}</button>
           {!busy && !none && <button type="button" className="btn press h-12 hover:bg-white/15" data-testid="open-board" onClick={change}>Change it</button>}
           <span className="px-2">{remove}</span>
+          <p className={handed || handing === "capcut" ? "w-full text-mint [overflow-wrap:anywhere]" : "sr-only"} role="status">{handing === "capcut" ? "The project is being put together. CapCut opens by itself, so leave this page open. Older videos can need up to three minutes the first time." : handed}</p>
           {busy && <p className="w-full text-white/75 lg:text-right">You can change it when the video being made is done.</p>}
           {none && <p className="w-full text-white/75" role="status">The timeline of this video could not be opened.</p>}
         </div>
       </div>
+    </div>
+    <Versions v={v} all={all} act={act} pick={pick} />
+    <Post v={v} act={act} busy={busy} />
     </div>
   );
 }

@@ -335,8 +335,12 @@ export interface MadeVideo {
   /** the reel it was made after */
   like?: { id: string; title: string; there: boolean } | null;
   /** how close it came: lines that say the same, and how much each copied thing looks like the original, 0 to 100 */
+  /** the same for everything made from the same clips */
+  set?: string;
+  post?: Partial<Record<PostKind, string[]>> | null;
   copied?: { matched: number; lines: number; same: Record<string, number> } | null;
 }
+export type PostKind = "captions" | "titles" | "descriptions";
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
 export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }
 export interface BoardGraphic {
@@ -455,6 +459,8 @@ const u = (path: string) => engineUrl() + path;
 
 // Every call carries this header. The engine refuses state-changing requests without it; because it is a custom
 // header, browsers must ask the engine first (CORS preflight), so other websites cannot drive your local engine.
+/** What is asked again and again gives up after a while, so that one lost answer does not stop the page. */
+const soon = (): RequestInit => ({ signal: AbortSignal.timeout(20000) });
 const rf = (path: string, init: RequestInit = {}) =>
   fetch(u(path), { ...init, headers: { ...(init.headers as Record<string, string> | undefined), "X-ReelForge": "1" } });
 
@@ -517,13 +523,13 @@ export const api = {
   pauseTraining: (on: boolean) => rf("/api/training/pause", json("POST", { on })).then((r) => handle<Ok>(r)),
   plan: (id: string) => rf(`/api/jobs/${id}/plan`).then((r) => handle<Plan>(r)),
   savePlan: (id: string, c: { shots: ShotChange[]; words: WordChange[] }) => rf(`/api/jobs/${id}/plan`, json("PUT", c)).then((r) => handle<Ok>(r)),
-  director: () => rf("/api/director").then((r) => handle<Director>(r)),
+  director: () => rf("/api/director", soon()).then((r) => handle<Director>(r)),
   directorAdd: (to: Shelf, form: FormData) => rf(`/api/director/${to}/files`, { method: "POST", body: form }).then((r) => handle<{ added: number }>(r)),
   directorChoose: (to: Shelf) => rf(`/api/director/${to}/choose`, { method: "POST" }).then((r) => handle<{ added: number }>(r)),
   directorLinks: (text: string, to: "creators" | "reels") => rf("/api/director/links", json("POST", { text, to })).then((r) => handle<{ added: number }>(r)),
   trainPicture: (which: "ours" | "theirs", at: string) => u(`/api/director/learning/${which}.jpg?t=${encodeURIComponent(at)}`),
   shutDown: () => rf("/api/shutdown", { method: "POST" }).then((r) => handle<Ok>(r)),
-  live: () => rf("/api/director/live").then((r) => handle<Going>(r)),
+  live: () => rf("/api/director/live", soon()).then((r) => handle<Going>(r)),
   helpers: () => rf("/api/director/helpers").then((r) => handle<Helpers>(r)),
   beatUrl: (clips: string) => u(`/api/director/beat.wav?c=${encodeURIComponent(clips)}`),
   learnAgain: (videos: string[], loops: number | null) => rf("/api/director/learning/again", json("POST", { videos, loops })).then((r) => handle<{ videos: number }>(r)),
@@ -539,6 +545,11 @@ export const api = {
   makeVideo: (o: { shapes: VideoShape[]; subtitles: boolean; start: boolean; end: boolean; beat: boolean; like?: string | null }) =>
     rf("/api/director/videos", json("POST", { shapes: o.shapes, subtitles: o.subtitles, start: o.start, end: o.end, beat: o.beat, like: o.like ?? null })).then((r) => handle<{ id: string }>(r)),
   videoDo: (id: string, what: "start" | "stop") => rf(`/api/director/videos/${id}/${what}`, { method: "POST" }).then((r) => handle<Ok>(r)),
+  videoDesktop: (id: string, shape: VideoShape) => rf(`/api/director/videos/${id}/desktop?shape=${shape}`, { method: "POST" }).then((r) => handle<{ name: string }>(r)),
+  videoCapcut: (id: string, shape: VideoShape) => rf(`/api/director/videos/${id}/capcut?shape=${shape}`, { method: "POST" }).then((r) => handle<{ name: string }>(r)),
+  videoTexts: (id: string) => rf(`/api/director/videos/${id}/texts`, { method: "POST" }).then((r) => handle<Record<PostKind, string[]>>(r)),
+  videoKeep: (id: string, others: string[]) => rf(`/api/director/videos/${id}/keep`, json("POST", { others })).then((r) => handle<{ gone: number }>(r)),
+  videoName: (id: string, name: string) => rf(`/api/director/videos/${id}/name`, json("POST", { name })).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),
   videoUrl: (id: string, shape: VideoShape, save = false, file = "") => u(`/api/director/videos/${id}/${shape}.mp4?${save ? "save=true" : `f=${file}`}`),
   videoBoard: (id: string) => rf(`/api/director/videos/${id}/board`).then((r) => handle<VideoBoard>(r)),

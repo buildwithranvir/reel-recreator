@@ -161,6 +161,19 @@ def hindi(w: str) -> bool:
     return bool(re.search(r"[\u0900-\u097f]", w))
 
 
+def cased(t: str, names: list[str]) -> str:
+    """A name written in small letters after it was turned from Hindi: "github" is GitHub."""
+    m = re.fullmatch(r"(\W*)(.*?)(\W*)", t)
+    known = {k.lower(): k for k in [*names, *SURE]}
+    w = m[2].lower()
+    if n := known.get(w):
+        return m[1] + n + m[3]
+    for end in ("pe", "e"):  # "GitHub pe", said in one breath
+        if w.endswith(end) and len(w) > 6 and (n := known.get(w[:-len(end)])):
+            return f"{m[1]}{n} pe{m[3]}"
+    return t
+
+
 def spell(words: list[Said], names: list[str]) -> list[Said]:
     """Names of tools as they are written: "TagGPT", "O-Lama" and "chat GPT" are nobody's names."""
     from rapidfuzz import fuzz
