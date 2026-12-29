@@ -118,7 +118,7 @@ export default function Start({
       }}
     >
       <Problem error={err} onClose={() => setErr(null)} className="mb-4 rounded-xl" />
-      <section className="on-ink grid items-center gap-x-10 gap-y-7 rounded-[26px] bg-ink p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8">
+      <section className="on-ink grid grid-cols-1 items-center gap-x-10 gap-y-7 rounded-[26px] bg-ink p-5 text-white lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:p-8">
         <ol className="space-y-3 text-[18px] lg:pl-4">
           {STEPS.map((s, i) => (
             <li key={s} className="flex items-center gap-3">
