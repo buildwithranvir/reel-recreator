@@ -128,3 +128,29 @@ def test_a_click_in_a_quiet_clip_is_not_a_word():
     h.words.insert(3, Said("so", k * 0.01, k * 0.01 + 1.7, 0.97))
     settle(h)
     assert not any(w.text == "so" and w.a < h.words[-3].a - 0.5 for w in h.words)
+
+
+# ---- a voice without words
+def test_a_start_that_was_not_written_down_is_listened_to_again():
+    from reelforge.director.listen import between, matched, silent
+
+    h = talk(5, "jo aap kahin se bhi download kar sakte hain")
+    first = h.words[0].a
+    h.loud[90:250] = h.loud[400:530] = -16
+    V = [(0.9, 2.5), (4.0, 5.3), (first, h.words[-1].b)]
+    spots = silent(h, V)
+    assert [(round(a, 1), round(b, 1)) for a, b in spots] == [(0.7, 2.7), (3.8, 5.5)]
+    assert silent(h, V[2:]) == [] and silent(h, [(0.9, 1.3), V[2]]) == []  # nothing is missing, or only a cough
+    W = between(h.words, [Said("Firstly,", 1.0, 1.4, .3), Said("Ollama,", 1.4, 1.9, .9), Said("which?", 1.9, 2.4, .9)], *spots[0])
+    more = matched([Said("फर्स्ली,", 4.0, 4.5, .6), Said("ओ", 4.6, 4.8, .6), Said("लामा.", 4.8, 5.3, .9)], W, [])
+    assert [w.text for w in more] == ["Firstly,", "Ollama."]
+    h.words = between(W, more, *spots[1])
+    assert said(rough([h])) == "Firstly, Ollama jo aap kahin se bhi download kar sakte hain"
+
+
+def test_guessed_sounds_are_no_words():
+    from reelforge.director.listen import between
+
+    W = [Said("hello", 3, 3.4)]
+    assert between(W, [Said("thanks", 1, 1.4, .2), Said("bye", 1.5, 2, .3)], .8, 2.6) == W
+    assert [w.text for w in between(W, [Said("oh", 1, 1.4, .9), Said("Hello.", 2.8, 3, .9)], .8, 3)] == ["oh", "hello"]  # the next word, heard twice

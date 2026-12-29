@@ -19,7 +19,7 @@ from .listen import Heard, Said
 from .roughcut import Piece
 
 log = logging.getLogger(__name__)
-VERSION = 2
+VERSION = 4
 SHORT = 0.35  # a clip is not shown for less than this
 flat = lambda s: re.sub(r"[^\w]", "", s.lower())
 
@@ -216,16 +216,30 @@ def heard(f: Path) -> Heard:
 # ---- the writing on the picture ---------------------------------------------------------------------------------------
 def moment(clock, seconds: float, total: float):
     """From a second of the reel to a second of the video, also where nothing was matched."""
+    said = getattr(clock, "R", None)
+    few = bool(said) and len(set(clock.pairs.values())) < 0.5 * len(said)  # most of the reel is not said by the user: only the order and the shares count
+
     def at(t: float) -> float:
-        x = clock(t)
+        x = None if few else clock(t)
         return min(total, max(0.0, x if x is not None else t / max(0.1, seconds) * total))
     return at
+
+
+def steady(T: list[dict], old: list[dict], share: float) -> None:
+    """What is matched at one end and not at the other shrinks to a blink. It stays at least half as long as its share of the video, as far as there is room."""
+    for d, o in zip(T, old):
+        if d.get("b") is not None and o.get("b") is not None:
+            d["b"] = round(max(d["b"], d["a"] + 0.5 * (o["b"] - o["a"]) * min(1.0, share)), 3)
 
 
 def stand(P: dict, clock, total: float, face: tuple[float, float] | None, tall: float, size: tuple[int, int]) -> list[dict]:
     """The texts of the reel at their moments and off the user's face."""
     from ..editor import plain
     T = plain.texts_at(copy.deepcopy(P.get("texts") or []), moment(clock, P["seconds"], total), total)
+    steady(T, P.get("texts") or [], total / max(0.1, P["seconds"]))
+    for d in T:
+        if d.get("b") is not None:
+            d["b"] = min(d["b"], round(total, 3))
     if T and face and tall and not any(t.get("side") for t in P["things"]):
         wide = 0.75 * tall * size[1] / size[0]
         his = [(s["face"][0], s["face"][1], 0.75 * s["face"][2] * size[1] / size[0], s["face"][2]) for s in P["scenes"] if s.get("face")]

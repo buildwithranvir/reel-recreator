@@ -16,7 +16,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import memory, plain
+from . import memory, pictures, plain
 
 log = logging.getLogger(__name__)
 _lock = threading.RLock()
@@ -39,7 +39,7 @@ do:
   zoom, transitions, effects (flashes and light on the person), colours (how much the picture is coloured like the reel; off = as it was filmed), sound_effects (whooshes): "how". For transitions "to" is one of flash, whip, zoom, spin, blink, burn, reveal when they name one.
   my_voice: the user's own voice is heard.  reel_sound: the reel's sound is heard.  voice_volume, music_volume, clip_volume (the clips from the reel), all_volume: "how" (off = silent, less = quieter, more = louder).
   undo: the last change is taken back.
-  cannot: it is really none of these (a picture, an animation, new footage, ...); "text" says in a few words what they want."""
+  cannot: it is really none of these (a picture, an animation, new footage, ...); "text" says in a few words what they want.""" + "\n" + pictures.RULE
 HOW = {"off": 0, "much less": 1, "less": 2, "more": 3, "much more": 4}
 STEPS = {"text_size": (.5, .65, .82, 1.22, 1.6), "caption_size": (.5, .65, .82, 1.22, 1.6), "brightness": (.6, .72, .87, 1.15, 1.35), "speed": (.25, .4, .6, 1.5, 2.0), "volume": (0, .35, .6, 1.5, 2.2)}
 
@@ -81,7 +81,7 @@ def answer(root: Path, rid: str, state: str, text: str) -> None:
 def seen(E: dict) -> str:
     fps = E["fps"]
     out = ["TEXTS on the screen"]
-    out += [f"{i + 1}. " + (f"PICTURE: {d['t']}" if d.get("img") else f"\"{d['t']}\"") + ("" if d.get("b") is None else f" ({d['a']:.1f} to {d['b']:.1f} s)") for i, d in enumerate(E.get("texts", []))] or ["none"]
+    out += [f"{i + 1}. " + pictures.listed(d) + ("" if d.get("b") is None else f" ({d['a']:.1f} to {d['b']:.1f} s)") for i, d in enumerate(E.get("texts", []))] or ["none"]
     out += ["", "SHOTS"]
     for i, s in enumerate(E["shots"]):
         out.append(f"{i + 1}. {plain.begin(E, i) / fps:.1f} to {s['end'] / fps:.1f} s, {'a clip from the reel' if s.get('reel') else 'the user'}")
@@ -184,6 +184,15 @@ def amount(q: dict) -> float:
     """How much of it there shall be: times what there is now."""
     k = HOW.get(str(q.get("how") or ""), 3)
     return STEPS.get("volume" if q["do"].endswith("_volume") else q["do"], (0, .25, .5, 1.6, 2.2))[k]
+
+
+def in_order(ops: list[dict], kinds: tuple = ("remove_text", "remove_shot", "cut_out")) -> list[dict]:
+    """All numbers and seconds are those of the video as the user sees it now. So what takes something away comes last, and from the back to the front."""
+    num = lambda q, k: float(q.get(k) or 0)  # noqa: E731
+    away = {"remove_text": lambda q: (1, -num(q, "number"), -num(q, "line")), "remove_shot": lambda q: (2, -num(q, "number"), 0), "cut_out": lambda q: (3, -num(q, "start"), 0)}
+    away = {k: away[k] for k in kinds}
+    once = [q for i, q in enumerate(ops) if q["do"] not in away or q not in ops[:i]]
+    return sorted(once, key=lambda q: away[q["do"]](q) if q["do"] in away else (0, 0, 0))
 
 
 def do(E: dict, q: dict, again: dict) -> str:
@@ -431,7 +440,7 @@ def settle(root: Path, opts, ctx, edit) -> dict | None:
                 if ops is None:
                     ops, rules, lost = by_rule(r["text"], E)
                 always = bool(re.search(r"\b(always|never again|from now on|every (video|reel|time)|in future|har baar|hamesha)\b", r["text"], re.I))
-                for q in ops:
+                for q in in_order(ops):
                     if q["do"] == "undo":
                         if remake.undo(root):
                             E, back, ok = remake.load_plan(root), True, ok + 1

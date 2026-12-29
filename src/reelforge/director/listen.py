@@ -20,7 +20,7 @@ RATE, STEP = 16000, 0.01  # sound for the ears; one loudness value per STEP seco
 # Whisper tidies speech by itself. Shown an untidy start, it writes down what was really said.
 UNTIDY = "Umm, so, uh, I was, I was thinking, like, hmm... let me, let me say that again. Uh, okay."
 
-VERSION = 10  # a clip heard by an older version is heard again
+VERSION = 11  # a clip heard by an older version is heard again
 # the same for speech that goes from Hindi to English and back: without it half of the Hindi is translated instead of written down
 MIXED = "Umm, so, तो मैं, मैं basically ये model run करता हूँ, uh, let me say that again. ठीक है, okay, so इसको download करो."
 # names every video about AI is full of, put right after listening. Told to the ears beforehand they do harm: whole sentences were made up
@@ -106,9 +106,11 @@ class Ears:
         sec = len(a) / RATE
         listen = lambda **k: self.model.transcribe(a, word_timestamps=True, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 250}, beam_size=5, condition_on_previous_text=False, **k)
         doing.now("finding out where you talk and in which language", 0, round(sec))
-        parts, info = listen(initial_prompt=UNTIDY)  # nothing is worked out before the parts are read
+        how: dict = {"initial_prompt": UNTIDY}
+        parts, info = listen(**how)  # nothing is worked out before the parts are read
         if info.language in ("hi", "ur", "pa"):
-            parts, info = listen(initial_prompt=MIXED, language="hi")
+            how = {"initial_prompt": MIXED, "language": "hi"}
+            parts, info = listen(**how)
         words = []
         for s in parts:
             for w in s.words or []:
@@ -120,14 +122,14 @@ class Ears:
                     words.append(Said(w.word.strip(), round(w.start, 3), round(w.end, 3), round(w.probability, 3)))
             doing.now(f"heard: “{s.text.strip()[-110:]}”", round(min(s.end, sec)), round(sec))
             tell(min(1.0, s.end / sec))
-        doing.result(f"{len(words)} words heard")
-        h = Heard(spell(words, list(names)), loudness(a), info.language, sec)
-        for _ in range(4):  # a word that was cut shorter may turn out to be nothing but the room
-            was = [(w.text, w.a, w.b) for w in h.words]
-            if [(w.text, w.a, w.b) for w in settle(h).words] == was:
-                break
+        h = calm(Heard(spell(words, list(names)), loudness(a), info.language, sec))
+        for x, y in silent(h, voices(a)) if h.words else ():  # a slip and a new start are often left out without a word: listen to that spot alone
+            doing.now("listening again where a voice is heard and no word was written down", round(x), round(sec))
+            parts, _ = self.model.transcribe(a[int(x * RATE):int(y * RATE)], word_timestamps=True, beam_size=5, condition_on_previous_text=False, **({"language": info.language} | how))
+            more = [Said(w.word.strip(), round(x + w.start, 3), round(x + w.end, 3), round(w.probability, 3)) for q in parts for w in q.words or [] if w.word.strip()]
+            h.words = between(h.words, matched(spell(more, list(names)), h.words, list(names)), x, y)
+        doing.result(f"{len(h.words)} words heard")
         return h
-
 
     def again(self, p: Path, language: str) -> str:
         """The clip once more, plainly and with even loudness: only what is said, to compare with."""
@@ -197,6 +199,78 @@ def spell(words: list[Said], names: list[str]) -> list[Said]:
             out.append(words[i])
             i += 1
     return out
+
+
+def voices(a: np.ndarray) -> list[tuple[float, float]]:
+    """Where a voice is heard, in seconds, whatever it says."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    return [(q["start"] / RATE, q["end"] / RATE) for q in get_speech_timestamps(a, VadOptions(min_silence_duration_ms=300, speech_pad_ms=60))]
+
+
+def silent(h: Heard, V: list[tuple[float, float]], least: float = 0.9) -> list[tuple[float, float]]:
+    """The stretches between two words in which a voice is heard for a while and nothing was written down."""
+    loud = float(np.median([float(h.level(w.a, w.b).max()) for w in h.words if h.level(w.a, w.b).size] or [0.0]))
+    out = []
+    for a, b in zip([0.0, *(w.b for w in h.words)], [*(w.a for w in h.words), h.seconds]):
+        L = [(max(a, x), min(b, y)) for x, y in V if min(b, y) - max(a, x) > 0.25]
+        L = [(x, y) for x, y in L if float(h.level(x, y).max()) > loud - 14]  # somebody in the next room is not the one who films
+        if sum(y - x for x, y in L) < least:
+            continue
+        near = [L[0]]
+        for x, y in L[1:]:  # each attempt for itself: with the pause between them their words are dated into it
+            near = [*near[:-1], (near[-1][0], y)] if x - near[-1][1] < 0.7 else [*near, (x, y)]
+        out += [(max(a, x - 0.2), min(b, y + 0.2)) for x, y in near]
+    return out
+
+
+def between(words: list[Said], more: list[Said], a: float, b: float) -> list[Said]:
+    """The words of a stretch that was listened to again, put between the others. Sounds that were guessed at are no words."""
+    key = lambda t: re.sub(r"[^\w]", "", t.lower())  # noqa: E731
+    more = [w for w in more if a - 0.05 <= w.a < b - 0.05]
+    if not more or float(np.median([w.sure for w in more])) < 0.5:
+        return words
+    rest = [w for w in words if w.a >= b - 0.05]
+    if rest and key(more[-1].text) == key(rest[0].text) and rest[0].a - more[-1].b < 0.3:  # the first word after it, heard twice
+        more = more[:-1]
+    if more:  # heard alone, every scrap ends like a sentence
+        more[-1] = Said(re.sub(r"[.?!।,]+$", "", more[-1].text) or more[-1].text, more[-1].a, more[-1].b, more[-1].sure)
+    return [w for w in words if w.a < b - 0.05] + [Said(w.text, w.a, min(w.b, b), w.sure) for w in more] + rest
+
+
+def matched(more: list[Said], words: list[Said], names: list[str]) -> list[Said]:
+    """An English word that came out in Hindi letters gets the spelling it has elsewhere in the clip: only then is a second try seen as one."""
+    from rapidfuzz import fuzz
+
+    from .hinglish import letters
+
+    even = lambda t: re.sub(r"(.)\1+", r"\1", re.sub(r"[^a-z]", "", t.lower().replace("ph", "f")))  # noqa: E731
+    bare = lambda t: re.sub(r"[aeiouy]", "", t)  # noqa: E731
+    known = {even(t): t for t in [*(re.sub(r"\W+$", "", w.text) for w in [*words, *more] if not hindi(w.text)), *names, *SURE] if len(even(t)) >= 5}
+    out, i = [], 0
+    while i < len(more):
+        for n in (2, 1):
+            part = more[i:i + n]
+            t = even("".join(letters(re.sub(r"[^\u0900-\u097f]", "", w.text)) for w in part))
+            if len(part) < n or not all(hindi(w.text) for w in part) or len(t) < 5 or n == 2 and re.search(r"[.!?,]$", part[0].text):
+                continue
+            hit = next((k for k in known if fuzz.ratio(t, k) >= 88 or n == 1 and min(len(bare(t)), len(bare(k))) >= 4 and fuzz.ratio(bare(t), bare(k)) >= 88), None)
+            if hit:
+                out.append(Said(known[hit] + re.search(r"[^\w\u0900-\u097f]*$", part[-1].text)[0], part[0].a, part[-1].b, min(w.sure for w in part)))
+                i += n
+                break
+        else:
+            out.append(more[i])
+            i += 1
+    return out
+
+
+def calm(h: Heard) -> Heard:
+    for _ in range(4):  # a word that was cut shorter may turn out to be nothing but the room
+        was = [(w.text, w.a, w.b) for w in h.words]
+        if [(w.text, w.a, w.b) for w in settle(h).words] == was:
+            break
+    return h
 
 
 def settle(h: Heard) -> Heard:

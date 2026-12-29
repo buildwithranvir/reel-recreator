@@ -238,3 +238,13 @@ def test_a_light_title_can_be_read_on_a_light_wall():
     got = polish.readable(wall, top(240))
     assert got[250, 60].max() < 170 and got[900].min() == 240  # beside the words too, and not below them
     assert polish.readable(night, top(240)) is night and polish.readable(wall, top(1200)) is wall  # dark already; subtitles
+    # a head moves behind the words and away again: the wall stays as it is
+    head, o = wall.copy(), {}
+    head[200:330, 260:840] = 30
+    polish.readable(wall, top(240), o)
+    assert polish.readable(head, top(240), o)[100, 60].max() < 170 and polish.readable(head, top(240))[100, 60].min() == 240
+    # words with a dark line around them, as in the reel, need no darker wall
+    t = np.zeros((1920, 1080, 4), np.uint8)
+    t[230:290, 290:810] = (0, 0, 0, 255)
+    t[240:280, 300:800] = 255
+    assert polish.readable(wall, t, {"copied": True}) is wall and polish.readable(wall, top(240), {"copied": True}) is not wall

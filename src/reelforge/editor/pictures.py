@@ -28,6 +28,21 @@ FORM = {"type": "object", "additionalProperties": False, "required": ["things"],
     "properties": {"name": {"type": "string", "maxLength": 60}, "kind": {"enum": [*KINDS, *OTHER]}, "box_2d": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 1000}, "minItems": 4, "maxItems": 4}}}}}}
 
 
+RULE = ('A PICTURE is what the user calls logo, icon, sticker, emoji, photo, image, arrow or drawing, also when its name in the list is another word: take the one that fits best by its kind, its name and its place, '
+        'and never a text in quotation marks. The words text, title, headline, heading and likha hua mean a text in quotation marks and never a PICTURE. With one kind of thing named, "number" is never 0 unless they say all.')
+
+
+CALLED = {"sticker": "logo or sticker", "emoji": "emoji or sticker", "app window": "photo or window", "drawing": "drawing or sign"}  # the same thing is a sticker to one and a logo to the other
+
+
+def listed(d: dict) -> str:
+    """A text or a picture as the AI sees it in the list when the user asks for a change."""
+    if not d.get("img"):
+        return f"\"{d['t']}\""
+    place = " ".join(("upper" if d["y"] < .4 else "lower" if d["y"] > .6 else "middle", "left" if d["x"] < .4 else "right" if d["x"] > .6 else "centre"))
+    return f"PICTURE, {CALLED.get(d.get('kind'), d.get('kind') or 'picture')}, {place}: {d['t']}"
+
+
 def meet(p: tuple, q: tuple) -> float:
     """How much of the smaller of two boxes (x0, y0, x1, y1) lies in the other."""
     w, h = min(p[2], q[2]) - max(p[0], q[0]), min(p[3], q[3]) - max(p[1], q[1])
@@ -67,6 +82,12 @@ def inner(m: np.ndarray, box: tuple[int, int, int, int]) -> np.ndarray:
         q = lab == i
         if st[i, 4] >= max(12, .03 * big) and q[y0:y1, x0:x1].sum() > .4 * st[i, 4]:
             keep |= q
+    if not keep.any() and n > 1:  # the box was drawn beside it: the largest piece close by, when all of it is seen
+        near = lab[y0 // 2:(y1 + m.shape[0]) // 2, x0 // 2:(x1 + m.shape[1]) // 2]
+        i = 1 + int(np.bincount(near.ravel(), minlength=n)[1:].argmax())
+        x, y, w, h, much = st[i]
+        if (near == i).sum() > .6 * much and much >= max(60, .3 * big) and x and y and x + w < m.shape[1] and y + h < m.shape[0]:
+            keep = lab == i
     return keep
 
 
@@ -88,6 +109,30 @@ def runs(eq: np.ndarray, on: int) -> tuple[np.ndarray, np.ndarray]:
     return first, last
 
 
+def steps(off: np.ndarray, a: int, z: int, m: np.ndarray) -> float:
+    """How much these pixels change at the moment at which they come and go; the smaller of the two. What is there all the time has no such moment."""
+    if not m.any():
+        return 0.0
+    return min([float(off[k][m].mean()) for k in ([a - 1] if a else []) + ([z + 1] if z < len(off) - 1 else [])], default=255.0)
+
+
+def card(m: np.ndarray, may: np.ndarray) -> np.ndarray:
+    """A photo that has the colour of the wall behind it in places comes out torn. may: all that came with it and stood still, however little it
+    changed. When that is a card or a disc with a clean outline, it is the whole thing."""
+    if not m.any() or fitted(m)[1] < .05:
+        return m
+    k = max(3, int(min(m.shape) * .03)) | 1
+    full = cv2.morphologyEx(cv2.morphologyEx(may.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)), cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(full, connectivity=4)
+    hits = np.bincount(lab[m], minlength=n)
+    hits[0] = 0
+    i = int(hits.argmax())
+    if not hits[i] or hits[i] < .8 * m.sum() or m.sum() < .4 * st[i, 4]:
+        return m
+    q, off = fitted(lab == i)
+    return q if off < .06 else m
+
+
 def shape(R: np.ndarray, on: int, box: tuple[int, int, int, int], yes: list[int] = (), no: list[int] = ()) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
     """R: the region at many moments, n x h x w x 3; on: a moment at which it is there; box: where about, in pixels of the region; yes, no: the
     moments at which the AI saw it and did not see it. (which moments it is there, its mask, its colours) or nothing when it does not stand still."""
@@ -99,16 +144,25 @@ def shape(R: np.ndarray, on: int, box: tuple[int, int, int, int], yes: list[int]
     first, last = runs(off < CALM, on)
     # all pixels of one thing come and go at the same moment, those of the filming whenever something moves
     px, py = (x1 - x0) // 4, (y1 - y0) // 3
-    part = np.s_[max(0, y0 - py):y1 + py, max(0, x0 - px):x1 + px]
-    count = np.zeros((n, n), np.float32)
-    np.add.at(count, (first[part].ravel(), last[part].ravel()), 1)
+    qx, qy = max(px, x0 // 2), max(py, y0 // 2)  # the box around a flat thing often misses half of it
+    part = np.s_[max(0, y0 - qy):y1 + qy, max(0, x0 - qx):x1 + qx]
+    count, near = np.zeros((n, n), np.float32), np.full(first.shape, .3, np.float32)
+    near[y0:y1, x0:x1] = 1  # the thing beside it reaches into the rim
+    np.add.at(count, (first[part].ravel(), last[part].ravel()), near[part].ravel())
+    f_, l_ = first[part].ravel(), last[part].ravel()
+    raw, come, gone = (np.zeros((n, n), np.float32) for _ in range(3))
+    np.add.at(raw, (f_, l_), 1)
+    for to, k in ((come, np.maximum(first - 1, 0)), (gone, np.minimum(last + 1, n - 1))):  # how different it is right before and right after
+        np.add.at(to, (f_, l_), np.take_along_axis(off, k[None].astype(np.int64), 0)[0][part].ravel().astype(np.float32))
     many = cv2.blur(count, (3, 3), borderType=cv2.BORDER_CONSTANT) * 9
+    alone = raw / np.maximum(1, cv2.blur(raw, (3, 3), borderType=cv2.BORDER_CONSTANT) * 9)  # laid over: nearly all at one moment; filming comes to rest bit by bit
     best = (0.0, 0, 0)
     for a, z in np.argwhere(count > max(12, .02 * (x1 - x0) * (y1 - y0))):
         if z - a < 2:
             continue
         fits = np.mean([a - 1 <= k <= z + 1 for k in yes] or [1]) * (.15 + .85 * np.mean([not a + 1 < k < z - 1 for k in no] or [1]))
-        best = max(best, (float(many[a, z] * fits ** 2), int(a), int(z)))
+        jump = min(255.0 if a == 0 else come[a, z] / raw[a, z], 255.0 if z == n - 1 else gone[a, z] / raw[a, z])
+        best = max(best, (float(many[a, z] * fits ** 2 * alone[a, z] ** 3 * min(1.0, jump / 80)), int(a), int(z)))
     if not best[0]:
         return None
     _, a, z = best
@@ -118,6 +172,8 @@ def shape(R: np.ndarray, on: int, box: tuple[int, int, int, int], yes: list[int]
     core = mine[y0:y1, x0:x1]
     calm = dev < max(3.0, 2.2 * float(np.median(dev[y0:y1, x0:x1][core])) if core.any() else 3.0)
     m = mine & calm
+    if steps(off, a, z, m) < 24 or (a or z < n - 1) and alone[a, z] < .6:  # it did not come, the filming only came to rest
+        return None
     thin = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))  # what hangs on it by a thread is no part of it
     if thin.sum() > .5 * m.sum():
         m &= cv2.dilate(thin, np.ones((5, 5), np.uint8)) > 0
@@ -143,11 +199,15 @@ def shape(R: np.ndarray, on: int, box: tuple[int, int, int, int], yes: list[int]
         if x and y and x + w < m.shape[1] and y + h < m.shape[0] and (dev[hole] < CALM / 2).mean() > .6:
             m |= hole
     m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+    came = np.zeros(m.shape, bool)
+    for k in ([a - 1] if a else []) + ([z + 1] if z < n - 1 else []):
+        came |= off[k] > 4
+    m = card(m, calm & (came | whole))
     return (there, m, ref.clip(0, 255).astype(np.uint8)) if m.sum() >= 60 else None
 
 
-def tidy(m: np.ndarray) -> np.ndarray:
-    """A card with round corners and a disc get their exact outline back, everything else a smooth one: compression frays the edges."""
+def fitted(m: np.ndarray) -> tuple[np.ndarray, float]:
+    """The card with round corners or the disc that comes closest to a mask, and the share by which they differ."""
     ys, xs = np.nonzero(m)
     x0, y0, x1, y1 = int(np.percentile(xs, .3)), int(np.percentile(ys, .3)), int(np.percentile(xs, 99.7)) + 1, int(np.percentile(ys, 99.7)) + 1
     w, h = x1 - x0, y1 - y0
@@ -161,8 +221,14 @@ def tidy(m: np.ndarray) -> np.ndarray:
         best = min(best, (float((q != m).sum()) / m.sum(), q), key=lambda v: v[0])
     q = ((xx - (x0 + x1) / 2) / (w / 2)) ** 2 + ((yy - (y0 + y1) / 2) / (h / 2)) ** 2 <= 1
     best = min(best, (float((q != m).sum()) / m.sum(), q), key=lambda v: v[0])
-    if best[0] < .05:
-        return best[1]
+    return best[1], best[0]
+
+
+def tidy(m: np.ndarray) -> np.ndarray:
+    """A card with round corners and a disc get their exact outline back, everything else a smooth one: compression frays the edges."""
+    q, off = fitted(m)
+    if off < .05:
+        return q
     return cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.6) > .45
 
 

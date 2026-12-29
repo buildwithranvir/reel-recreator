@@ -563,7 +563,7 @@ def plan(clips: list[Clip], pieces: list, full: list[tuple[float, float, Path]],
         if zoom != 1:
             keys = [[f, q if f == 0 and q == base else round(1 + (q - 1) * zoom, 4), d, slow] for f, q, d, slow in keys]
         s |= {"src": ["-ss", f"{s['ss']:.4f}", "-i", str(c.path)], "chain": assemble.framing(c, int(W * SS) // 2 * 2, int(H * SS) // 2 * 2, 1.0), "ss_": SS, "at": face, "keys": keys, "words": rel(words), "behind": rel(behind),
-              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or side == "as" or (x, y) in hidden, "to": lower.get(str(p))} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
+              "over": [{"file": str(p), "from": x - a, "n": y - x, "side": side, "front": shape == "tall" or side == "as" or (x, y) in hidden, "to": lower.get(str(p)), "copied": Path(p).name.startswith("text-")} for x, y, p, side in A if x < a + n and y > a], "flash": [fr(q) - a for q in flashes if a <= fr(q) < a + n - 10]}
     return seg
 
 
@@ -662,9 +662,25 @@ def moved(top: np.ndarray, to: tuple[float, float, float]) -> np.ndarray:
     return out
 
 
-def readable(pic: np.ndarray, top: np.ndarray) -> np.ndarray:
-    """A light title on a light wall cannot be read: the wall gets softly darker towards the upper edge. Where it is dark already, nothing changes."""
+def outlined(top: np.ndarray) -> bool:
+    """Do the light letters have a dark line of their own around them?"""
+    small = top[::2, ::2]
+    solid = small[..., 3] > 128
+    light = solid & (small[..., :3].max(2) > 190)
+    ring = (cv2.dilate(light.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~light
+    return bool(ring.any()) and float((solid & (small[..., :3].max(2) < 110))[ring].mean()) > 0.6
+
+
+def readable(pic: np.ndarray, top: np.ndarray, o: dict | None = None) -> np.ndarray:
+    """A light title on a light wall cannot be read: the wall gets softly darker towards the upper edge. Where it is dark already, nothing changes.
+    o: what is remembered about this title from picture to picture. The light in the room must not change because a head moves behind the words."""
     H, W = pic.shape[:2]
+    o = {} if o is None else o
+    if o.get("copied"):  # words of the reel, with the line around them that they have there
+        if "outlined" not in o:
+            o["outlined"] = outlined(top)
+        if o["outlined"]:
+            return pic
     size = (W // 8, H // 8)
     al = cv2.resize(top[..., 3], size, interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     if not 0.001 < al.mean() < 0.08:  # nothing there, or a window and no words
@@ -676,6 +692,9 @@ def readable(pic: np.ndarray, top: np.ndarray) -> np.ndarray:
     grey = cv2.resize(cv2.cvtColor(pic, cv2.COLOR_BGR2GRAY), size, interpolation=cv2.INTER_AREA)
     wall = lambda soft: np.clip((cv2.GaussianBlur(grey, (0, 0), soft).astype(np.float32) - 120) / 80, 0, 1)
     need = min(1.0, float((near * wall(2)).max()) * 1.3)
+    if "need" in o:
+        need = min(max(need, o["need"]), o["need"] + 0.02)
+    o["need"] = need
     if need < 0.1:
         return pic
     # from the words to the upper edge of the picture, like light that gets weaker there: a spot or a stripe on the wall looks like dirt
@@ -970,7 +989,7 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                     if top is not None and o.get("to"):
                         top = moved(top, o["to"])
                     if top is not None and o.get("front"):
-                        front.append(top)
+                        front.append((top, o))
                     elif top is not None:
                         back = _lay(back, top)
             if any(q["a"] <= i < q["b"] for q in s["behind"]):
@@ -985,8 +1004,8 @@ def _draw(s: dict, shape: str, out: Path, cut_out: bool, tell) -> None:
                     pic = mixed(np.ascontiguousarray(me), back, A)
                 else:
                     pic = back
-            for top in front:
-                pic = _lay(readable(pic, top), top)
+            for top, o in front:
+                pic = _lay(readable(pic, top, o), top)
             if any(q["a"] <= i < q["b"] for q in s["words"]):
                 pic = pic if pic.flags.writeable and pic is not me else pic.copy()
                 write(pic, s["words"], i)

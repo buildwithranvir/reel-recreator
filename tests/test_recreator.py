@@ -114,6 +114,20 @@ def test_a_picture_goes_the_same_way_as_a_text(tmp_path):
     assert ask(E, "remove_text", number=2)[0] == "Picture “red card” removed" and len(E["texts"]) == 1
 
 
+def test_two_wishes_in_one_sentence_mean_the_numbers_the_user_saw(tmp_path):
+    E = edit(texts=[text(), picture(tmp_path), picture(tmp_path, id="p2", t="arrow", kind="arrow", x=.5)])
+    ops = [dict(do="remove_text", number=1), dict(do="remove_text", number=3), dict(do="text_size", number=2, how="more"), dict(do="remove_text", number=3)]
+    for q in wishes.in_order(ops):
+        wishes.do(E, q, {})
+    assert [d["t"] for d in E["texts"]] == ["red card"] and E["texts"][0]["size"] > .2
+    assert [q["number"] for q in wishes.in_order([dict(do="remove_shot", number=1), dict(do="remove_shot", number=4), dict(do="zoom", number=0)])] == [0, 4, 1]
+
+
+def test_the_ai_is_told_what_kind_of_picture_it_is(tmp_path):
+    assert pictures.listed(text(t="Hello")) == '"Hello"'
+    assert pictures.listed(picture(tmp_path, kind="logo", t="play button")) == "PICTURE, logo, lower left: play button"
+
+
 # ---- example reels
 def film(path, w, h):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=s={w}x{h}:r=25:d=1", "-pix_fmt", "yuv420p", str(path)], check=True)
@@ -306,3 +320,43 @@ def test_a_sung_line_is_a_caption_and_a_title_is_not():
     assert plain.sung(text("winners never quit", a=1.3, b=2.6, whole=False), words)
     assert plain.sung(text("KS", a=5.8, b=7.6, whole=False), words)
     assert not plain.sung(text("How I edit my reels", a=0.0, b=3.0, whole=False), words)
+
+
+# ---- what real filming does to it
+def test_a_photo_with_the_colour_of_the_wall_is_not_torn():
+    yy, xx = np.mgrid[0:200, 0:220]
+    whole = (abs(xx - 110) < 60) & (abs(yy - 100) < 60)
+    may = whole.copy()
+    torn = whole & ~((xx > 120) & (yy < 90) & ((xx + yy) % 37 > 9))
+    assert (pictures.card(torn, may) != whole).sum() < .04 * whole.sum()
+    star = whole & (abs(xx - 110) + abs(yy - 100) < 60)
+    assert (pictures.card(star, star) == star).all()  # what is no card stays as it is
+
+
+def test_filming_that_comes_to_rest_is_not_cut_out():
+    rng = np.random.default_rng(1)
+    F = rng.integers(0, 255, (30, 120, 160, 3), dtype=np.uint8)  # everything moves
+    rest = rng.integers(60, 200, (120, 160, 3), dtype=np.uint8)
+    for x in range(40, 120):  # a hand that comes to rest, one part after the other
+        F[5 + (x - 40) // 9:26 - (x - 40) // 13, 30:90, x] = rest[30:90, x]
+    assert pictures.shape(F, 15, (45, 35, 115, 85), [15], []) is None
+    F[12:25, 50:70, 60:100] = (250, 210, 0)  # an arrow on top of it
+    there, m, _ = pictures.shape(F, 15, (58, 48, 102, 72), [15], [])
+    assert (int(np.flatnonzero(there)[0]), int(np.flatnonzero(there)[-1])) == (12, 24) and 700 < m.sum() < 900
+    assert (pictures.shape(F, 15, (56, 44, 104, 55), [15], [])[1] == m).all()  # the box shows only its upper edge
+
+
+class Said1:
+    """Of three sentences of the reel the user says only the last."""
+    R, pairs = [1, 2, 3], {0: 2}
+
+    def __call__(self, t):
+        return .1
+
+
+def test_a_picture_does_not_shrink_to_a_blink():
+    at = sides.moment(Said1(), 11, 4.1)
+    assert [round(at(t), 2) for t in (0, 2, 8, 11)] == [0, .75, 2.98, 4.1]
+    T = [{"a": 1.0, "b": 1.5}, {"a": 0.0, "b": None}]
+    sides.steady(T, [{"a": 2.0, "b": 8.0}, {"a": 0.0, "b": None}], .5)
+    assert T[0]["b"] == 2.5 and T[1]["b"] is None

@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from ..editor import pictures, wishes
 from ..errors import ReelForgeError
 from . import doing, sides
 
@@ -197,7 +198,7 @@ do:
   undo: the last change is taken back.
   cannot: it is really none of these (new footage, another voice, a filter, ...); "text" names it in a few words.
 "All graphics" means one instruction for each graphic. Never drop anything the user described. "Make graphic 2 again with a phone that rings" is other_graphic with the text "a phone that rings".
-Take a line only when it really has the words or the meaning the user speaks of. When no line fits, use cannot with the text "no line about ..."."""
+Take a line only when it really has the words or the meaning the user speaks of. When no line fits, use cannot with the text "no line about ...".""" + "\n" + pictures.RULE
 SCREENS = {"start": "Start screen", "end": "End screen"}
 DO = ["cut_line", "bring_back_line", "cut_out", "change_graphic", "other_graphic", "remove_graphic", "add_graphic", *sides.WRITING, "fix_words", "subtitles_off", "subtitles_on", "subtitle_size", "subtitle_place", "subtitle_colour", "colour", "dark", "light",
       "zoom", "transitions", "sound_effects", "brightness", "voice_volume", "music_volume", "clip_volume", "all_volume", "music_on", "music_off", "undo", "cannot"]
@@ -237,8 +238,9 @@ def understand(b, text: str, board: dict, now: dict | None = None) -> tuple[list
     clock = lambda t: "" if t is None else f"({t:.0f} s) "
     seen = "LINES\n" + "\n".join(f"{i + 1}. {clock(x.get('at')) if x['keep'] else 'OUT: '}{x['text']}" for i, x in enumerate(L))[:9000]
     seen += "\n\nGRAPHICS\n" + ("\n".join(f"{i + 1}. {'REMOVED, ' if g['state'] == 'gone' else ''}{SCREENS[g['id']].upper() if g['id'] in SCREENS else 'while they say'} \"{g['text'][:120]}\": {g.get('see') or 'not made yet'}" for i, g in enumerate(G)) or "none")
-    seen += "\n\nTEXTS\n" + ("\n".join(f"{i + 1}. " + (f"PICTURE: {d['t']}" if d.get("img") else f"\"{d['t']}\"") for i, d in enumerate(T)) or "none") + f"\n\nSUBTITLES: {'on' if board.get('subtitles_on') else 'off'}. LENGTH: {board.get('seconds') or 0:.0f} s"
+    seen += "\n\nTEXTS\n" + ("\n".join(f"{i + 1}. " + pictures.listed(d) for i, d in enumerate(T)) or "none") + f"\n\nSUBTITLES: {'on' if board.get('subtitles_on') else 'off'}. LENGTH: {board.get('seconds') or 0:.0f} s"
     got = b.ask(UNDERSTAND, f"{seen}\n\nTHE USER SAYS: {text}", schema=form, heat=0.1, most=1300)["instructions"]
+    got = wishes.in_order(got, ("remove_text",))  # lines keep their names here, texts are only counted
     ops, told = [], []
     texts = T
     for q in got:
