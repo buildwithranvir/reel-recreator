@@ -275,6 +275,14 @@ def dominant_text_color(img: np.ndarray, box: BBox) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+def usual_color(colors: list[str]) -> str:
+    """The colour that was read most often. Of several that were read equally often, the one closest to the middle of all."""
+    most = max(colors.count(c) for c in colors)
+    rgb = {c: np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) for c in colors}
+    mid = np.median([rgb[c] for c in colors], axis=0)
+    return min((c for c in dict.fromkeys(colors) if colors.count(c) == most), key=lambda c: float(np.abs(rgb[c] - mid).sum()))
+
+
 def _refine_edge(small: np.ndarray, box: BBox, lo: int, hi: int) -> int:
     """Return the frame in (lo, hi] with the largest pixel change inside `box` (first frame of the new state)."""
     n = len(small)
@@ -347,7 +355,7 @@ def _events_from_tracks(tracks: list[_Track], step: float, small: np.ndarray, pr
         end_f = _refine_edge(small, box, f_last, min(n_frames - 1, f_last + int(np.ceil(step))))
         start, end = start_f / fps, max(start_f + 1, end_f) / fps
         colors = [d.color for _si, d in t.dets if d.color]
-        color = max(set(colors), key=colors.count) if colors else (best.color or "#FFFFFF")
+        color = usual_color(colors) if colors else (best.color or "#FFFFFF")
         lines = best.lines
         font_px = box.h * probe.height / max(lines, 1)
         kind = _classify(start, end, box, probe.duration)

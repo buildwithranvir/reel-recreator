@@ -91,3 +91,10 @@ def test_ocr_on_synthetic_reel(reel, dev):
     yellow = next(e for e in caps if "SECOND" in e.text.upper())
     r_, g_, b_ = (int(yellow.color[i:i + 2], 16) for i in (1, 3, 5))
     assert r_ > 180 and g_ > 150 and b_ < 120, yellow.color
+
+
+def test_the_colour_of_a_text_is_not_a_matter_of_luck():
+    from reelforge.analyzers.ocr import usual_color
+
+    assert usual_color(["#070202", "#FFE000", "#FEE102", "#FFDF01"]) in ("#FFE000", "#FEE102", "#FFDF01")
+    assert usual_color(["#111111", "#FFFFFF", "#111111", "#FEFEFE", "#FDFDFD"]) == "#111111"
