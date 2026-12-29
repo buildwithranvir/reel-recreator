@@ -93,8 +93,10 @@ def test_ocr_on_synthetic_reel(reel, dev):
     assert r_ > 180 and g_ > 150 and b_ < 120, yellow.color
 
 
-def test_the_colour_of_a_text_is_not_a_matter_of_luck():
+def test_the_colour_of_letters_with_a_black_edge():
     from reelforge.analyzers.ocr import usual_color
 
     assert usual_color(["#070202", "#FFE000", "#FEE102", "#FFDF01"]) in ("#FFE000", "#FEE102", "#FFDF01")
-    assert usual_color(["#111111", "#FFFFFF", "#111111", "#FEFEFE", "#FDFDFD"]) == "#111111"
+    assert usual_color(["#060202"] * 8 + ["#FFDB00"] * 3 + ["#FDDA02"] * 3) == "#FFDB00"  # the edge was read more often than the letters
+    assert usual_color(["#060202"] * 9 + ["#F0F0F0"]) == "#060202"  # black text stays black
+    assert usual_color(["#111111", "#FFFFFF", "#FEFEFE", "#FFFFFF"]) == "#FFFFFF"

@@ -276,11 +276,22 @@ def dominant_text_color(img: np.ndarray, box: BBox) -> str:
 
 
 def usual_color(colors: list[str]) -> str:
-    """The colour that was read most often. Of several that were read equally often, the one closest to the middle of all."""
-    most = max(colors.count(c) for c in colors)
+    """The colour a text has in most of the frames. Shades of one colour count together. Letters with a black edge are sometimes read as
+    black, so black only wins when hardly anything else was read."""
     rgb = {c: np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) for c in colors}
-    mid = np.median([rgb[c] for c in colors], axis=0)
-    return min((c for c in dict.fromkeys(colors) if colors.count(c) == most), key=lambda c: float(np.abs(rgb[c] - mid).sum()))
+    groups: list[list[str]] = []
+    for c in colors:
+        near = next((g for g in groups if np.abs(rgb[g[0]] - rgb[c]).max() <= 40), None)
+        if near is None:
+            groups.append([c])
+        else:
+            near.append(c)
+    groups.sort(key=len, reverse=True)
+    best = groups[0]
+    if rgb[best[0]].max() < 60:
+        best = next((g for g in groups[1:] if rgb[g[0]].max() > 150 and len(g) >= len(colors) / 3), best)
+    mid = np.median([rgb[c] for c in best], axis=0)
+    return max(dict.fromkeys(best), key=lambda c: (best.count(c), -float(np.abs(rgb[c] - mid).sum())))
 
 
 def _refine_edge(small: np.ndarray, box: BBox, lo: int, hi: int) -> int:
