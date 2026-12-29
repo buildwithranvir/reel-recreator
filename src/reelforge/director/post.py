@@ -190,3 +190,53 @@ def texts(b, script: str, A: dict, seen: str = "", tell=lambda k, s: None) -> di
     if not any(out.values()):
         raise ValueError("nothing usable was written")
     return out
+
+
+# ---- tags for YouTube -------------------------------------------------------------------------------------------------
+ROOM = 500      # letters YouTube takes for all tags together
+FULL = 430      # enough of them
+TAGS = """You choose the tags of a YouTube video: what people type into the search when this video is what they want. Lower case, as it is typed.
+Mix them: the exact subject first, then longer searches of three to five words ("how to ..."), then the tools by name, then two or three wider words of the field, then one or two ways in which people misspell the subject. If the speaker talks in Hinglish, some searches are Hinglish too, in English letters.
+Every entry of the list is ONE search and never several behind each other, at most five words. Every tag fits this very video. No tool, person, channel, year or number that is not in it: tags that mislead are against the rules of YouTube. No commas, no quotation marks, no hashtags, no emojis."""
+
+
+def length(L: list[str]) -> int:
+    """As YouTube counts: the commas between the tags too, and two quotation marks around every tag with a space."""
+    return sum(len(t) + 2 * (" " in t) for t in L) + max(0, len(L) - 1)
+
+
+def tag(t: str) -> str:
+    """One tag as it can be pasted."""
+    t = re.sub(r"[#,<>\"\u201c\u201d|;\n\t]+", " ", plain(EMOJI.sub("", str(t))))
+    return " ".join(t.lower().split()).strip(" .'-")
+
+
+def fit(L: list[str], known: set[str]) -> list[str]:
+    """What can be used, each once, in order, as many as YouTube takes."""
+    out: list[str] = []
+    for t in map(tag, L):
+        if not 2 <= len(t) <= 40 or len(t.split()) > 6 or t in out or numbers(t) - known or LINK.search(t) or re.search(r"[\u0900-\u097f]", t):
+            continue
+        if length([*out, t]) <= ROOM:
+            out.append(t)
+    return out
+
+
+def tags(b, script: str, A: dict, title: str = "", old: list[str] = ()) -> list[str]:
+    """One set of tags that fills the room. title: made for this title. old: the set that is there, this one becomes another."""
+    known = numbers(f"{script} {title}")
+    doing.say("Choosing tags for YouTube")
+    facts = "\n".join(f"{k}: {', '.join(A[k]) if isinstance(A[k], list) else A[k]}" for k in ("topic", "search", "for", "pain") if A.get(k))
+    got: list[str] = []
+    for _ in range(3):
+        if length(got) >= FULL:
+            break
+        more = ("\n\nThese are there already, find others:\n" + ", ".join(got) if got else "") + ("\n\nThis is the older set. Keep only its two or three best and find other searches:\n" + ", ".join(old) if old else "")
+        try:
+            x = b.ask(TAGS, f"The script:\n{script[:6000]}\n\n{facts}" + (f"\n\nThe title of the video: {title}" if title else "") + f"\n\nWrite 30 tags.{more}",
+                      schema=_form({"tags": {"type": "array", "minItems": 20, "maxItems": 40, "items": _S(60)}}), heat=0.8 if old else 0.5, most=900)["tags"]
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError) as e:
+            log.warning("no tags this time: %s", e)
+            continue
+        got = fit([*got, *x], known)
+    return got or fit([*A.get("search", []), A.get("topic", "")], known)

@@ -3,17 +3,19 @@ import { api, type MadeVideo, type ShelfItem, type VideoBoard, type VideoShape }
 import { big, clock, SHAPES, Switch, useShot, type Act } from "./bits";
 import Board, { whole } from "./Board";
 import { morph } from "./motion";
+import Done from "./Done";
 import Post from "./Post";
 import Versions from "./Versions";
 
 /** One video on the stage: watch it, save it, change it. */
-export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: { v: MadeVideo; all: MadeVideo[]; pick: (id: string) => void; act: Act; clips: ShelfItem[]; busy: boolean; fresh: boolean; start?: string }) {
+export default function Watch({ v, all, pick, act, clips, busy, fresh, start, tell }: { v: MadeVideo; all: MadeVideo[]; pick: (id: string) => void; act: Act; clips: ShelfItem[]; busy: boolean; fresh: boolean; start?: string; tell: (t: string) => void }) {
   const [shape, setShape] = useState<VideoShape>(v.files[0] ?? "wide");
   const [board, setBoard] = useState<VideoBoard | null>(null);
   const [none, setNone] = useState(false);
   const [handing, setHanding] = useState<"desktop" | "capcut" | null>(null);
   const [handed, setHanded] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
+  const [again, setAgain] = useState(0); // the players are put back when a project could not be ended
   const at = useRef(0);
   const film = useRef<HTMLVideoElement>(null);
   const other = useRef<HTMLVideoElement>(null); // the reel it was made after, playing along without its sound
@@ -38,6 +40,17 @@ export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: 
   }
   const remove = <button type="button" className="quiet text-white/75 hover:text-white" onClick={() => confirm("Delete this video? Your clips stay.") && act(api.videoRemove(v.id))}>Delete</button>;
 
+  /** The computer cannot delete a film that is still open in a player. */
+  function letGo() {
+    for (const p of [film.current, other.current]) {
+      p?.pause();
+      p?.removeAttribute("src");
+      p?.load();
+    }
+  }
+  const running = busy || all.some((x) => x.state === "working" || x.state === "waiting");
+  const done = <Done v={v} act={act} busy={running || !!handing} letGo={letGo} back={() => setAgain((n) => n + 1)} tell={tell} />;
+
   if (!show)
     return (
       <div className="p-5 lg:p-8" data-testid="made-video">
@@ -45,6 +58,7 @@ export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: 
         <p className="mt-3 max-w-[70ch] text-[17px] [overflow-wrap:anywhere]">{v.state === "failed" ? v.error : `Stopped at ${Math.round(v.done * 100)}%. What is finished was kept, so it goes on from there.`}</p>
         <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
           <button type="button" className="go press" disabled={busy} onClick={() => act(api.videoDo(v.id, "start"))}>Continue</button>
+          {done}
           {remove}
           {busy && <span className="text-white/75">Another video is being made. This one can go on after it.</span>}
         </div>
@@ -86,13 +100,13 @@ export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: 
       <div className={like ? `grid items-start justify-center gap-3 lg:gap-4 ${tall ? "grid-cols-[repeat(2,minmax(0,calc((100vh-190px)*0.5625)))]" : "lg:grid-cols-2"}` : "contents"}>
       {like && (
         <figure className="min-w-0" data-testid="original">
-          <video ref={other} muted playsInline preload="metadata" poster={api.directorThumb("reels", like.id)} src={api.reelFilm(like.id)} className={`w-full rounded-[14px] bg-black ${tall ? "aspect-[9/16]" : "aspect-video"}`} />
+          <video key={again} ref={other} muted playsInline preload="metadata" poster={api.directorThumb("reels", like.id)} src={api.reelFilm(like.id)} className={`w-full rounded-[14px] bg-black ${tall ? "aspect-[9/16]" : "aspect-video"}`} />
           <figcaption className="mt-2 text-white/75">The reel</figcaption>
         </figure>
       )}
       <figure className="min-w-0">
       <div data-film className={`overflow-hidden rounded-[14px] bg-black ${arrived ? "reveal" : ""} ${like ? (tall ? "aspect-[9/16] w-full" : "aspect-video w-full") : tall ? "mx-auto aspect-[9/16] h-[min(74vh,720px)] max-w-full" : "mx-auto aspect-video w-[max(280px,min(100%,(100vh-318px)*1.7778))] max-w-full"}`}>
-        <video key={show + v.file} ref={film} controls playsInline preload="metadata" poster={at.current ? undefined : poster || start || undefined} className="h-full w-full" src={api.videoUrl(v.id, show, false, v.file)}
+        <video key={`${show}${v.file}${again}`} ref={film} controls playsInline preload="metadata" poster={at.current ? undefined : poster || start || undefined} className="h-full w-full" src={api.videoUrl(v.id, show, false, v.file)}
           onPlay={along} onPause={along} onSeeked={along} onLoadedMetadata={(e) => at.current && (e.currentTarget.currentTime = at.current)} />
       </div>
       {like && <figcaption className="mt-2 text-white/75">Yours</figcaption>}
@@ -127,6 +141,7 @@ export default function Watch({ v, all, pick, act, clips, busy, fresh, start }: 
           <button type="button" className="go press" disabled={!!handing} onClick={() => hand("desktop")} data-testid="to-desktop">{handing === "desktop" ? "Saving…" : "Save to my desktop"}</button>
           <button type="button" className="btn press h-12 hover:bg-white/15" disabled={!!handing || busy} onClick={() => hand("capcut")} data-testid="to-capcut">{handing === "capcut" ? "Getting it ready…" : "Open in CapCut"}</button>
           {!busy && !none && <button type="button" className="btn press h-12 hover:bg-white/15" data-testid="open-board" onClick={change}>Change it</button>}
+          {done}
           <span className="px-2">{remove}</span>
           <p className={handed || handing === "capcut" ? "w-full text-mint [overflow-wrap:anywhere]" : "sr-only"} role="status">{handing === "capcut" ? "The project is being put together. CapCut opens by itself, so leave this page open. Older videos can need up to three minutes the first time." : handed}</p>
           {busy && <p className="w-full text-white/75 lg:text-right">You can change it when the video being made is done.</p>}

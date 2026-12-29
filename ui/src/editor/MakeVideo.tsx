@@ -50,7 +50,7 @@ export default function MakeVideo({ d, act, busy, onAdd, onChoose, choice, setCh
   const [over, setOver] = useState(false);
   const talking = d.clips.filter((c) => c.kind !== "extra");
   const extra = d.clips.filter((c) => c.kind === "extra");
-  const reel = d.reels.find((r) => r.id === choice.like && !r.missing && !r.problem) ?? null;
+  const reel = d.reels.find((r) => r.id === choice.like && !r.missing && !r.problem && !r.done) ?? null;
   const pick = <ReelPick d={d} act={act} on={reel?.id ?? null} set={(like) => setChoice({ ...choice, like })} busy={reelBusy} onChoose={onReel} />;
   const usable = d.clips.filter((c) => c.kind === "talking" && !c.missing);
   const raw = usable.reduce((n, c) => n + (c.seconds ?? 0), 0);

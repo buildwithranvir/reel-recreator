@@ -289,7 +289,7 @@ class Maker:
                     f.unlink()
                 except OSError:
                     log.info("%s is still being watched", f.name)
-            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"), post=d.get("post") or r.get("post") or {})
+            _change(p, state="done", files=files, v=r.get("v", 0), done=1, doing="", ai=name, seconds=r["seconds"], raw=r["raw"], notes=r["notes"], graphics=r["graphics"], broll=len(r.get("broll", [])), copied=r.get("like"), post=(r.get("post") or {}) | (d.get("post") or {}), about=r.get("about") or d.get("about"))
             self._prepare(p, d["shapes"])
         except Stopped:
             _change(p, state="stopped", doing="", done=round(far[0], 3))
@@ -459,11 +459,33 @@ class Maker:
 
     def write(self, vid: str) -> dict:
         """New captions, titles and descriptions for a finished video, and its name when it still has none of its own."""
+        def job(ai, p: Path, said: str, seen: str) -> dict:
+            about = post.about(ai, said)
+            texts = post.texts(ai, said, about, seen)
+            texts["tags"] = (_load(p).get("post") or {}).get("tags") or post.tags(ai, said, about)
+            _change(p, post=texts, about=about, **({"name": about["name"]} if about["name"] and re.fullmatch(r"[\W\d_]*|My new (reel|video)", _load(p)["name"]) else {}))
+            return texts
+        return self._written(vid, job)
+
+    def tags(self, vid: str, title: str = "") -> list[str]:
+        """Another set of tags for YouTube, on request for one title."""
+        def job(ai, p: Path, said: str, seen: str) -> list[str]:
+            d = _load(p)
+            about = d.get("about") or post.about(ai, said)
+            L = post.tags(ai, said, about, " ".join(title.split())[:200], (d.get("post") or {}).get("tags") or [])
+            if not L:
+                raise ValueError("no tag could be used")
+            _change(p, post=(d.get("post") or {}) | {"tags": L}, about=about)
+            return L
+        return self._written(vid, job)
+
+    def _written(self, vid: str, job: Callable):
+        """What the AI writes about a finished video, while nothing else needs it."""
         p = folder(vid)
         b = edits.read(p / "work" / "board.json") or {}
         said = " ".join(t for _, t in b.get("words", []))
         if not said:
-            raise ReelForgeError("Nothing is said in this video.", "Captions are written from what you say.")
+            raise ReelForgeError("Nothing is said in this video.", "Captions and tags are written from what you say.")
         with _lock:
             if self.now or self.other():
                 raise ReelForgeError("The AI is busy with something else.", "Press the button again when it is done.")
@@ -475,10 +497,7 @@ class Maker:
                 raise ReelForgeError("The AI is not installed, so it cannot write.", "")
             seen = " | ".join(q for g in b.get("graphics", []) if g.get("state") == "done" for q in [g.get("see") or "", *(g.get("words") or {}).values()] if q)[:1500]
             with open_() as ai:
-                about = post.about(ai, said)
-                texts = post.texts(ai, said, about, seen)
-            _change(p, post=texts, **({"name": about["name"]} if about["name"] and re.fullmatch(r"[\W\d_]*|My new (reel|video)", _load(p)["name"]) else {}))
-            return texts
+                return job(ai, p, said, seen)
         except (OSError, RuntimeError, ValueError, KeyError) as x:
             log.warning("the texts were not written: %s", x)
             raise ReelForgeError("The texts could not be written this time.", "Press the button again.") from None
@@ -518,15 +537,19 @@ class Maker:
         return next((f for s in d["shapes"] if (f := self._film(folder(vid), d, s)).is_file()), None) if d["state"] == "done" else None
 
     def remove(self, vid: str) -> None:
-        if self.now == vid:
+        if vid in (self.now or "").split():  # also while its texts are written
             raise ReelForgeError("This video is being made right now.", "Stop it first.")
         self._rest()
         p = folder(vid)
         for old in root().glob("deleted-*"):
             shutil.rmtree(old, ignore_errors=True)
         gone = root() / f"deleted-{p.name}"
-        try:
-            p.rename(gone)  # Windows does not move a folder while something in it is open: then nothing at all is touched
-        except PermissionError:
-            raise ReelForgeError("This video is being played right now.", "Close it everywhere, then delete it.") from None
+        for k in range(16):
+            try:
+                p.rename(gone)  # Windows does not move a folder while something in it is open: then nothing at all is touched
+                break
+            except PermissionError:
+                if k == 15:
+                    raise ReelForgeError("This video is being played right now.", "Close it everywhere, then delete it.") from None
+                time.sleep(0.2)  # the page has just let go of it
         shutil.rmtree(gone, ignore_errors=True)

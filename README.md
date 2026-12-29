@@ -27,7 +27,7 @@ Give it a reel you like and your own clips. It builds that reel again, with you 
 
 It can also [take a reel apart](#separate-the-layers): music, vocals, editable captions and every shot on a timeline for CapCut, Premiere Pro, Resolve or FilmCraft.
 
-The finished reel gets a name of its own, 10 captions, 10 YouTube titles and 10 YouTube descriptions in the language you speak, with a little humour and emojis, and goes to your desktop or into CapCut with one button.
+The finished reel gets a name of its own, 10 captions, 10 YouTube titles, 10 YouTube descriptions and a set of YouTube tags in the language you speak, with a little humour and emojis, and goes to your desktop or into CapCut with one button.
 
 The creator's face, voice, @name and own logo stay out of your lines. Recordings and an opening that the reel itself shows are used as they are, and the page tells you where. Everything runs on your own computer: no video is uploaded anywhere.
 
@@ -91,6 +91,7 @@ Put all clips in together: you talking, extra shots, screen recordings. They are
 |---|---|
 | **Save to my desktop** | The video, named after its subject. Nothing on your desktop is replaced |
 | **Open in CapCut** | A project with every cut as its own clip. In a talking reel the subtitles are text you can change . It is made ready in the background right after the reel; close CapCut before you press the button |
+| **This project is done** | Deletes the project's videos, working files and texts, and shows how much room that frees. What was learned from it stays, and so do your own recordings, unless you tick them for the recycle bin |
 | **Keep Version 2** | When a reel was made more than once, all versions are listed. The one you keep stays, the others are deleted. Your clips are not touched |
 | **Write new ones** | New captions, titles and descriptions, written from what you say. Numbers, links and promises that are not in your script are thrown out |
 

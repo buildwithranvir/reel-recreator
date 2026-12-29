@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from .. import fetch
 from ..errors import ReelForgeError
 from ..ingest import VIDEO_EXTS
-from . import fresh, learn, live, shelf, train, videos
+from . import done, fresh, learn, live, shelf, train, videos
 
 LONGEST = 3 * 3600  # seconds: creators' videos are long
 SHELVES = {"clips": shelf.CLIPS, "creators": shelf.CREATORS, "reels": shelf.REELS}
@@ -182,6 +182,19 @@ def add(app: FastAPI, keep: Callable[[UploadFile, Path], Awaitable[Path]], maker
     @app.post("/api/director/videos/{vid}/texts")
     def write_texts(vid: str) -> dict[str, list[str]]:
         return maker.write(vid)
+
+    @app.post("/api/director/videos/{vid}/tags")
+    async def new_tags(vid: str, request: Request) -> dict[str, list[str]]:
+        return {"tags": await run_in_threadpool(maker.tags, vid, str((await request.json()).get("title") or ""))}
+
+    @app.get("/api/director/videos/{vid}/done")
+    def what_goes(vid: str) -> dict[str, Any]:
+        return done.plan(vid)
+
+    @app.post("/api/director/videos/{vid}/done")
+    async def project_done(vid: str, request: Request) -> dict[str, int]:
+        x = await request.json()
+        return await run_in_threadpool(done.finish, maker, vid, x.get("save") is True, x.get("capcut") is True, x.get("originals") is True)
 
     @app.post("/api/director/videos/{vid}/keep")
     async def keep_one(vid: str, request: Request) -> dict[str, int]:

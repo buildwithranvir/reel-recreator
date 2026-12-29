@@ -165,6 +165,7 @@ export interface WordChange {
 }
 
 export interface ShelfItem {
+  done?: boolean; // its project was ended
   id: string;
   name: string;
   /** what it is called on the website it came from */
@@ -337,9 +338,11 @@ export interface MadeVideo {
   /** how close it came: lines that say the same, and how much each copied thing looks like the original, 0 to 100 */
   /** the same for everything made from the same clips */
   set?: string;
-  post?: Partial<Record<PostKind, string[]>> | null;
+  post?: Partial<Record<PostKind | "tags", string[]>> | null;
   copied?: { matched: number; lines: number; same: Record<string, number> } | null;
 }
+/** What goes when a project is done. */
+export type Goes = { versions: number; bytes: number; clips: number; originals: number; original_bytes: number; folders: string[]; capcut_bytes: number; finished: boolean; saved: boolean };
 export type PostKind = "captions" | "titles" | "descriptions";
 export type Step = "hear" | "plan" | "graphics" | "film" | "check";
 export interface BoardLine { id: string; ids: string[]; text: string; clip: number; from: number; keep: boolean; wanted: boolean; why: string; at: number | null }
@@ -548,6 +551,9 @@ export const api = {
   videoDesktop: (id: string, shape: VideoShape) => rf(`/api/director/videos/${id}/desktop?shape=${shape}`, { method: "POST" }).then((r) => handle<{ name: string }>(r)),
   videoCapcut: (id: string, shape: VideoShape) => rf(`/api/director/videos/${id}/capcut?shape=${shape}`, { method: "POST" }).then((r) => handle<{ name: string }>(r)),
   videoTexts: (id: string) => rf(`/api/director/videos/${id}/texts`, { method: "POST" }).then((r) => handle<Record<PostKind, string[]>>(r)),
+  videoTags: (id: string, title: string) => rf(`/api/director/videos/${id}/tags`, json("POST", { title })).then((r) => handle<{ tags: string[] }>(r)),
+  videoGoes: (id: string) => rf(`/api/director/videos/${id}/done`, soon()).then((r) => handle<Goes>(r)),
+  videoDone: (id: string, x: { save: boolean; capcut: boolean; originals: boolean }) => rf(`/api/director/videos/${id}/done`, json("POST", x)).then((r) => handle<{ freed: number; left: number }>(r)),
   videoKeep: (id: string, others: string[]) => rf(`/api/director/videos/${id}/keep`, json("POST", { others })).then((r) => handle<{ gone: number }>(r)),
   videoName: (id: string, name: string) => rf(`/api/director/videos/${id}/name`, json("POST", { name })).then((r) => handle<Ok>(r)),
   videoRemove: (id: string) => rf(`/api/director/videos/${id}`, { method: "DELETE" }).then((r) => handle<Ok>(r)),

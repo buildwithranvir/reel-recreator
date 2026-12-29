@@ -5,7 +5,7 @@ import { plain, Tick, time, type Act } from "./bits";
 /** The reel that is made again with you in it. Without one the video gets its own ideas. */
 export default function ReelPick({ d, act, on, set, busy, onChoose }: { d: Director; act: Act; on: string | null; set: (id: string | null) => void; busy: string | null; onChoose: () => void }) {
   const [text, setText] = useState("");
-  const L = d.reels.filter((r) => !r.missing && !r.problem);
+  const L = d.reels.filter((r) => !r.missing && !r.problem && !r.done);
   const open = d.links.filter((l) => l.state !== "done" && l.to === "reels");
   const send = () => text.trim() && act(api.directorLinks(text, "reels").then(() => setText("")));
   return (

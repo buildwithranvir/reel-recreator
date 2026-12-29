@@ -145,3 +145,24 @@ def test_capcut_is_made_ready_quietly_and_gives_way(talk, monkeypatch):  # noqa:
     wait(talk, "done")
     assert talk.delete(f"/api/director/videos/{vid}").status_code == 200  # nothing has to be waited for
     assert made == ["tall"]
+
+
+def test_new_tags_leave_the_other_texts_alone(talk, monkeypatch):  # noqa: F811
+    from contextlib import nullcontext
+
+    from reelforge.director import edits, post
+
+    def run(o, work, open_, tell, director=None):
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "final-tall.mp4").write_bytes(b"video")
+        edits.write(work / "board.json", {"words": [["1", "game"], ["2", "prompts"]]})
+        return {"files": {"tall": str(work / "final-tall.mp4")}, "seconds": 5, "raw": 9, "notes": [], "graphics": {"tall": []}, "post": {"titles": ["A title"], "tags": ["old"]}, "about": {"topic": "games"}}
+    monkeypatch.setattr(make, "make", run)
+    monkeypatch.setattr(videos, "thinker", lambda: (lambda: nullcontext(None), "Gemma"))
+    asked = []
+    monkeypatch.setattr(post, "tags", lambda b, said, about, title="", old=(): asked.append((said, about, title, old)) or ["new one"])
+    vid = talk.post("/api/director/videos", json={"shapes": ["tall"]}).json()["id"]
+    wait(talk, "done")
+    assert talk.post(f"/api/director/videos/{vid}/tags", json={"title": " My  title "}).json() == {"tags": ["new one"]}
+    assert asked == [("game prompts", {"topic": "games"}, "My title", ["old"])]
+    assert talk.get("/api/director").json()["videos"][0]["post"] == {"titles": ["A title"], "tags": ["new one"]}

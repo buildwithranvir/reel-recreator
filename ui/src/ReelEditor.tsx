@@ -32,6 +32,7 @@ const making = (d: Director | null) => d?.videos.find((v) => v.state === "workin
 export default function ReelEditor() {
   const [d, setD] = useState<Director | null>(null);
   const [err, setErr] = useState<ApiErrorBody | null>(null); // something you did
+  const [told, setTold] = useState(""); // something that went well and is worth a line
   const [lost, setLost] = useState<ApiErrorBody | null>(null); // the page could not be read; goes away by itself
   const [adding, setAdding] = useState<{ to: Shelf; text: string } | null>(null);
   const [area, setArea] = useState<Area>(areaOf);
@@ -110,13 +111,14 @@ export default function ReelEditor() {
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!d) return;
-    const fresh_ = known.current ? d.reels.filter((r) => !known.current!.has(r.id)) : choice.like === undefined ? d.reels : [];
-    known.current = new Set(d.reels.map((r) => r.id));
+    const L = d.reels.filter((r) => !r.done);
+    const fresh_ = known.current ? L.filter((r) => !known.current!.has(r.id)) : choice.like === undefined ? L : [];
+    known.current = new Set(L.map((r) => r.id));
     const r = fresh_.filter((q) => !q.missing && !q.problem).at(-1);
     if (r) setChoice((c) => ({ ...c, like: r.id }));
   }, [d, choice.like]);
 
-  const act = (p: Promise<unknown>) => (setErr(null), p.then(load).catch((e) => setErr(netError(e))));
+  const act = (p: Promise<unknown>) => (setErr(null), setTold(""), p.then(load).catch((e) => setErr(netError(e))));
 
   async function add(to: Shelf, files: File[]) {
     setErr(null);
@@ -153,6 +155,7 @@ export default function ReelEditor() {
     <Shell at={area} title={AREAS[area][0]} about={AREAS[area][1]} onDragOver={(e) => e.preventDefault()} onDrop={(e) => e.preventDefault()}
       onDragEnter={(e) => hasFiles(e) && area === "videos" && d && on !== "new" && pick("new", null)}>
       <Problem error={err ?? lost} onClose={err ? () => setErr(null) : undefined} />
+      <p role="status" data-testid="told" className={told ? "mb-4 rounded-2xl bg-mint px-5 py-3 font-semibold text-ink [overflow-wrap:anywhere]" : "sr-only"}>{told}</p>
           {!d ? (
             <Opening failed={!!lost} />
           ) : area === "creators" || area === "reels" ? (
@@ -170,7 +173,7 @@ export default function ReelEditor() {
                 ) : v === now ? (
                   <Guard key={`${v.id}w`} what="The progress"><Working v={v} act={act} clips={d.clips} /></Guard>
                 ) : (
-                  <Guard key={v.id} what="This video"><Watch v={v} all={d.videos} pick={(id) => pick(id, null)} act={act} clips={d.clips} busy={!!now} fresh={fresh.includes(v.id)} start={picture} /></Guard>
+                  <Guard key={v.id} what="This video"><Watch v={v} all={d.videos} pick={(id) => pick(id, null)} act={act} clips={d.clips} busy={!!now} fresh={fresh.includes(v.id)} start={picture} tell={(t) => (setTold(t), window.scrollTo(0, 0))} /></Guard>
                 )}
               </div>
             </div>

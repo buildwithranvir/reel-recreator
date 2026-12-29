@@ -60,10 +60,10 @@ export function Away({ n, act, children }: { n: number; act: Act; children: Reac
 export function Switch<T extends string>({ all, on, pick, label }: { all: readonly (readonly [T, string])[]; on: T; pick: (x: T) => void; label: string }) {
   const n = all.findIndex(([k]) => k === on);
   return (
-    <div role="group" aria-label={label} className="relative grid rounded-xl bg-white/12 p-1" style={{ gridTemplateColumns: `repeat(${all.length}, minmax(0, 1fr))` }}>
-      <span aria-hidden className="absolute inset-y-1 left-1 rounded-lg bg-white transition-transform duration-200 ease-(--ease-out-strong)" style={{ width: `calc((100% - 8px) / ${all.length})`, transform: `translateX(${n * 100}%)` }} />
+    <div role="group" aria-label={label} className={`relative grid rounded-xl bg-white/12 p-1 ${all.length > 3 ? "grid-cols-2 sm:grid-cols-[repeat(var(--n),minmax(0,1fr))]" : "grid-cols-[repeat(var(--n),minmax(0,1fr))]"}`} style={{ "--n": all.length } as React.CSSProperties}>
+      <span aria-hidden className={`absolute inset-y-1 left-1 rounded-lg bg-white transition-transform duration-200 ease-(--ease-out-strong) ${all.length > 3 ? "max-sm:hidden" : ""}`} style={{ width: `calc((100% - 8px) / ${all.length})`, transform: `translateX(${n * 100}%)` }} />
       {all.map(([k, name]) => (
-        <button key={k} type="button" aria-pressed={k === on} onClick={() => pick(k)} className={`relative h-8 rounded-lg px-4 font-semibold transition-colors ${k === on ? "text-ink" : "hover:bg-white/10"}`}>
+        <button key={k} type="button" aria-pressed={k === on} onClick={() => pick(k)} className={`relative h-8 rounded-lg px-4 font-semibold transition-colors ${k === on ? `text-ink ${all.length > 3 ? "max-sm:bg-white" : ""}` : "hover:bg-white/10"}`}>
           {name}
         </button>
       ))}

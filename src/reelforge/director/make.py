@@ -740,6 +740,8 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
         shown_ = " | ".join(q for q in [*(t["shows"] or t["name"] for t in T), *(p["t"] for t in T for p in t["text"]), *(" ".join(g["words"].values()) for g in board.d["graphics"] if g.get("words"))] if q)[:1500]
         try:
             texts = base.get("post") or post.texts(mind, said, about, shown_, lambda k, s: tell(0.75 + 0.01 * k, s, step="graphics"))
+            if not texts.get("tags"):
+                texts = texts | {"tags": post.tags(mind, said, about)}
             base = (edits.read(first) or base) | {"post": texts}  # the graphics wrote into it meanwhile
             edits.write(first, base)
         except (OSError, RuntimeError, ValueError, KeyError, TypeError) as x:

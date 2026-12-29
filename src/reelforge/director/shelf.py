@@ -107,6 +107,8 @@ class Shelf:
                     self._change(vid, path=str(path))
                 elif self.folder in path.parents and Path(old["path"]) != path:
                     path.unlink(missing_ok=True)  # the copy just made is not needed
+                if old.get("done"):  # its project was ended, and now there is a new one
+                    self._change(vid, done=False)
                 from . import fresh
                 if vid in fresh.old(self.name):
                     fresh.show({self.name: [vid]})  # it was put away, and is wanted again
@@ -147,7 +149,7 @@ class Shelf:
         out = []
         for x in self.items():
             p = Path(x["path"])
-            out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style")}
+            out.append({k: x.get(k) for k in ("id", "name", "title", "kind", "seconds", "shape", "sound", "problem", "style", "done")}
                        | {"ready": x["state"] == "seen", "missing": not p.is_file(), "copied": self.folder.resolve() in p.parents, "used": (using or {}).get(x["path"], 0)})
         return out
 

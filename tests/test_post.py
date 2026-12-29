@@ -69,3 +69,25 @@ def test_english_texts_are_better_than_none():
     b = Brain()
     T = post.texts(b, said, {})
     assert {k: len(v) for k, v in T.items()} == {"titles": 10, "captions": 10, "descriptions": 10} and b.asked <= 9
+
+
+def test_tags_fill_the_room_of_youtube_and_no_more():
+    assert post.length(["ai", "game prompts"]) == 2 + 14 + 1
+    assert post.tag('#Opus 5.6, "Prompts" \U0001F680') == "opus 5.6 prompts"
+
+    class Tagger:
+        n = 0
+
+        def ask(self, how, what, schema=None, **k):
+            self.n += 1
+            return {"tags": ["Opus 5.6", "opus 5.6", "99 prompts", "see demo.com", "x", "game dev how to make games ai tools", *(f"{w} {v} prompts" for w in WORDS[(self.n - 1) * 6:self.n * 6] for v in WORDS[:3])]}
+    L = post.tags(Tagger(), SCRIPT, {})
+    assert L[0] == "opus 5.6" and len(set(L)) == len(L) and post.FULL <= post.length(L) <= 500
+    assert not any("99" in t or "demo" in t or "," in t or len(t.split()) > 6 for t in L)
+
+
+def test_without_the_ai_the_search_words_are_the_tags():
+    class Off:
+        def ask(self, *a, **k):
+            raise OSError("asleep")
+    assert post.tags(Off(), SCRIPT, {"search": ["Game Prompts", "opus"], "topic": "AI games"}) == ["game prompts", "opus", "ai games"]
