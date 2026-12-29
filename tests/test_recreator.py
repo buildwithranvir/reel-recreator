@@ -360,3 +360,47 @@ def test_a_picture_does_not_shrink_to_a_blink():
     T = [{"a": 1.0, "b": 1.5}, {"a": 0.0, "b": None}]
     sides.steady(T, [{"a": 2.0, "b": 8.0}, {"a": 0.0, "b": None}], .5)
     assert T[0]["b"] == 2.5 and T[1]["b"] is None
+
+
+# ---- a reel with its text on a black bar
+def test_white_letters_on_black_keep_their_colour():
+    import cv2
+    im = np.zeros((200, 900, 3), np.uint8)
+    cv2.putText(im, "important stuff", (60, 110), cv2.FONT_HERSHEY_SIMPLEX, 2, (250, 250, 250), 6, cv2.LINE_AA)
+    im = cv2.GaussianBlur(im, (0, 0), 1.5)
+    im[165:] = np.random.default_rng(0).integers(0, 255, (35, 900, 3))  # the picture begins right below
+    s = overlay.on_plain(im.astype(np.float32), 60)
+    assert min(s["fill"]) > .85 and s["outline"] is None and (s["cov"] > .5).sum() > 2000 and not s["cov"][165:].any()
+
+
+def test_the_text_of_the_reel_is_no_text_to_be_written():
+    asked = "cut the first clip and also add the text that is in the reel on top"
+    ops = wishes.meant([dict(do="cut_out", start=3.5, end=3.7), dict(do="add_text", text="the text that is in the reel", number=0)], asked)
+    assert [q["do"] for q in ops] == ["cut_out", "copy_text"]
+    assert wishes.meant([dict(do="add_text", text="My first reel", number=0)], "add My first reel")[0]["do"] == "add_text"
+    assert wishes.meant([dict(do="add_text", text="the text of my reel", number=0)], 'write "the text of my reel"')[0]["do"] == "add_text"
+    E = edit(texts=[text(id="n1", t="copy that text from the reel", y=.17), text(id="n2", t="my own line", y=.8)])
+    told = wishes.do(E, dict(do="copy_text"), {"reel": lambda: [text(id="t1", t="POV:\nIt works", y=.19)]})
+    assert "POV:" in told and [d["id"] for d in E["texts"]] == ["t1", "n2"]
+    with pytest.raises(wishes.Cannot):
+        wishes.do(E, dict(do="copy_text"), {"reel": lambda: []})
+
+
+def test_a_film_scene_is_not_asked_of_the_user(tmp_path, monkeypatch):
+    from reelforge.editor import people
+
+    class Eye:
+        def ask(self, *a, **k):
+            return {"shots": [{"number": 1, "shows": "a desk", "from": "filmed by the maker"}, {"number": 2, "shows": "a film", "from": "taken from somewhere else"}]}
+
+    monkeypatch.setattr(people, "pictures", lambda v, p, at, size: {k: np.full((90, 160, 3), 0 if k > 25 else 120, np.uint8) for k in at})
+    shots = [{"a": 0, "b": 10}, {"a": 10, "b": 20}, {"a": 20, "b": 40}]
+    assert people.taken(Eye(), tmp_path, None, shots, ["me"] * 3, tmp_path) == ["me", "other", "other"]  # the last one is black
+
+
+def test_a_reel_gets_a_name_and_keeps_it(tmp_path):
+    from reelforge.editor import names
+    E = edit(texts=[text(t="POV:\nYou finished your day job")])
+    assert names.simple(E) == "You finished your day job" and names.simple(edit(texts=[]), "hello my friends") == "Hello my friends"
+    names.keep(tmp_path, "Night: shift?")
+    assert names.give(tmp_path, E, "", "x") == "Night shift"

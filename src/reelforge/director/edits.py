@@ -161,6 +161,8 @@ def do(op: dict, board: dict) -> Callable[[dict], None]:
             new["mode"] = op["mode"]
         if new:
             return lambda d: d["look"].update(new)
+    if what == "text_reel":
+        return lambda d: d.update(texts=None)
     if what == "text":
         q = {**op, "do": op.get("act")}
         now = lambda d: d["texts"] if d.get("texts") is not None else board.get("texts") or []
@@ -189,7 +191,8 @@ do:
   other_graphic: throws graphic "number" away and makes a completely different one ("make it again", "dobara banao", "I don't like it"). "text" is everything the user said it should show, or empty when they said nothing about that.
   remove_graphic: takes graphic, clip or recording "number" away; the speaker is seen instead.
   add_graphic: makes a new graphic for line "number"; "text" says what it should show, or is empty.
-  add_text: new words that stand on the picture: "text" exactly as they say it, "place" where, "start" and "end" in seconds (0 and 0 = the whole video).  change_text: text "number" now says "to"; when only one line of a list changes, "line" is that line.  remove_text (with "line": only that line).  move_text: to "place".  text_size: "how".  text_colour: "to" is a hex code.  text_time: seen from "start" to "end".  "number" 0 = all texts.
+  copy_text: the text that stands on the reel (the original) is taken over, whatever it says: "copy the text of the reel", "add the text that is in the reel", "reel wala text daalo". You need not know the words.
+  add_text: new words that stand on the picture, which the user gives you letter by letter: "text" exactly as they say it, "place" where, "start" and "end" in seconds (0 and 0 = the whole video).  change_text: text "number" now says "to"; when only one line of a list changes, "line" is that line.  remove_text (with "line": only that line).  move_text: to "place".  text_size: "how".  text_colour: "to" is a hex code.  text_time: seen from "start" to "end".  "number" 0 = all texts.
   fix_words: a wrong word in the subtitles; "text" is how it stands there now, "to" how it should be written.
   subtitles_off, subtitles_on.  subtitle_size: "how".  subtitle_place: "place".  subtitle_colour: "to" is a hex code.
   colour: "text" is the new main colour of the graphics as a hex code such as #ff5500.  dark, light: the background of the graphics.
@@ -200,7 +203,7 @@ do:
 "All graphics" means one instruction for each graphic. Never drop anything the user described. "Make graphic 2 again with a phone that rings" is other_graphic with the text "a phone that rings".
 Take a line only when it really has the words or the meaning the user speaks of. When no line fits, use cannot with the text "no line about ...".""" + "\n" + pictures.RULE
 SCREENS = {"start": "Start screen", "end": "End screen"}
-DO = ["cut_line", "bring_back_line", "cut_out", "change_graphic", "other_graphic", "remove_graphic", "add_graphic", *sides.WRITING, "fix_words", "subtitles_off", "subtitles_on", "subtitle_size", "subtitle_place", "subtitle_colour", "colour", "dark", "light",
+DO = ["cut_line", "bring_back_line", "cut_out", "change_graphic", "other_graphic", "remove_graphic", "add_graphic", "copy_text", *sides.WRITING, "fix_words", "subtitles_off", "subtitles_on", "subtitle_size", "subtitle_place", "subtitle_colour", "colour", "dark", "light",
       "zoom", "transitions", "sound_effects", "brightness", "voice_volume", "music_volume", "clip_volume", "all_volume", "music_on", "music_off", "undo", "cannot"]
 CAN = "What I can change here: lines, graphics, clips of the reel, text on the picture, subtitles, colours, zooms, transitions, light and sound"
 KEYS = {"zoom": "zoom", "transitions": "change", "sound_effects": "sfx", "brightness": "light", "voice_volume": "voice", "music_volume": "music", "clip_volume": "clips", "all_volume": "all", "subtitle_size": "sub_size"}
@@ -240,7 +243,7 @@ def understand(b, text: str, board: dict, now: dict | None = None) -> tuple[list
     seen += "\n\nGRAPHICS\n" + ("\n".join(f"{i + 1}. {'REMOVED, ' if g['state'] == 'gone' else ''}{SCREENS[g['id']].upper() if g['id'] in SCREENS else 'while they say'} \"{g['text'][:120]}\": {g.get('see') or 'not made yet'}" for i, g in enumerate(G)) or "none")
     seen += "\n\nTEXTS\n" + ("\n".join(f"{i + 1}. " + pictures.listed(d) for i, d in enumerate(T)) or "none") + f"\n\nSUBTITLES: {'on' if board.get('subtitles_on') else 'off'}. LENGTH: {board.get('seconds') or 0:.0f} s"
     got = b.ask(UNDERSTAND, f"{seen}\n\nTHE USER SAYS: {text}", schema=form, heat=0.1, most=1300)["instructions"]
-    got = wishes.in_order(got, ("remove_text",))  # lines keep their names here, texts are only counted
+    got = wishes.in_order(wishes.meant(got, text), ("remove_text",))  # lines keep their names here, texts are only counted
     ops, told = [], []
     texts = T
     for q in got:
@@ -287,6 +290,13 @@ def understand(b, text: str, board: dict, now: dict | None = None) -> tuple[list
             hit = [x for x, nxt in zip(K, [*K[1:], None]) if min(z, nxt["at"] if nxt else board.get("seconds") or z) - max(a, x["at"]) > 0.5 * ((nxt["at"] if nxt else board.get("seconds") or z) - x["at"])]
             ops += [{"do": "line", "id": x["id"], "keep": False} for x in hit]
             told.append(f"{len(hit)} line{'s' if len(hit) != 1 else ''} between {a:.0f} and {z:.0f} s cut out" if hit else f"Nothing is said between {a:.0f} and {z:.0f} s")
+        elif k == "copy_text":
+            if board.get("reel_texts"):
+                ops.append({"do": "text_reel"})
+                texts = board["reel_texts"]
+                told.append("The text of the reel, as it stands there")
+            else:
+                told.append("I found no text on the reel. Write the words in quotation marks and I put them on")
         elif k in sides.WRITING:
             op = {x: q.get(x) for x in ("number", "line", "text", "to", "place", "how", "start", "end")} | {"do": "text", "act": k}
             try:

@@ -22,14 +22,15 @@ log = logging.getLogger(__name__)
 _lock = threading.RLock()
 WAYS = {"flash": "flash", "whip": "whipl", "zoom": "zoomin", "spin": "spin", "blink": "blink", "burn": "burn", "reveal": "mask"}
 PLACES = {"top": .16, "upper": .30, "middle": .5, "lower": .68, "bottom": .82}
-DO = ["add_text", "change_text", "remove_text", "move_text", "text_size", "text_colour", "text_time", "captions_off", "captions_on", "caption_size", "caption_place", "fix_caption", "remove_caption",
+DO = ["copy_text", "add_text", "change_text", "remove_text", "move_text", "text_size", "text_colour", "text_time", "captions_off", "captions_on", "caption_size", "caption_place", "fix_caption", "remove_caption",
       "other_clip", "use_my_clip", "use_reel_clip", "remove_shot", "cut_out", "brightness", "speed", "zoom", "transitions", "effects", "colours", "my_voice", "reel_sound", "voice_volume", "music_volume", "clip_volume", "all_volume", "sound_effects", "undo", "cannot"]
 UNDERSTAND = """You are the assistant of a video editor. The user says in their own words, in English or Hindi or both, what should change in their video. You turn it into instructions. Do what they mean and only what they ask for. Every single thing they ask for is an instruction of its own: "write coffee at number 3 AND make the list smaller" are two. Count the wishes before you answer and never drop one.
 Words on the video are of two kinds. TEXTS stand on the screen (a headline, a list). CAPTIONS follow the voice word by word. "I don't want captions, just the text on screen" means captions_off and nothing else: the texts stay.
 Pictures that stand on the screen (a logo, a photo, an arrow) are in the same list, marked PICTURE: remove_text, move_text, text_size and text_time work for them too, always with their number.
 Every instruction has: do, number (which text or shot it is about; 0 = all of them), line (which line of the text; 0 = the whole text), text, to, place, how (off, much less, less, more, much more), start and end (seconds; 0 and 0 = the whole video).
 do:
-  add_text: new WORDS on the screen. "text" is exactly what they say, "place" where, start and end when they are seen. Pictures, stickers and animations are not words.
+  copy_text: the text that stands on the reel (the original) is taken over, whatever it says: "copy the text of the reel", "add the text that is in the reel", "see what is written there and put it in mine", "reel wala text daalo". You need not know the words.
+  add_text: new WORDS on the screen, which the user gives you letter by letter. "text" is exactly what they say, "place" where, start and end when they are seen. Pictures, stickers and animations are not words.
   change_text: text "number" now says "to" (with line breaks as \\n). When only one line of a list changes: "line" is that line and "to" its new words.  remove_text (with "line": only that line).  move_text: to "place".
   text_size: "how" (more = bigger).  text_colour: "to" is a hex code such as #ffd400.  text_time: text "number" is seen from start to end.
   captions_off, captions_on.  caption_size: "how".  caption_place: "place".  fix_caption: the word "text" in the CAPTIONS is written "to"; for the TEXTS take change_text.  remove_caption: the word "text" goes.
@@ -195,6 +196,30 @@ def in_order(ops: list[dict], kinds: tuple = ("remove_text", "remove_shot", "cut
     return sorted(once, key=lambda q: away[q["do"]](q) if q["do"] in away else (0, 0, 0))
 
 
+TALKS_OF_IT = re.compile(r"\b(text|words?|line|title|headline|likha|likha hua)\b.*\b(reel|original|video|clip)\b|\b(reel|original)\b.*\b(text|words|title|headline|likha)\b", re.I)
+
+
+def meant(ops: list[dict], asked: str) -> list[dict]:
+    """"The text that is in the reel" is no text to be written: whoever says so wants the one that stands there."""
+    out = []
+    for q in ops:
+        new = str(q.get("text" if q["do"] == "add_text" else "to") or "")
+        if q["do"] in ("add_text", "change_text") and TALKS_OF_IT.search(new) and not re.search(r"[\"“”]", asked):
+            q = {**q, "do": "copy_text"}
+        if q["do"] != "copy_text" or not any(o["do"] == "copy_text" for o in out):
+            out.append(q)
+    return out
+
+
+def taken(E: dict, R: list[dict]) -> None:
+    """The texts of the reel, in their place. What the user wrote stays, unless it stands where they stand."""
+    long = E["shots"][-1]["end"] / E["fps"]
+    R = [{**copy.deepcopy(d), "b": None if d.get("b") is None else min(d["b"], round(long, 3))} for d in R if d["a"] < long - .2]
+    ids = {d["id"] for d in R}
+    low = lambda d: d["y"] + d["gap"] * d["t"].count("\n") * 9 / 16  # noqa: E731
+    E["texts"] = R + [d for d in E.get("texts", []) if d["id"] not in ids and (d.get("img") or not any(d["y"] < low(r) + .05 and low(d) > r["y"] - .05 for r in R))]
+
+
 def do(E: dict, q: dict, again: dict) -> str:
     """One instruction on the edit; again collects what needs a new edit: {captions, sound, clip: {shot: whose}}. Returns what was done, in words."""
     k, n = q["do"], int(q.get("number") or 0)
@@ -211,6 +236,12 @@ def do(E: dict, q: dict, again: dict) -> str:
             raise Cannot("There is no such text on the video")
         if some(T)[0].get("img") and k in ("change_text", "text_colour"):
             raise Cannot("This is a picture. It can be moved, made larger or smaller, and taken away")
+    if k == "copy_text":
+        R = [d for d in again["reel"]() if not d.get("img")] if again.get("reel") else []
+        if not R:
+            raise Cannot("I found no text on the reel. Write the words in quotation marks and I put them on")
+        taken(E, R)
+        return f"The text of the reel: {short(R[0]['t'])}"
     if k == "add_text":
         if not text:
             raise Cannot("Say what the new text should be")
@@ -440,7 +471,8 @@ def settle(root: Path, opts, ctx, edit) -> dict | None:
                 if ops is None:
                     ops, rules, lost = by_rule(r["text"], E)
                 always = bool(re.search(r"\b(always|never again|from now on|every (video|reel|time)|in future|har baar|hamesha)\b", r["text"], re.I))
-                for q in in_order(ops):
+                again["reel"] = lambda: remake.reel_texts(root)
+                for q in in_order(meant(ops, r["text"])):
                     if q["do"] == "undo":
                         if remake.undo(root):
                             E, back, ok = remake.load_plan(root), True, ok + 1

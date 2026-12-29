@@ -19,7 +19,7 @@ from .listen import Heard, Said
 from .roughcut import Piece
 
 log = logging.getLogger(__name__)
-VERSION = 4
+VERSION = 5
 SHORT = 0.35  # a clip is not shown for less than this
 flat = lambda s: re.sub(r"[^\w]", "", s.lower())
 
@@ -40,6 +40,11 @@ def read(video: Path, P: dict, folder: Path, b=None) -> bool:
         s["emb"] = e
     words = [tuple(w) for w in P.get("words", [])]
     who = people.who(video, pr, shots, [(a, b) for _, a, b in words]) if len(shots) > 1 else ["me"]
+    if b is not None and len(shots) > 1:
+        try:
+            who = people.taken(b, video, pr, shots, who, folder)
+        except Exception as x:
+            log.warning("nobody looked where the shots come from: %s", x)
     own = [False] * len(shots)
     if words and any(w != "me" and s["b"] - s["a"] > SHORT * pr.fps for w, s in zip(who, shots)):
         try:

@@ -111,8 +111,28 @@ def shape(P: np.ndarray, lh: float) -> dict | None:
     return finish(cov, mid, calm, fill, edge, lh)
 
 
+def on_plain(mid: np.ndarray, lh: float) -> dict | None:
+    """Letters of one colour on a ground of one colour, a black bar for example: how far a pixel has gone from the one to the other is how much of it is letter."""
+    ground = np.median(mid.reshape(-1, 3), 0)
+    d = np.linalg.norm(mid - ground, axis=2)
+    off = (d < 20).mean(1) < .3  # the picture that begins right below the words
+    mid = np.where(off[:, None, None], ground, mid).astype(np.float32)
+    d[off] = 0
+    if (d < 20).mean() < .5 or (d > 60).sum() < 30:
+        return None
+    fill = np.median(mid[d > .9 * np.percentile(d[d > 60], 90)], 0)  # not the soft edge: on small letters there is more of it than of the letter itself
+    way = fill - ground
+    cov = (mid - ground) @ way / float(way @ way)
+    aside = np.linalg.norm(mid - ground - cov[..., None] * way, axis=2)
+    if float(np.linalg.norm(way)) < 90 or (aside[d > 60] > 40).mean() > .1:  # more than two colours: an outline, an emoji, a picture
+        return None
+    return finish(np.clip(cov, 0, 1).astype(np.float32), mid, np.ones(cov.shape, bool), fill, None, lh)
+
+
 def still_shape(mid: np.ndarray, lh: float) -> dict | None:
     """The same from a single picture: colours split it."""
+    if (easy := on_plain(mid, lh)) is not None:
+        return easy
     from ..analyzers import fontmatch
     from ..analyzers.textstyle import fill_and_stroke, glyph_mask
 
@@ -433,7 +453,7 @@ def blocks(L: list[dict], wh: tuple[int, int], folder: Path) -> list[dict]:
         near = next((g for g in G if abs(g[-1]["a"] - r["a"]) < .15 and abs(g[-1]["b"] - r["b"]) < .15 and 0 < r["Y1"] - g[-1]["Y1"] < 2.4 * max(big, g[-1]["Y1"] - g[-1]["Y0"])
                      and np.abs(np.subtract(g[-1]["s"]["fill"], r["s"]["fill"])).max() < .15 and max(big, g[-1]["Y1"] - g[-1]["Y0"]) < 1.45 * min(big, g[-1]["Y1"] - g[-1]["Y0"])
                      and min(abs(g[-1]["x0"] - r["x0"]), abs(g[-1]["x1"] - r["x1"]), abs(g[-1]["x0"] + g[-1]["x1"] - r["x0"] - r["x1"]) / 2) < .016 * W
-                     and (len(g) < 2 or .75 < (r["Y1"] - g[-1]["Y1"]) / max(1, g[-1]["Y1"] - g[-2]["Y1"]) < 1.33)), None)
+                     and (len(g) < 2 or .66 < (r["Y1"] - g[-1]["Y1"]) / max(1, g[-1]["Y1"] - g[-2]["Y1"]) < 1.52)), None)
         if near:
             near.append(r)
         else:

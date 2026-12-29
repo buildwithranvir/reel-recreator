@@ -461,6 +461,7 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
   const [words, setWords] = useState<Record<number, WordChange>>({});
   const [original, setOriginal] = useState(false);
   const [note, setNote] = useState("");
+  const [called, setCalled] = useState<string | null>(null);
 
   useEffect(() => {
     api
@@ -701,6 +702,8 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
             </section>
             <section className="mt-7 border-t-2 border-line pt-5">
               <h2 className="title">Happy with it?</h2>
+              <label className="mt-3 block text-soft" htmlFor="reel-name">Name of the reel</label>
+              <input id="reel-name" className="field mt-1 w-full" maxLength={60} value={called ?? job.title ?? ""} onChange={(e) => setCalled(e.target.value)} />
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -714,9 +717,14 @@ function Edit({ job, active, busy, act, onError }: EditProps) {
                 >
                   Open in CapCut
                 </button>
-                <a className="btn" href={api.fileUrl(id, "final", true)}>
-                  Save video
-                </a>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || active}
+                  onClick={() => act(() => api.saveFinished(id, called ?? job.title ?? "").then((r) => setNote(`“${r.name}” is on your desktop, in the folder Finished Reel.`)))}
+                >
+                  Save to Finished Reel
+                </button>
               </div>
               <p role="status" className="mt-2 text-soft empty:hidden">
                 {note}

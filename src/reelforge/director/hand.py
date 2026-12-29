@@ -33,6 +33,13 @@ def desktop() -> Path:
     return p
 
 
+def finished() -> Path:
+    """The folder on the desktop for what is ready to post."""
+    to = desktop() / "Finished Reel"
+    to.mkdir(exist_ok=True)
+    return to
+
+
 def save(film: Path, name: str, folder: Path | None = None) -> Path:
     """A copy on the desktop, or in a folder. Nothing that is there is ever replaced; the same video is not put there twice."""
     folder, stem = folder or desktop(), post.named(name) or "My reel"

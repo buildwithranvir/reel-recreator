@@ -646,7 +646,7 @@ def _once(o: Order, work: Path, mind: Mind | None, tell, director=None) -> dict:
     board.put(seconds=round(total, 3), raw=round(raw, 1), clips=[p.name for p in clips], more=[str(p) for p in clips[N:]], film=film, wave=wave, lines=script(heard) if "lines" not in board.d else board.d["lines"], shapes=o.shapes, graphics=board.d.get("graphics", []))
     if any(r["state"] == "waiting" for r in E.read()["requests"]):
         tell(0.125, "reading your request", step="plan", raw=round(raw, 1), cut=round(total, 1))
-        edits.settle(mind, E, board.d)
+        edits.settle(mind, E, board.d | {"reel_texts": [d for d in (P or {}).get("texts") or [] if not d.get("img")]})
         raise Again
 
     # ---- how it is written, and where graphics come. Decided once; later only what is new is asked

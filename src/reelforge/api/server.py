@@ -264,6 +264,20 @@ def create_app(out_root: Path, db_path: Optional[Path] = None, start_worker: boo
             raise ReelForgeError(str(exc), "Install FilmCraft from https://github.com/storytold/filmcraft.") from exc
         return {"ok": True}
 
+    @app.post("/api/jobs/{jid}/desktop")
+    async def to_desktop(jid: str, request: Request) -> dict[str, str]:
+        """The finished video into the folder Finished Reel on the desktop, under the name it has on the page."""
+        from ..director import hand
+        from ..editor import names
+
+        job = job_or_404(jid)
+        root = layout_of(job).root
+        if job["options"].get("kind") != "remake" or not (root / "final.mp4").is_file() or job["status"] in ("queued", "running"):
+            raise ReelForgeError("The video is not finished yet.", "Wait until it is done.")
+        name = names.keep(root, str((await request.json()).get("name") or "")[:200]) or names.kept(root) or job.get("title") or "My reel"
+        store.update(jid, title=name)
+        return {"name": (await run_in_threadpool(hand.save, root / "final.mp4", name, hand.finished())).stem}
+
     @app.post("/api/jobs/{jid}/open-capcut")
     def open_capcut(jid: str) -> dict[str, Any]:
         """Install the job's CapCut draft (again) and start CapCut, where it is listed under Projects."""

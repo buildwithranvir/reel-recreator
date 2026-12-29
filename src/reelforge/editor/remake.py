@@ -165,6 +165,19 @@ def texts_read(root: Path, now: bool = True) -> list[dict]:
     return []
 
 
+def reel_texts(root: Path) -> list[dict]:
+    """The texts of the reel. Looked for once more when none was found: it may have been read by an older version."""
+    T = texts_read(root, False)
+    if any(not d.get("img") for d in T):
+        return T
+    from . import overlay
+
+    lay = OutputLayout(root)
+    T = overlay.texts(lay.source, probe(lay.source), lay.analysis / "pics") + T
+    (lay.analysis / "texts.json").write_text(json.dumps(T, ensure_ascii=False), encoding="utf-8")
+    return T
+
+
 def with_texts(T: list[dict], want: list, E: dict | None = None) -> list[dict]:
     """The texts as the page sends them: [{id, t}]. Left out = gone, without a known id = new, in the look of the others."""
     from . import wishes
@@ -374,6 +387,24 @@ def laid(lay: OutputLayout, pr: ProbeResult, T: list[dict], side: list, tell) ->
         b.__exit__(None, None, None)
 
 
+def sorted_out(lay: OutputLayout, pr: ProbeResult, shots: list[dict], who: list[str]) -> list[str]:
+    """What the maker took from somewhere else, when the local AI is there to see it."""
+    from ..director.videos import thinker
+    from . import people, vision
+
+    open_, _ = thinker()
+    if not open_ or len(shots) < 2:
+        return who
+    vision.free()
+    free_gpu_memory()
+    try:
+        with open_() as b:
+            return people.taken(b, lay.source, pr, shots, who, lay.analysis / "pics")
+    except Exception as exc:
+        log.warning("nobody looked where the shots come from: %s", exc)
+        return who
+
+
 def look_at(lay: OutputLayout, pr: ProbeResult, tr: Optional[TranscriptResult], tell) -> dict:
     """Who is seen in every shot, what stands on the reel, and what kind of reel it is."""
     from . import overlay, people, plain, vision
@@ -384,6 +415,7 @@ def look_at(lay: OutputLayout, pr: ProbeResult, tr: Optional[TranscriptResult], 
     shots = load_study(lay.root)["shots"]
     said = [(w.text, w.start, w.end) for s in tr.segments for w in s.words] if tr else []
     who = people.who(lay.source, pr, shots, [(a, b) for _, a, b in said])
+    who = sorted_out(lay, pr, shots, who)
     tell(.1, "looking for text")
     M = plain.read(shots, who, said, pr.fps, pr.duration, *(p if p.is_file() else None for p in (lay.stems / "vocals.wav", lay.stems / "music.wav", lay.original_wav)))
     if M["style"] == "song":
@@ -537,7 +569,7 @@ def compose(lay: OutputLayout, opts: RemakeOptions, ctx) -> dict:
 
 
 def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optional[threading.Event] = None) -> RunResult:
-    from . import critic, engine, plain, sound, study, taste, vision, wishes
+    from . import critic, engine, names, plain, sound, study, taste, vision, wishes
 
     configure_model_cache()
     src = Path(opts.source)
@@ -669,6 +701,10 @@ def run(opts: RemakeOptions, on_event: Optional[EventFn] = None, cancel: Optiona
 
     ctx.run("render", render, fatal=True, summarize=lambda e: (f"{e['shots'][-1]['end'] / e['fps']:.1f} s video", None))
     vision.free()
+
+    heard = _load(lay, "transcript", TranscriptResult)
+    said = " ".join(w.text.strip() for s in heard.segments for w in s.words) if heard and not E.get("voice") else ""
+    name = names.give(lay.root, E, said, name)
 
     def capcut():
         k = 1
